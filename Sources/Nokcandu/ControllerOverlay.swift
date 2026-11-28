@@ -571,6 +571,15 @@ final class ControllerOverlay: NSObject, ObservableObject, NSWindowDelegate {
     }
 
     /// What every part does in the layer that's on, with what's held and toggled now.
+    /// Each stick's dead zone in the layer that's on (the profile's; a small default without one): a stick inside
+    /// it does nothing, so it isn't lit.
+    private func currentStickDeadzones() -> [Float] {
+        let pad = DesktopPad.shared
+        guard let p = pad.overlayProfile, !p.sticks.isEmpty else { return [0.08, 0.08] }
+        let layer = min(max(0, pad.overlayLayer), p.sticks.count - 1)
+        let sticks = p.sticks[layer]
+        return (0..<2).map { sticks.indices.contains($0) ? Float(max(0.02, min(0.95, sticks[$0].deadzone))) : 0.08 }
+    }
     private func currentMappings(_ model: OverlayControllerModel) -> OverlayMappings? {
         let pad = DesktopPad.shared
         guard let p = pad.overlayProfile, !p.layers.isEmpty else { return nil }
@@ -624,7 +633,9 @@ final class ControllerOverlay: NSObject, ObservableObject, NSWindowDelegate {
         guard let model else { return }
         let input = active.flatMap { sources[$0]?.input } ?? ControllerOverlayInput()
         let q = settings.gyro ? motion.orientation(strength: Float(settings.gyroStrength)) : simd_quatf(ix: 0, iy: 0, iz: 0, r: 1)
-        let inputChanged = shownInput.map { !$0.looksLike(input) } ?? true
+        let deadzones = currentStickDeadzones()
+        let inputChanged = (shownInput.map { !$0.looksLike(input) } ?? true) || deadzones != model.stickDeadzones
+        model.stickDeadzones = deadzones
         // A fifth of a degree: smaller turns can't be seen at overlay sizes.
         let turned = shownOrientation.map { 2 * acos(min(1, abs(simd_dot($0.vector, q.vector)))) > 0.0035 } ?? true
         let labels = mappingsShown ? currentMappings(model) : nil

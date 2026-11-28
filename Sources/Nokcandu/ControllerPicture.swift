@@ -15,6 +15,8 @@ struct ControllerPicture: View {
     let label: (PadProfiles.Input) -> String?
     /// What each stick does, when it isn't simply a stick ("Mouse", "WSAD"…).
     var stickLabel: (Int) -> String? = { _ in nil }
+    /// Each stick's dead zone (0…1; nil: not shown): a ring inside the stick, and the dot dimmed while inside it.
+    var stickDeadzone: (Int) -> Double? = { _ in nil }
     /// A Steam Controller trackpad's settings as they apply (left 0, right 1), for drawing its angle and edge.
     var steamPad: (Int) -> PadSteamTrackpadSettings? = { _ in nil }
     /// The colour of the layer being edited: highlights and labels use it, so each layer looks like itself.
@@ -280,7 +282,18 @@ struct ControllerPicture: View {
                 Circle().stroke(selected ? tint : Color.secondary.opacity(0.35), lineWidth: selected ? 2 : 0.5).frame(width: diameter, height: diameter)
                     .overlay(alignment: .topTrailing) { if stickChanged(s) || changed(click) { ChangeDot(color: tint) } }
                 if steamLayout && s == 1, let pad = steamPad(1) { SteamPadFace(side: 1, diameter: diameter, settings: pad, held: pressed, label: label) }
-                Circle().fill(Color.primary.opacity(0.55)).frame(width: 12, height: 12).offset(x: p.x * (steamLayout && s == 1 ? Self.steamPadSize * 0.42 : 20) * k, y: -p.y * (steamLayout && s == 1 ? Self.steamPadSize * 0.42 : 20) * k)
+                // The dot reaches the rim at full tilt, so the dead zone below is drawn to the stick's own scale.
+                let travel = steamLayout && s == 1 ? Self.steamPadSize * 0.42 * k : diameter / 2 - 4 * k
+                let dz = steamLayout && s == 1 ? nil : stickDeadzone(s)
+                let inDeadzone = dz.map { Double(hypot(p.x, p.y)) < $0 } ?? false
+                if let dz, dz > 0 {
+                    // The dead zone: the dot leaves this ring where the stick starts counting (ring widened by the dot's size).
+                    Circle().fill(Color.secondary.opacity(0.12))
+                        .overlay(Circle().stroke(Color.secondary.opacity(0.6), style: StrokeStyle(lineWidth: 1, dash: [2, 2])))
+                        .frame(width: max(6, travel * 2 * dz + 8 * k), height: max(6, travel * 2 * dz + 8 * k))
+                        .help(String(format: "Dead zone %.2f: the stick does nothing inside it", dz))
+                }
+                Circle().fill(Color.primary.opacity(inDeadzone && hypot(p.x, p.y) > 0.001 ? 0.25 : 0.55)).frame(width: 8 * k, height: 8 * k).offset(x: p.x * travel, y: -p.y * travel)
                 VStack(spacing: 0) {
                     if let m = steamLayout ? (s == 1 ? (stickLabel(s) ?? "Right trackpad") : "Joystick") : stickLabel(s) { Text(m).font(.system(size: 10, weight: .semibold)).foregroundStyle(tint).lineLimit(1).fixedSize() }
                     if let l = label(click), l != "—" { Text("click: " + l).font(.system(size: 9, weight: .medium)).foregroundStyle(tint.opacity(0.85)).lineLimit(1).fixedSize() }
@@ -600,6 +613,11 @@ final class PadTester: ObservableObject {
     }
     func reload(_ text: String, devices: [PadProfiles.Device]? = nil) {
         if (devices == nil || devices == self.devices), let e = engine, text.withCString({ pe_update_profile(e, $0) }) { return }
+        // The gyro's resting reading belongs to the controller, not this test's engine: kept across a rebuild
+        // (an edit that can't be applied in place), else the running profile's. A fresh engine without one read
+        // as drift in the test until it measured again (November 28, 2026).
+        var bias = [0.0, 0.0, 0.0]
+        let kept: [Double]? = engine.flatMap { pe_calibration_get($0, &bias) ? bias : nil } ?? DesktopPad.shared.currentGyroBias
         if let e = engine { pe_release_all(e, Self.now()); pe_destroy(e) }
         held = [:]; holding = []; padAxes = [:]; steamZones = [PadSteamPadZones(), PadSteamPadZones()]; steamTaps = [PadSteamTap(), PadSteamTap()]; tapsShown = []; tapInputs = [nil, nil]; zoneClicks = [PadSteamZoneRouter(), PadSteamZoneRouter()]
         if let devices, devices != self.devices {
@@ -620,6 +638,7 @@ final class PadTester: ObservableObject {
         sink.menu = { c, m, sl in PadTester.of(c).menu(Int(m), Int(sl)) }
         sink.calibration = { c, p in MainActor.assumeIsolated { PadHUD.shared.calibration(p, manual: pe_calibration_is_manual(PadTester.of(c).engine)) } }
         engine = text.withCString { pe_create($0, sink) }
+        if let e = engine, let kept { pe_calibration_set(e, kept) }
         lastButtons = [:]; lastAxes = [:]
         if steamSource { attach() }
     }

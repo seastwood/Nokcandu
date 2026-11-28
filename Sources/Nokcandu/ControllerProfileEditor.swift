@@ -225,6 +225,7 @@ struct ControllerProfileEditor: View {
                 ControllerPicture(family: family, selection: $selection, tester: tester,
                                   mapped: { i in resolved[i] != nil },
                                   label: { i in shortLabel(resolved[i]) }, stickLabel: { s in stickLabel(s) },
+                                  stickDeadzone: { s in (layerStick(s) ?? baseStick(s)).deadzone },
                                   steamPad: { side in inputSource == .steamUSB ? PadProfiles.steamTrackpad(side, profile: profile, all: everything, layer: layerIndex > 0 ? layerName : nil) : nil },
                                   tint: colors[layerIndex],
                                   targetTint: { i in switchTarget(resolved[i]).map { colors[$0] } },

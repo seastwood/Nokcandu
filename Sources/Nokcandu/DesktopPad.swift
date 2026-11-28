@@ -509,6 +509,13 @@ final class DesktopPad: ObservableObject {
         guard streaming, let engine else { return }
         pe_release_all(engine, Self.now())
     }
+    /// The gyro's resting reading as the running profile has it (nil: none measured yet), for the editor's test,
+    /// which reads the same controller.
+    var currentGyroBias: [Double]? {
+        var b = [0.0, 0.0, 0.0]
+        if let e = engine, pe_calibration_get(e, &b) { return b }
+        return gyroBias
+    }
     private func keepGyroBias() {
         var b = [0.0, 0.0, 0.0]
         if let e = engine, pe_calibration_get(e, &b) { gyroBias = b }

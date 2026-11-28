@@ -25,6 +25,8 @@ final class OverlayControllerModel {
     private var buttonMaterials: [SCNMaterial] = []
     private var buttons: [PadProfiles.Input: [Button]] = [:]
     private var sticks: [Stick] = []
+    /// Each stick's dead zone (0…1): moved less than this, it isn't lit (it does nothing).
+    var stickDeadzones: [Float] = [0.08, 0.08]
     private var pads: [Pad] = []
     private var triggers: [Trigger] = []
     private var buttonColor = NSColor.darkGray, highlight = NSColor.systemBlue
@@ -262,8 +264,8 @@ final class OverlayControllerModel {
             let v = s.side == 0 ? i.leftStick : i.rightStick, click = i.buttons.contains(s.side == 0 ? .ls : .rs)
             s.pivot.simdEulerAngles = SIMD3(-v.y * maxTilt, 0, -v.x * maxTilt)
             s.pivot.simdPosition = s.rest + SIMD3(0, click ? -0.04 : 0, 0)
-            let moved = min(1, simd_length(v))
-            light(s.material, click ? 1 : moved > 0.08 ? 0.3 + 0.5 * moved : 0)
+            let moved = min(1, simd_length(v)), dz = stickDeadzones.indices.contains(s.side) ? stickDeadzones[s.side] : 0.08
+            light(s.material, click ? 1 : moved > dz ? 0.3 + 0.5 * moved : 0)
         }
         // Trackpads: a dot where the thumb is; a click presses the pad in and lights it.
         for p in pads {
