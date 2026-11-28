@@ -74,11 +74,17 @@ public struct TakeoverPadDecoder: Sendable {
         return out
     }
 
-    /// Reports to send at start, in order, a little apart.
-    public mutating func start() -> [[UInt8]] {
+    /// Reports to send at start, in order, a little apart. `handshake` false: a USB Switch Pro already set up
+    /// during this connection (taken before, handed back, taken again) skips the link handshake; redoing it
+    /// restarts the link, and a controller paired by Bluetooth may hop to Bluetooth while it does.
+    public mutating func start(handshake: Bool = true) -> [[UInt8]] {
         guard kind == .switchPro else { return [] }
         var out: [[UInt8]] = []
-        if !bluetooth { out += [[0x80, 0x02], [0x80, 0x03], [0x80, 0x02], [0x80, 0x04]] }   // handshake, fast link, USB only
+        if !bluetooth {
+            out.append([0x80, 0x01])                                                       // status: its address
+            if handshake { out += [[0x80, 0x02], [0x80, 0x03], [0x80, 0x02]] }           // handshake, fast link
+            out.append([0x80, 0x04])                                                       // USB only, no timeout
+        }
         out.append(proSubcommand(0x03, [0x30]))              // full reports
         out.append(proSubcommand(0x40, [0x01]))              // motion on
         out.append(proSubcommand(0x48, [0x01]))              // rumble on
@@ -90,7 +96,22 @@ public struct TakeoverPadDecoder: Sendable {
         return out
     }
 
+    /// A USB Switch Pro's Bluetooth address (its status reply, 0x81 0x01, gives it backwards), as "aabbccddeeff":
+    /// the same controller's Bluetooth connection has it as its serial number.
+    public private(set) var address: String?
+    /// A serial number or address in the form `address` uses (hex digits only, lowercase).
+    public static func normalizedAddress(_ s: String?) -> String? {
+        guard let s else { return nil }
+        let hex = s.lowercased().filter { $0.isHexDigit }
+        return hex.count == 12 ? hex : nil
+    }
+
     public mutating func decode(_ r: [UInt8]) -> ReportPadState? {
+        if kind == .switchPro, !bluetooth, r.count >= 10, r[0] == 0x81, r[1] == 0x01 {
+            let hex = r[4...9].reversed().map { String(format: "%02x", $0) }.joined()
+            if hex != "000000000000" { address = hex }
+            return nil
+        }
         switch kind {
         case .ps4: return PlayStationPad.ps4Report(r)
         case .ps5: return PlayStationPad.ps5Report(r)

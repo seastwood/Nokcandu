@@ -102,8 +102,8 @@ final class TakeoverPadTests: XCTestCase {
         XCTAssertEqual(b.map { $0[10] }, [0x03, 0x40, 0x48, 0x10, 0x10, 0x10]); XCTAssertEqual(b[0][11], 0x30)
         XCTAssertEqual(b[4].prefix(16).suffix(5), [0x20, 0x60, 0, 0, 24]); XCTAssertEqual(b[5].prefix(16).suffix(5), [0x26, 0x80, 0, 0, 26])
         XCTAssertTrue(b.allSatisfy { $0.count == 49 && $0[0] == 0x01 })
-        XCTAssertEqual(Array(u.prefix(4)), [[0x80, 0x02], [0x80, 0x03], [0x80, 0x02], [0x80, 0x04]])
-        XCTAssertTrue(u.dropFirst(4).allSatisfy { $0.count == 64 })
+        XCTAssertEqual(Array(u.prefix(5)), [[0x80, 0x01], [0x80, 0x02], [0x80, 0x03], [0x80, 0x02], [0x80, 0x04]])
+        XCTAssertTrue(u.dropFirst(5).allSatisfy { $0.count == 64 })
         XCTAssertEqual(Set(b.map { $0[1] }).count, 6, "each command its own counter")
     }
 
@@ -188,5 +188,22 @@ final class SteamInputSupportTests: XCTestCase {
         XCTAssertEqual(Array(d.simpleReports()![10...11]), [0x03, 0x3F])
         var ps = TakeoverPadDecoder(.ps5, bluetooth: true)
         XCTAssertNil(ps.playerLights(1)); XCTAssertNil(ps.simpleReports())
+    }
+
+    func testUSBSwitchProStartAsksAddressAndSkipsHandshakeWhenAskedAndReadsAddress() {
+        var d = TakeoverPadDecoder(.switchPro, bluetooth: false)
+        let full = d.start(), again = d.start(handshake: false)
+        XCTAssertEqual(Array(full.prefix(5)), [[0x80, 0x01], [0x80, 0x02], [0x80, 0x03], [0x80, 0x02], [0x80, 0x04]])
+        XCTAssertEqual(Array(again.prefix(2)), [[0x80, 0x01], [0x80, 0x04]])
+        XCTAssertEqual(full.count - again.count, 3)
+        var reply = [UInt8](repeating: 0, count: 64)
+        reply[0] = 0x81; reply[1] = 0x01; reply[3] = 0x03
+        reply[4...9] = [0x56, 0x34, 0x12, 0xE9, 0xB6, 0x98]
+        XCTAssertNil(d.decode(reply))
+        XCTAssertEqual(d.address, "98b6e9123456")
+        XCTAssertEqual(TakeoverPadDecoder.normalizedAddress("98-B6-E9-12-34-56"), "98b6e9123456")
+        XCTAssertNil(TakeoverPadDecoder.normalizedAddress("000000000001x"))
+        var bt = TakeoverPadDecoder(.switchPro, bluetooth: true)
+        XCTAssertFalse(bt.start().contains { $0.first == 0x80 }, "no USB link commands by Bluetooth")
     }
 }

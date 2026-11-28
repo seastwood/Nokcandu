@@ -20,7 +20,13 @@ final class ControllerTakeover {
     }
 
     private var manager: IOHIDManager?
-    private struct Pad { let device: IOHIDDevice; var decoder: TakeoverPadDecoder; let buffer: UnsafeMutablePointer<UInt8>; var reports = 0 }
+    private struct Pad {
+        let device: IOHIDDevice; var decoder: TakeoverPadDecoder; let buffer: UnsafeMutablePointer<UInt8>; var reports = 0
+        /// The Bluetooth connection of a Switch Pro also plugged in by USB: left alone, its reports ignored.
+        var twin = false
+    }
+    /// USB Switch Pros set up since they were plugged in (taking one again skips the link handshake).
+    private var handshaken: Set<UInt64> = []
     private var pads: [UInt64: Pad] = [:]
     /// Devices taken over, by macOS's id: the rest of Nokcandu leaves them (and their GameController copies) alone.
     private(set) var owned: Set<UInt64> = []
@@ -129,8 +135,16 @@ final class ControllerTakeover {
                 _ = IOHIDDeviceGetReport(device, kIOHIDReportTypeFeature, CFIndex(feature), &bytes, &length)
             }
         }
+        // A Bluetooth Switch Pro that is also plugged in by USB is left alone: the controller talks over one link,
+        // and commands on the other make it hop between them, with a dropout each time. Its reports are ignored.
+        if kind == .switchPro, bluetooth, let mac = TakeoverPadDecoder.normalizedAddress(IOHIDDeviceGetProperty(d, kIOHIDSerialNumberKey as CFString) as? String),
+           pads.values.contains(where: { !$0.decoder.bluetooth && $0.decoder.address == mac }) {
+            pads[id]?.twin = true
+        }
+        let handshake = !(kind == .switchPro && !bluetooth && handshaken.contains(id))
+        if kind == .switchPro, !bluetooth { handshaken.insert(id) }
         // The Switch Pro takes its set-up one command at a time.
-        for (n, out) in decoder.start().enumerated() {
+        for (n, out) in (pads[id]?.twin == true ? [] : decoder.start(handshake: handshake)).enumerated() {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.06 * Double(n)) { [weak self] in
                 guard let p = self?.pads[id] else { return }
                 HIDOutput.send(out, to: p.device)
@@ -140,10 +154,10 @@ final class ControllerTakeover {
         // Once its set-up is through: its player on its player lights (Nokcandu is its host now; left unset they
         // sweep as if it were still looking for a console), and the Home ring as the layer that's on says.
         if kind == .switchPro {
-            let after = 0.06 * Double(decoder.start().count) + 0.1
+            let after = 0.06 * Double(decoder.start(handshake: handshake).count) + 0.1
             DispatchQueue.main.asyncAfter(deadline: .now() + after) { [weak self] in self?.sendPlayerLights(id, force: true) }
             DispatchQueue.main.asyncAfter(deadline: .now() + after + 0.06) { [weak self] in
-                guard let self, let b = self.homeBrightness, var p = self.pads[id], let r = p.decoder.homeLight(b) else { return }
+                guard let self, let b = self.homeBrightness, var p = self.pads[id], !p.twin, let r = p.decoder.homeLight(b) else { return }
                 self.pads[id] = p
                 HIDOutput.send(r, to: p.device)
                 self.homeSent[id] = b
@@ -151,7 +165,7 @@ final class ControllerTakeover {
         }
         // A controller that sends nothing after its start-up gets it once more, and the log says so either way.
         DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
-            guard let self, var p = self.pads[id], p.reports == 0 else { return }
+            guard let self, var p = self.pads[id], p.reports == 0, !p.twin else { return }
             ControllerLog.add("Controller takeover: \(kind.name) sent nothing for 2 s after being taken; starting it again")
             nonisolated(unsafe) let device = p.device
             for (n, out) in p.decoder.start().enumerated() {
@@ -175,6 +189,7 @@ final class ControllerTakeover {
         let id = HIDRegistryID.of(d)
         guard pads[id] != nil else { return }
         ControllerLog.add("Controller takeover: \(pads[id]?.decoder.kind.name ?? "controller") disconnected")
+        handshaken.remove(id)
         drop(id)
         MappedGamepads.shared.refresh()
         DesktopPad.shared.attach()
@@ -185,7 +200,7 @@ final class ControllerTakeover {
         // Handed back. If macOS's controller support hasn't picked it up again shortly after, it goes back to the
         // simple reports it started in, so whatever reads it by its HID description gets real presses, not the full
         // reports Nokcandu set up read as random ones. One macOS has is left as macOS set it.
-        if p.decoder.kind == .switchPro {
+        if p.decoder.kind == .switchPro, !p.twin {
             var decoder = p.decoder
             let device = p.device
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
@@ -207,9 +222,11 @@ final class ControllerTakeover {
     }
 
     private func report(_ bytes: [UInt8], id: UInt64) {
-        guard var pad = pads[id] else { return }
+        guard var pad = pads[id], !pad.twin else { return }
         pad.reports += 1
+        let hadAddress = pad.decoder.address
         let s = pad.decoder.decode(bytes)
+        if let mac = pad.decoder.address, mac != hadAddress { pads[id] = pad; usbAddressKnown(mac) }
         let repairs = pad.decoder.repairs(after: bytes, at: ProcessInfo.processInfo.systemUptime)
         pads[id] = pad
         if !repairs.isEmpty {
@@ -224,6 +241,16 @@ final class ControllerTakeover {
         guard let s else { return }
         if let g = s.gyro, let a = s.acceleration { MappedGamepads.shared.publishMotion("owned:\(id)", gyro: g, acceleration: a) }
         MappedGamepads.shared.publish("owned:\(id)", name: pad.decoder.kind.name, buttons: s.buttons, axes: s.axes)
+    }
+
+    /// A USB Switch Pro told its address: its Bluetooth connection, if Nokcandu holds that too, is left alone.
+    private func usbAddressKnown(_ mac: String) {
+        for (id, p) in pads where p.decoder.kind == .switchPro && p.decoder.bluetooth && !p.twin {
+            guard TakeoverPadDecoder.normalizedAddress(IOHIDDeviceGetProperty(p.device, kIOHIDSerialNumberKey as CFString) as? String) == mac else { continue }
+            pads[id]?.twin = true
+            MappedGamepads.shared.publish("owned:\(id)", name: "", buttons: nil, axes: [:])
+            ControllerLog.add("Controller takeover: Switch Pro Controller is plugged in by USB too; its Bluetooth connection is left alone")
+        }
     }
 
     /// Buzzes one controller; a newer rumble replaces the stop of an older one.
@@ -261,7 +288,7 @@ final class ControllerTakeover {
     /// controller that ignores it changes nothing else. Turned off (nil): back to off where Nokcandu lit it.
     func updateHomeLights() {
         let want = homeBrightness ?? 0
-        for (id, var p) in pads where p.decoder.kind == .switchPro && homeSent[id] != want {
+        for (id, var p) in pads where p.decoder.kind == .switchPro && !p.twin && homeSent[id] != want {
             guard homeBrightness != nil || (homeSent[id] ?? 0) > 0, let r = p.decoder.homeLight(want) else { continue }
             pads[id] = p
             HIDOutput.send(r, to: p.device)
@@ -294,7 +321,7 @@ final class ControllerTakeover {
     func updatePlayerLights() { for id in pads.keys { sendPlayerLights(id) } }
     private var playerSent: [UInt64: Int] = [:]
     private func sendPlayerLights(_ id: UInt64, force: Bool = false) {
-        guard var p = pads[id], p.decoder.kind == .switchPro else { return }
+        guard var p = pads[id], p.decoder.kind == .switchPro, !p.twin else { return }
         let devices = ControllerDevices.shared
         let player = devices.connected.first { $0.registryID == id }.map { devices.windowsPlayer($0.key).player } ?? 1
         guard force || playerSent[id] != player, let r = p.decoder.playerLights(player) else { return }
@@ -304,7 +331,7 @@ final class ControllerTakeover {
     }
     private var repairCount = 0
     private func send(_ id: UInt64, _ strength: Double) {
-        guard var p = pads[id] else { return }
+        guard var p = pads[id], !p.twin else { return }
         let r = p.decoder.rumble(low: strength, high: strength)
         pads[id] = p
         HIDOutput.send(r, to: p.device)
