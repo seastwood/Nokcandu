@@ -25,6 +25,7 @@ struct ControllersPanel: View {
                                                                                      set: { ControllerDevices.playerLights = $0; devices.objectWillChange.send() }))
                         .padding(.top, 4)
                         .help("Controllers with player lights (Switch Pro and Joy-Con, DualSense and others) light up as players 1 to 4. A Mac game that sets them itself is left alone.")
+                    LayerLightToggles()
                 }
                 .padding(.vertical, 2)
             }
@@ -292,5 +293,26 @@ extension ControllerDevices {
         let (n, reported) = windowsPlayer(key)
         let set = roster.controller(key)?.seat.explicit != nil
         return ("Player \(n)", reported ? "In the game running now" : set ? "Set here" : "Auto, by connection order")
+    }
+}
+
+/// Lights that show which layer is on (LayerLights), each off unless turned on.
+private struct LayerLightToggles: View {
+    @State private var tab = LayerLights.tabColours
+    @State private var home = LayerLights.switchProHome
+    @State private var logo = LayerLights.steamLogo
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Show the layer that's on").font(.callout.weight(.medium)).padding(.top, 6)
+            Toggle("Light bars use the layer tab's colour", isOn: $tab)
+                .onChange(of: tab) { _, v in LayerLights.tabColours = v }
+                .help("PlayStation light bars show a layer's own colour when it has one. With this on, a layer without its own colour shows its tab's colour instead of the base layer's.")
+            Toggle("Switch Pro Controller Home light", isOn: $home)
+                .onChange(of: home) { _, v in LayerLights.switchProHome = v }
+                .help("The Home button's ring is off on the base layer and on in any other. It works while Nokcandu reads the controller itself (a layer that sends only its mappings, or the virtual controller); macOS can't set it otherwise. It turns off again when the controller is handed back.")
+            Toggle("Steam Controller logo light", isOn: $logo)
+                .onChange(of: logo) { _, v in LayerLights.steamLogo = v }
+                .help("The original Steam Controller's logo is full on the base layer and dim in any other, while Nokcandu reads it. It goes back to full when Nokcandu lets it go.")
+        }
     }
 }

@@ -124,6 +124,16 @@ public struct TakeoverPadDecoder: Sendable {
         }
     }
 
+    /// Switch Pro: the light ring around Home at a steady brightness (0…1; 0 off), subcommand 0x38 as SDL's
+    /// SetHomeLED sends it. nil for other controllers.
+    public mutating func homeLight(_ brightness: Double) -> [UInt8]? {
+        guard kind == .switchPro else { return nil }
+        let b = max(0, min(1, brightness.isFinite ? brightness : 0))
+        let level = UInt8(b <= 0 ? 0 : max(1, min(15, (15 * pow(b, 2.13)).rounded(.up))))
+        // No extra mini cycles, 8 ms; start at `level` and stay; first cycle `level`; 8 ms fade and duration.
+        return proSubcommand(0x38, [0x01, level << 4, level << 4, 0x00])
+    }
+
     private mutating func proSubcommand(_ id: UInt8, _ args: [UInt8]) -> [UInt8] {
         counter = (counter + 1) & 0x0F
         let neutral = SwitchProPad.rumble(0)

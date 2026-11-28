@@ -443,6 +443,7 @@ final class SteamControllerUSB: ObservableObject {
         for f in Array(listeners.values) { f(nil) }
     }
     private func stop() {
+        if logoChanged { setLogoBrightness(100); featureQueue.sync {} }
         discovery.cancel()
         outputGate.cancel()
         reset()
@@ -474,6 +475,16 @@ final class SteamControllerUSB: ObservableObject {
         guard let bytes = feedback.movement(side: side, dx: dx, dy: dy, strength: strength, rate: rate, spacingMS: spacingMS, followsMovement: followsMovement, at: ProcessInfo.processInfo.systemUptime) else { return false }
         return sendFeedback(bytes)
     }
+    /// The original controller's Steam logo light, 0…100, while Nokcandu reads it. Sent in the background like
+    /// haptics; a controller that ignores it, or a failed send, changes nothing else. Put back to 100 on release.
+    private var logoChanged = false
+    func setLogoBrightness(_ percent: Int) {
+        guard captured, ownership != nil, let device, let transport = active?.transport, active?.model != .steam2026 else { return }
+        let bytes = SteamControllerMode.logoBrightness(percent), gate = outputGate
+        logoChanged = percent != 100
+        featureQueue.async { _ = Self.send(bytes, to: device, transport: transport, gate: gate) }
+    }
+
     /// One haptic tick, as for a scroll step. Skipped (not queued) while a receiver send is still pending.
     @discardableResult
     func tick(side: Int, strength: Double) -> Bool {

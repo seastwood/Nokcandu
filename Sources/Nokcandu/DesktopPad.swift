@@ -488,7 +488,7 @@ final class DesktopPad: ObservableObject {
         layerRumble = (chosen.flatMap { PadProfiles.top($0, all: all, \.layerRumbleStrength) } ?? PadProfiles.Profile.defaultLayerRumble.strength,
                        chosen.flatMap { PadProfiles.top($0, all: all, \.layerRumbleLength) } ?? PadProfiles.Profile.defaultLayerRumble.length)
         menus = chosen.map { Array(PadProfiles.collected($0, all: all, \.menus).prefix(8)) } ?? []
-        PadFeedback.shared.light(layerColors.first ?? nil, feed.mainControllers())
+        applyLayerLights(layer: 0)
         shownLayer = 0; shownGyro = chosen.map { PadProfiles.merged($0, all: all).gyro.output == .off ? -1 : (PadProfiles.merged($0, all: all).gyro.startsOn ? 1 : 0) } ?? -1
         if !focusChanged && !sourceChanged, let e = engine, text.withCString({ pe_update_profile(e, $0) }) {
             compiled = text
@@ -563,12 +563,38 @@ final class DesktopPad: ObservableObject {
         ControllerTakeover.shared.want(MacVirtualControllers.shared.active || routing == .remappingAll)
     }
 
+    /// What the Home ring and Steam logo were last set to (nil: left as the controller had them).
+    private var homeLightSet: Double?, logoSet: Int?
+    /// Lights that show the layer that's on: a light bar's colour, and (when turned on) a Switch Pro's Home ring
+    /// and a Steam Controller's logo. Each is only sent; a controller that ignores it changes nothing else.
+    private func applyLayerLights(layer: Int) {
+        let colour = LayerLightColour.colour(layer: layer, colours: layerColors, palette: ControllerProfileEditor.layerPalette,
+                                        tabColours: LayerLights.tabColours)
+        PadFeedback.shared.light(colour, feed.mainControllers())
+        let layered = layerNames.count > 1
+        let home: Double? = LayerLights.switchProHome && layered ? (layer == 0 ? 0 : 1) : nil
+        if home != homeLightSet {
+            // Turned off: back to off, as macOS leaves it.
+            ControllerTakeover.shared.setHomeLight(home)
+            homeLightSet = home
+        }
+        let logo: Int? = LayerLights.steamLogo && layered ? (layer == 0 ? 100 : LayerLights.steamLogoDim) : nil
+        if logo != logoSet {
+            SteamControllerUSB.shared.setLogoBrightness(logo ?? 100)
+            logoSet = logo
+        }
+    }
+    /// A layer light setting changed: show it now.
+    func refreshLayerLights() {
+        applyLayerLights(layer: engine.map { Int(pe_active_layer($0)) } ?? 0)
+    }
+
     func stateChanged(layer: Int, gyro: Int) {
         if layer != overlayLayer { overlayLayer = layer }
         if layer != shownLayer { updateTakeover() }
         if layer != shownLayer {
             if rumble { rumbleMain(strength: layerRumble.strength, seconds: layerRumble.length) }
-            PadFeedback.shared.light((layerColors.indices.contains(layer) ? layerColors[layer] : nil) ?? layerColors.first ?? nil, feed.mainControllers())
+            applyLayerLights(layer: layer)
             let name = layerNames.indices.contains(layer) ? layerNames[layer] : "Layer \(layer)"
             PadHUD.shared.show(layer == 0 ? "Base layer" : name, symbol: layer == 0 ? "square.stack" : "square.stack.3d.up.fill")
         } else if gyro != shownGyro, gyro >= 0, shownGyro >= 0 {

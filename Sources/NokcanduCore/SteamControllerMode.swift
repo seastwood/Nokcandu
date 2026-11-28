@@ -13,6 +13,14 @@ public enum SteamControllerMode {
         var bytes = [UInt8](repeating: 0, count: 64); bytes[0] = id; return bytes
     }
     public static let tags: [UInt8] = [7, 8, 9, 48, 49]
+    /// The Steam logo light's brightness, 0…100 (SETTING_LED_USER_BRIGHTNESS, 45, as SDL's SetHomeLED sends it):
+    /// a single setting, volatile like the others.
+    public static func logoBrightness(_ percent: Int) -> [UInt8] {
+        var bytes = [UInt8](repeating: 0, count: 64)
+        bytes[0] = 0x87; bytes[1] = 3; bytes[2] = 45
+        bytes[3] = UInt8(max(0, min(100, percent))); bytes[4] = 0
+        return bytes
+    }
     public typealias Settings = [UInt8: UInt16]
     public static var query: [UInt8] {
         var bytes = [UInt8](repeating: 0, count: 64)

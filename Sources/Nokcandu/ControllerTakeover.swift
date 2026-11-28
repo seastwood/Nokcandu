@@ -137,6 +137,15 @@ final class ControllerTakeover {
             }
         }
         pads[id]?.decoder = decoder
+        // The Home ring as the layer that's on says, once its set-up is through.
+        if let b = homeBrightness {
+            let after = 0.06 * Double(decoder.start().count) + 0.1
+            DispatchQueue.main.asyncAfter(deadline: .now() + after) { [weak self] in
+                guard let self, var p = self.pads[id], let r = p.decoder.homeLight(b) else { return }
+                self.pads[id] = p
+                HIDOutput.send(r, to: p.device)
+            }
+        }
         // A controller that sends nothing after its start-up gets it once more, and the log says so either way.
         DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
             guard let self, var p = self.pads[id], p.reports == 0 else { return }
@@ -169,7 +178,9 @@ final class ControllerTakeover {
     }
 
     private func drop(_ id: UInt64) {
-        guard let p = pads.removeValue(forKey: id) else { return }
+        guard var p = pads.removeValue(forKey: id) else { return }
+        // Handed back to macOS: its Home ring off again, as macOS leaves it (ignored if it's gone).
+        if (homeBrightness ?? 0) > 0, let r = p.decoder.homeLight(0) { HIDOutput.send(r, to: p.device) }
         IOHIDDeviceRegisterInputReportCallback(p.device, p.buffer, 0, nil, nil)
         p.buffer.deallocate()
         owned.remove(id)
@@ -211,6 +222,18 @@ final class ControllerTakeover {
         }
     }
     private var rumbleEnds: [UInt64: Date] = [:]
+
+    /// Home rings (Switch Pro) Nokcandu reads now, at this brightness (0…1). Others have no such light; a send that
+    /// fails changes nothing.
+    private(set) var homeBrightness: Double?
+    func setHomeLight(_ brightness: Double?) {
+        homeBrightness = brightness
+        for (id, var p) in pads {
+            guard let r = p.decoder.homeLight(brightness ?? 0) else { continue }
+            pads[id] = p
+            HIDOutput.send(r, to: p.device)
+        }
+    }
     private var repairCount = 0
     private func send(_ id: UInt64, _ strength: Double) {
         guard var p = pads[id] else { return }

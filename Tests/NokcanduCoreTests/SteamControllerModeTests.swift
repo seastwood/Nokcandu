@@ -36,4 +36,12 @@ final class SteamControllerModeTests: XCTestCase {
         XCTAssertFalse(lease.canRestore(device: 42, current: changed))
         XCTAssertEqual(try JSONDecoder().decode(SteamControllerMode.Lease.self, from: JSONEncoder().encode(lease)), lease)
     }
+
+    func testLogoBrightnessIsSettingFortyFiveClamped() {
+        let b = SteamControllerMode.logoBrightness(15)
+        XCTAssertEqual(b.count, 64)
+        XCTAssertEqual(Array(b[0...4]), [0x87, 3, 45, 15, 0])
+        XCTAssertEqual(SteamControllerMode.logoBrightness(500)[3], 100)
+        XCTAssertEqual(SteamControllerMode.logoBrightness(-3)[3], 0)
+    }
 }

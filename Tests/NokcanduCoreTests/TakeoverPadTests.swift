@@ -149,4 +149,31 @@ final class SteamInputSupportTests: XCTestCase {
         XCTAssertEqual(SteamInputSupport.readsItself(configVDF: "{}"), [.ps4, .ps5, .switchPro], "Steam's defaults")
         XCTAssertEqual(SteamInputSupport.readsItself(configVDF: "\"SteamController_PSSupport\" \"2\"\n\"SteamController_SwitchSupport\" \"0\""), [.ps4, .ps5])
     }
+
+    func testSwitchProHomeLightIsSubcommand38AndOnlyForPro() {
+        var d = TakeoverPadDecoder(.switchPro, bluetooth: true)
+        let on = d.homeLight(1)!
+        XCTAssertEqual(on.count, 49)
+        XCTAssertEqual(on[0], 0x01)
+        XCTAssertEqual(Array(on[10...14]), [0x38, 0x01, 0xF0, 0xF0, 0x00])
+        let off = d.homeLight(0)!
+        XCTAssertEqual(Array(off[10...14]), [0x38, 0x01, 0x00, 0x00, 0x00])
+        XCTAssertNotEqual(on[1], off[1], "the packet counter moves on")
+        XCTAssertEqual(d.homeLight(.nan)![12], 0x00, "a bad value turns it off, not on")
+        XCTAssertEqual(d.homeLight(0.01)![12] >> 4, 1, "any brightness above 0 lights it")
+        for kind in [TakeoverPad.ps4, .ps5, .xbox] {
+            var other = TakeoverPadDecoder(kind, bluetooth: true)
+            XCTAssertNil(other.homeLight(1))
+        }
+    }
+
+    func testLayerLightColourFallsBackToTabOnlyWhenAsked() {
+        let palette = ["#A", "#B", "#C"]
+        XCTAssertEqual(LayerLightColour.colour(layer: 1, colours: ["#base", nil], palette: palette, tabColours: false), "#base")
+        XCTAssertEqual(LayerLightColour.colour(layer: 1, colours: ["#base", nil], palette: palette, tabColours: true), "#B")
+        XCTAssertEqual(LayerLightColour.colour(layer: 1, colours: [nil, "#own"], palette: palette, tabColours: true), "#own")
+        XCTAssertEqual(LayerLightColour.colour(layer: 4, colours: [nil, nil, nil, nil, nil], palette: palette, tabColours: true), "#B")
+        XCTAssertNil(LayerLightColour.colour(layer: 0, colours: [nil], palette: palette, tabColours: true), "one layer: nothing to show")
+        XCTAssertEqual(LayerLightColour.colour(layer: 7, colours: ["#base", nil], palette: palette, tabColours: false), "#base")
+    }
 }
