@@ -572,13 +572,15 @@ final class DesktopPad: ObservableObject {
                                         tabColours: LayerLights.tabColours)
         PadFeedback.shared.light(colour, feed.mainControllers())
         let layered = layerNames.count > 1
-        let home: Double? = LayerLights.switchProHome && layered ? (layer == 0 ? 0 : 1) : nil
+        // Only on the controllers the profile reads: a profile reading the Steam Controller leaves a Switch Pro's
+        // Home ring alone, and one reading macOS's controllers leaves the Steam logo alone.
+        let home: Double? = LayerLights.switchProHome && layered && !steamSource ? (layer == 0 ? 0 : 1) : nil
         if home != homeLightSet {
             // Turned off: back to off, as macOS leaves it.
             ControllerTakeover.shared.setHomeLight(home)
             homeLightSet = home
         }
-        let logo: Int? = LayerLights.steamLogo && layered ? (layer == 0 ? 100 : LayerLights.steamLogoDim) : nil
+        let logo: Int? = LayerLights.steamLogo && layered && steamSource ? (layer == 0 ? 100 : LayerLights.steamLogoDim) : nil
         if logo != logoSet {
             SteamControllerUSB.shared.setLogoBrightness(logo ?? 100)
             logoSet = logo

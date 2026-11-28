@@ -4,6 +4,7 @@
 // Controllers.previous.log (replacing the one before). A line repeated within a minute is counted, not written
 // again, so a controller stuck retrying something can't bury everything else.
 import Foundation
+import NokcanduCore
 
 enum ControllerLog {
     static let file = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/Nokcandu/Controllers.log")
