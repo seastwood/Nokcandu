@@ -445,9 +445,11 @@ struct StreamProfileEditor: View {
             if profile.video.renderer == .metal {
                 SettingToggle(title: "V-sync", info: "On waits for the display's refresh, so frames never tear. Off shows each frame the moment it's drawn: up to one refresh less delay (about 8 ms at 120 Hz, 16 ms at 60 Hz), with occasional tearing. Off works best in full screen with the statistics hidden, where macOS can send the picture straight to the display.",
                               isOn: $profile.video.vsync)
-                if profile.video.vsync {
+                if profile.video.vsync && profile.video.vrr != true {
                     SettingNote("For the lowest latency, turn V-sync off: each frame then reaches the screen as soon as it's drawn instead of waiting for the display's next refresh. Any tearing is least visible when the frame rate doesn't match the display's refresh rate exactly.")
                 }
+                variableRefreshRow
+
             }
             SettingRow(title: "Frame pacing", info: "Lowest latency shows each frame the moment it's decoded. Balanced waits for the display's next refresh. Smoothest holds a frame in reserve to hide network hiccups, adding about one frame of delay.") {
                 Picker("Frame pacing", selection: $profile.video.pacing) { ForEach(StreamProfile.Video.Pacing.allCases, id: \.self) { Text($0.title).tag($0) } }
@@ -675,6 +677,31 @@ struct StreamProfileEditor: View {
         SettingRow(title: title, info: info) {
             SettledSlider(value: value, in: range, display: { v in unit == "dB" ? String(format: "%+.0f dB", v) : (v == 0 ? "Off" : String(format: "%.0f%%", v * 100)) })
                 .frame(width: 252)
+        }
+    }
+
+    /// Variable refresh: always shown, so people know it exists; greyed out, with the reason in its ⓘ, when the
+    /// stream's display can't do it now.
+    @ViewBuilder private var variableRefreshRow: some View {
+        let screen = StreamDisplays.screen(for: profile.window.display)
+        let range = screen.flatMap(StreamDisplays.variableRefresh)
+        let name = screen?.localizedName ?? "This display"
+        let howTo = "VRR needs a display with a variable refresh rate: a MacBook Pro's ProMotion screen, or an Adaptive-Sync monitor connected by DisplayPort, USB-C or Thunderbolt (not HDMI) with its Refresh Rate set to Variable in System Settings → Displays. Then choose that display for this profile under Window → Display."
+        let info = range.map { r in
+            "\(name) can change its refresh rate (\(r.title)). With VRR, each frame is shown the moment it's drawn, as with V-sync off, but the display starts a refresh for it instead of the frame tearing in mid-refresh: no tearing and no waiting for a fixed refresh. Used in full screen; in a window, or on a display without VRR, the stream uses V-sync as set above. Keep the stream's frame rate at or below \(Int(r.highestHz)) fps."
+        } ?? "Greyed out: \(name) refreshes at a fixed \(screen?.maximumFramesPerSecond ?? 60) Hz, so there's no variable refresh to use. \(howTo)"
+        SettingRow(title: "Variable refresh (VRR)", info: info) {
+            Toggle("Variable refresh (VRR)", isOn: Binding(get: { profile.video.vrr == true }, set: { profile.video.vrr = $0 ? true : nil }))
+                .labelsHidden().toggleStyle(.switch)
+                .disabled(range == nil && profile.video.vrr != true)
+        }
+        .opacity(range == nil ? 0.55 : 1)
+        if profile.video.vrr == true {
+            if let r = range {
+                SettingNote("On \(name) (\(r.title)) in full screen, frames show the moment they're drawn with no tearing. In a window, V-sync \(profile.video.vsync ? "on" : "off") is used instead.")
+            } else {
+                SettingNote("\(name) has a fixed refresh rate, so this stream uses V-sync \(profile.video.vsync ? "on" : "off") instead. VRR is used when the stream plays on a display that has it.", warning: true)
+            }
         }
     }
 

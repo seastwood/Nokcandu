@@ -140,6 +140,10 @@ public struct StreamProfile: Codable, Hashable, Identifiable, Sendable {
         /// Metal only: wait for the display's refresh before showing a frame. Off shows each frame the moment it's
         /// drawn (lowest latency; the picture can tear).
         public var vsync = true
+        /// Metal, on a display with a variable refresh rate (ProMotion, or Adaptive Sync set to Variable), in full
+        /// screen: show each frame the moment it's drawn and let the display refresh for it, with no tearing and no
+        /// wait (nil: off). Anywhere else the stream uses `vsync` as usual.
+        public var vrr: Bool?
         public init() {}
 
         public enum Renderer: String, Codable, CaseIterable, Sendable {
@@ -313,7 +317,7 @@ public struct StreamProfile: Codable, Hashable, Identifiable, Sendable {
 }
 
 extension StreamProfile.Video {
-    private enum CodingKeys: String, CodingKey { case width, height, fps, bitrateKbps, codec, hdr, yuv444, pacing, fullRange, interpolation, upscaling, frameBuffer, renderer, vsync }
+    private enum CodingKeys: String, CodingKey { case width, height, fps, bitrateKbps, codec, hdr, yuv444, pacing, fullRange, interpolation, upscaling, frameBuffer, renderer, vsync, vrr }
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
         width = try c.decodeIfPresent(Int.self, forKey: .width)
@@ -330,6 +334,7 @@ extension StreamProfile.Video {
         frameBuffer = (try c.decodeIfPresent(Int.self, forKey: .frameBuffer)).map { max(0, min(4, $0)) }
         renderer = (try? c.decodeIfPresent(Renderer.self, forKey: .renderer)) ?? .displayLayer
         vsync = try c.decodeIfPresent(Bool.self, forKey: .vsync) ?? true
+        vrr = try? c.decodeIfPresent(Bool.self, forKey: .vrr)
     }
 }
 extension StreamProfile.Audio {

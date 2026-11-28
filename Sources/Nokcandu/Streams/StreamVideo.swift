@@ -240,7 +240,8 @@ final class StreamVideoDecoder: @unchecked Sendable {
     /// Main thread. Switches what draws the picture; returns the layer to show and, when Metal was asked for but
     /// can't be used here, why (the display layer is used instead). `onMetalFailure` runs on the main thread if
     /// Metal gives up during the stream.
-    func useRenderer(_ r: StreamProfile.Video.Renderer, vsync: Bool, onMetalFailure: @escaping (String) -> Void) -> (layer: CALayer, problem: String?) {
+    /// `variableRefresh`: the display has a variable refresh rate and the stream may use it (see StreamWindow).
+    func useRenderer(_ r: StreamProfile.Video.Renderer, vsync: Bool, variableRefresh: Bool = false, onMetalFailure: @escaping (String) -> Void) -> (layer: CALayer, problem: String?) {
         os_unfair_lock_lock(&frameLock); let current = metal; os_unfair_lock_unlock(&frameLock)
         guard r == .metal else {
             if current != nil {
@@ -250,7 +251,12 @@ final class StreamVideoDecoder: @unchecked Sendable {
             }
             return (layer, nil)
         }
-        if let current { current.vsync = vsync; return (current.layer, nil) }
+        if let current {
+            // Without VRR in play this is exactly the old path (current.vsync = vsync).
+            if variableRefresh || current.variableRefresh { current.setSync(vsync: vsync, variableRefresh: variableRefresh) }
+            else { current.vsync = vsync }
+            return (current.layer, nil)
+        }
         let (made, why) = StreamMetalRenderer.make(vsync: vsync)
         guard let m = made else {
             StreamLog.shared.add("Video: Metal isn't available (\(why ?? "unknown")); drawing with the display layer")
@@ -271,8 +277,9 @@ final class StreamVideoDecoder: @unchecked Sendable {
             }
         }
         m.setHDR(currentHDR)
+        if variableRefresh { m.setSync(vsync: vsync, variableRefresh: true) }
         os_unfair_lock_lock(&frameLock); metal = m; os_unfair_lock_unlock(&frameLock)
-        StreamLog.shared.add("Video: drawing with Metal on \(m.deviceName), V-sync \(vsync ? "on" : "off")")
+        StreamLog.shared.add("Video: drawing with Metal on \(m.deviceName), " + (variableRefresh ? "variable refresh (VRR)" : "V-sync \(vsync ? "on" : "off")"))
         LiRequestIdrFrame()
         return (m.layer, nil)
     }

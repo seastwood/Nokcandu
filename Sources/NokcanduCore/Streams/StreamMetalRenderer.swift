@@ -136,6 +136,22 @@ public final class StreamMetalRenderer: @unchecked Sendable {
         if vsync { startDisplayLink() }
     }
 
+    /// Main thread: variable refresh. Each frame is drawn and presented the moment it's decoded, exactly as with
+    /// V-sync off, but with the layer's display sync on, so a display with a variable refresh rate refreshes for it
+    /// (no tearing) instead of a frame tearing in mid-scan. Only for a display that has a variable rate now, in full
+    /// screen: on a fixed-rate display the same setting would queue frames for refreshes (the slow V-sync path).
+    /// Off: as `vsync` says, unchanged.
+    public private(set) var variableRefresh = false
+    public func setSync(vsync v: Bool, variableRefresh vrr: Bool) {
+        variableRefresh = vrr
+        if vrr {
+            stopDisplayLink()
+            layer.displaySyncEnabled = true
+        } else {
+            vsync = v
+        }
+    }
+
     /// Main thread: wait for the display's refresh (true) or show each frame at once (false).
     public var vsync: Bool {
         get { layer.displaySyncEnabled }
@@ -473,7 +489,7 @@ public final class StreamMetalRenderer: @unchecked Sendable {
             }
         }
         CATransaction.commit()
-        Self.log?("Video: Metal draws \(Self.formatName(c.pixelFormat)) (\(c.matrix ?? "matrix unknown"), \(c.transfer ?? "transfer unknown")) on \(deviceName), V-sync \(layer.displaySyncEnabled ? "on" : "off")")
+        Self.log?("Video: Metal draws \(Self.formatName(c.pixelFormat)) (\(c.matrix ?? "matrix unknown"), \(c.transfer ?? "transfer unknown")) on \(deviceName), \(variableRefresh ? "variable refresh (VRR)" : "V-sync \(layer.displaySyncEnabled ? "on" : "off")")")
     }
 
     /// Linear BT.709/sRGB primaries to Display P3 (both D65), rows for R, G, B, padded to float4.

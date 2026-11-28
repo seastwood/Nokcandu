@@ -33,6 +33,7 @@ extension StreamProfile {
         live(video.frameBuffer != o.video.frameBuffer, "frames to buffer")
         live(video.renderer != o.video.renderer, "renderer")
         live(video.vsync != o.video.vsync, "v-sync")
+        live(video.vrr != o.video.vrr, "variable refresh (vrr)")
         live(window.display != o.window.display, "display")
         live(window.fullScreen != o.window.fullScreen, "full screen")
         live(window.statistics != o.window.statistics, "statistics")

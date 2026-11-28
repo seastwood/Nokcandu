@@ -2,6 +2,7 @@
 // The Mac's displays, for choosing where a stream plays and what picture size "This Mac's display" asks for.
 import AppKit
 import CoreGraphics
+import NokcanduCore
 
 enum StreamDisplays {
     /// A display's stable ID (Core Graphics' UUID: the same across restarts and reconnections).
@@ -9,6 +10,12 @@ enum StreamDisplays {
         guard let n = s.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber,
               let u = CGDisplayCreateUUIDFromDisplayID(n.uint32Value)?.takeRetainedValue() else { return nil }
         return CFUUIDCreateString(nil, u) as String
+    }
+
+    /// The display's variable refresh range, when it has one now: a ProMotion screen, or an Adaptive-Sync monitor
+    /// whose Refresh Rate is set to Variable in System Settings → Displays. nil for a fixed rate.
+    static func variableRefresh(_ s: NSScreen) -> StreamVariableRefresh? {
+        StreamVariableRefresh(minimumInterval: s.minimumRefreshInterval, maximumInterval: s.maximumRefreshInterval)
     }
 
     static func isBuiltIn(_ s: NSScreen) -> Bool {

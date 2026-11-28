@@ -64,7 +64,8 @@ import Metal
         profile = next
         connection.video.pacing = next.video.pacing
         connection.video.frameBuffer = next.video.frameBuffer
-        if next.video.renderer != old.video.renderer || next.video.vsync != old.video.vsync { applyRenderer() }
+        if next.video.renderer != old.video.renderer || next.video.vsync != old.video.vsync || next.video.vrr != old.video.vrr { applyRenderer() }
+        if next.video.vrr != old.video.vrr, let link = displayLink { holdTopRefreshRate(link) }
         connection.audio.volume = Float(next.audio.volume)
         connection.audio.outputDevice = next.audio.outputDevice
         keyboard.input = next.input
@@ -315,6 +316,12 @@ import Metal
     /// match the content (a game at 60 fps ran the panel at 60 Hz), and a frame then waits up to 16.7 ms for a
     /// refresh instead of 8.3 (measured November 19: ~9.7 ms decode → screen instead of ~5.3).
     private func holdTopRefreshRate(_ link: CADisplayLink) {
+        // Variable refresh: the display follows the frames, across its whole range, instead of being held at the top.
+        if usesVariableRefresh, let s = window?.screen, let r = StreamDisplays.variableRefresh(s) {
+            link.preferredFrameRateRange = CAFrameRateRange(minimum: Float(r.lowestHz), maximum: Float(r.highestHz), preferred: Float(r.highestHz))
+            StreamLog.shared.add("Window: variable refresh \(r.title): the display refreshes for each frame")
+            return
+        }
         let top = Float(window?.screen?.maximumFramesPerSecond ?? 60)
         link.preferredFrameRateRange = CAFrameRateRange(minimum: top, maximum: top, preferred: top)
         connection.video.metalRenderer?.setRefreshRate(top)
@@ -325,8 +332,26 @@ import Metal
 
     /// Shows the picture with the profile's renderer (and V-sync for Metal). Falls back to the display layer, with a
     /// message, when Metal isn't available or gives up during the stream.
+    /// Variable refresh (VRR) is asked for and can be used right now: Metal, full screen, on a display whose refresh
+    /// rate is variable. Otherwise the stream uses V-sync as set (V-sync off stays exactly as it was).
+    private var usesVariableRefresh: Bool { variableRefreshBlocker == nil && profile.video.vrr == true }
+    /// Why VRR can't be used now (nil: it can, or it isn't asked for).
+    private var variableRefreshBlocker: String? {
+        guard profile.video.vrr == true else { return nil }
+        if profile.video.renderer != .metal { return "it needs the Metal renderer" }
+        guard let s = window?.screen else { return "the display isn't known yet" }
+        if StreamDisplays.variableRefresh(s) == nil { return "\(s.localizedName) refreshes at a fixed \(s.maximumFramesPerSecond) Hz" }
+        if !isFullScreenNow { return "it works in full screen" }
+        return nil
+    }
+    private var lastVRRNote: String?
+
     private func applyRenderer() {
-        let r = connection.video.useRenderer(profile.video.renderer, vsync: profile.video.vsync) { [weak self] why in
+        let vrr = usesVariableRefresh
+        let note = profile.video.vrr == true ? (vrr ? "Video: variable refresh (VRR) on" : "Video: variable refresh (VRR) not used: \(variableRefreshBlocker ?? "?"); V-sync \(profile.video.vsync ? "on" : "off") instead") : nil
+        if note != lastVRRNote, let note { StreamLog.shared.add(note) }
+        lastVRRNote = note
+        let r = connection.video.useRenderer(profile.video.renderer, vsync: profile.video.vsync, variableRefresh: vrr) { [weak self] why in
             guard let self else { return }
             self.streamView.videoLayer = self.connection.video.layer
             self.flash("Metal couldn't show this stream (\(why)). Using the display layer.")
@@ -375,7 +400,7 @@ import Metal
                 "    decode → screen \(ms(w.screenMs)) · decode \(ms(w.decodeMs)) · RTT \(ms(w.networkMs)) ms"]
     }
     private static func rendererName(_ v: StreamProfile.Video, metal: Bool) -> String {
-        metal ? "Metal, V-sync \(v.vsync ? "on" : "off")" : "AVSampleBufferDisplayLayer"
+        metal ? (v.vrr == true ? "Metal, VRR when available, else V-sync \(v.vsync ? "on" : "off")" : "Metal, V-sync \(v.vsync ? "on" : "off")") : "AVSampleBufferDisplayLayer"
     }
     private static func ms(_ value: Double?) -> String { value.map { String(format: "%.2f", $0) } ?? "N/A" }
     private func renderStats() {
@@ -509,6 +534,7 @@ import Metal
         guard let s = window?.screen, state.connected else { return }
         StreamLog.shared.add("Window: moved to \(StreamDisplays.label(s))")
         connection.video.metalRenderer?.setDisplayColorSpace(s.colorSpace?.cgColorSpace)
+        if profile.video.vrr == true { applyRenderer() }      // the new display may or may not have VRR
         if let link = displayLink { holdTopRefreshRate(link) }
         // The host fixed the picture size at the start; say so when it no longer matches this display.
         let px = StreamDisplays.pixels(s, fullScreen: fillsPanel ? false : profile.window.fullScreen)
@@ -606,6 +632,11 @@ import Metal
             StreamLog.shared.add("Window: \(w.styleMask.contains(.fullScreen) ? "full screen" : "windowed"), content \(Int(w.contentLayoutRect.width))×\(Int(w.contentLayoutRect.height)) pt on \(w.screen?.localizedName ?? "?")")
         }
         if let want = fullScreenWanted, window?.styleMask.contains(.fullScreen) == want { fullScreenWanted = nil }
+        // VRR works in full screen only: switch to it, or back to V-sync as set.
+        if profile.video.vrr == true, state.connected {
+            applyRenderer()
+            if let link = displayLink { holdTopRefreshRate(link) }
+        }
         if coverAfterExit, window?.styleMask.contains(.fullScreen) == false { coverAfterExit = false; cover() }
         if let target = pendingMove, window?.styleMask.contains(.fullScreen) == false {
             pendingMove = nil
