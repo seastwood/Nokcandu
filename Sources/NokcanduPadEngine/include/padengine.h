@@ -93,6 +93,11 @@ int pe_active_gyro(const pe_engine *e);
 bool pe_motion_paused(const pe_engine *e);
 /// Optional source touch gate. An explicit gyro-off hold still wins.
 void pe_gyro_touch(pe_engine *e, bool required, bool touched);
+/// Most points a gyro response curve (`curve=` on the gyro line) can have.
+#define PE_GYRO_CURVE_MAX 8
+/// The latest gyro reading, for showing it live: turning speed (°/s) before filtering, the sensitivity it got,
+/// and the speed after steadiness (smoothing and tightening).
+void pe_gyro_reading(const pe_engine *e, double *speed, double *sens, double *out);
 /// Releases everything the engine is holding down (keys, mouse buttons, controller buttons) and centres the sticks.
 void pe_release_all(pe_engine *e, double now);
 /// The same for a change of the app in front: everything held or toggled into the old app is let go, but the

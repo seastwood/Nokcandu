@@ -199,4 +199,52 @@ final class GyroDriftRecoveryTests: XCTestCase {
         var off = PadEdgePulse()
         XCTAssertFalse(off.update(held: true, at: 3, every: 0))
     }
+
+    /// 100 gyro reports at 100 Hz turning at `y` degrees per second (yaw).
+    private func turn(_ r: PadRecorder, y: Float) {
+        for i in 0...100 { pe_gyro(r.engine, 0, y * Float.pi / 180, 0, 10 + Double(i) * 0.01) }
+    }
+
+    func testGyroResponseCurveSetsSensitivityAtEachSpeed() {
+        // Curve: 10 per degree up to 20 °/s, rising to 30 at 100 °/s, flat beyond.
+        let slow = PadRecorder("gyro out=mouse on=1 min=10 max=10 cal=off yaw=yaw curve=0:10,20:10,100:30")
+        turn(slow, y: 10)
+        XCTAssertEqual(abs(slow.mouse.x), 100, accuracy: 8, "10 °/s × 1 s × 10")
+        let mid = PadRecorder("gyro out=mouse on=1 min=10 max=10 cal=off yaw=yaw curve=0:10,20:10,100:30")
+        turn(mid, y: 60)
+        XCTAssertEqual(abs(mid.mouse.x), 60 * 20, accuracy: 60, "halfway between 20 and 100 °/s: 20 per degree")
+        let fast = PadRecorder("gyro out=mouse on=1 min=10 max=10 cal=off yaw=yaw curve=0:10,20:10,100:30")
+        turn(fast, y: 200)
+        XCTAssertEqual(abs(fast.mouse.x), 200 * 30, accuracy: 200, "past the last point: its sensitivity")
+        var speed = 0.0, sens = 0.0, out = 0.0
+        pe_gyro_reading(fast.engine, &speed, &sens, &out)
+        XCTAssertEqual(speed, 200, accuracy: 3); XCTAssertEqual(sens, 30, accuracy: 0.5)
+        // A broken curve (one point, or speeds not rising) is ignored: min/max apply.
+        let broken = PadRecorder("gyro out=mouse on=1 min=10 max=10 cal=off yaw=yaw curve=50:40")
+        turn(broken, y: 10)
+        XCTAssertEqual(abs(broken.mouse.x), 100, accuracy: 8)
+    }
+
+    func testGyroCurveCompilesOnlyWhenSetAndDrawsFromAcceleration() {
+        var g = PadProfiles.Gyro(output: .mouse)
+        g.sensitivity = 8
+        XCTAssertEqual(g.responseCurve.map(\.sensitivity), [8, 8])
+        g.fastSensitivity = 16; g.slowSpeed = 10; g.fastSpeed = 100
+        XCTAssertEqual(g.responseCurve.map(\.speed), [0, 10, 100, 400])
+        XCTAssertEqual(g.sensitivity(atSpeed: 55), 12, accuracy: 0.01, "the same blend the engine's min/max make")
+        var p = PadProfiles.Profile(id: "p", name: "P"); p.gyro = g
+        XCTAssertFalse(PadProfiles.compile(p, all: [p]).contains("curve="))
+        p.gyro?.curve = [.init(speed: 40, sensitivity: 12), .init(speed: 0, sensitivity: 6)]
+        XCTAssertTrue(PadProfiles.compile(p, all: [p]).contains(" curve=0:6,40:12"), "sorted")
+        p.gyro?.realWorld = 1
+        XCTAssertFalse(PadProfiles.compile(p, all: [p]).contains("curve="), "real-world sensitivity has no curve")
+        // Steady below: the share of a movement kept.
+        g.tightening = 4
+        XCTAssertEqual(g.steadinessKept(atSpeed: 2), 0.5); XCTAssertEqual(g.steadinessKept(atSpeed: 9), 1)
+        // Older profiles (no curve key) still decode.
+        var noCurve = PadProfiles.Gyro(output: .mouse); noCurve.curve = nil
+        let data = try! JSONEncoder().encode(noCurve)
+        XCTAssertFalse(String(decoding: data, as: UTF8.self).contains("curve"))
+        XCTAssertNil(try! JSONDecoder().decode(PadProfiles.Gyro.self, from: data).curve)
+    }
 }

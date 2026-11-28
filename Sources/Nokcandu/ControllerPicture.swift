@@ -472,6 +472,17 @@ final class PadTester: ObservableObject {
     @Published var dot = CGPoint(x: 0.5, y: 0.5)   // where the mouse would go (0…1, wraps)
     private var dotNow = CGPoint(x: 0.5, y: 0.5), dotShown = 0.0
     @Published var gyroSpeed = 0.0                  // degrees per second
+    /// The latest gyro reading through this profile, for the gyro response graph (about 30 a second).
+    @Published var gyroReading = GyroReading()
+    struct GyroReading: Equatable { var speed = 0.0, sensitivity = 0.0, steadied = 0.0, at = 0.0 }
+    private var lastReadingShown = 0.0
+    private func publishGyroReading(_ e: OpaquePointer, at t: Double) {
+        guard t - lastReadingShown >= 1.0 / 30 else { return }
+        lastReadingShown = t
+        var sp = 0.0, se = 0.0, out = 0.0
+        pe_gyro_reading(e, &sp, &se, &out)
+        gyroReading = GyroReading(speed: sp, sensitivity: se, steadied: out, at: t)
+    }
     /// The profile's devices: inputs held now ("<device id>.<key>"), axis positions (−1…1, "<id>.<n>"), and the
     /// last thing pressed or moved on one (to pick it by pressing).
     @Published var deviceHeld: Set<String> = []
@@ -705,6 +716,7 @@ final class PadTester: ObservableObject {
             let r = m.rotationRate, t = Self.now()
             let g = GameControllerMotion.gyro(r.x, r.y, r.z)
             pe_gyro(e, g[0], g[1], g[2], t)
+            publishGyroReading(e, at: t)
             let a = m.hasGravityAndUserAcceleration ? m.gravity : m.acceleration
             let acc = GameControllerMotion.acceleration(a.x, a.y, a.z)
             pe_accel(e, acc[0], acc[1], acc[2], t)
@@ -811,6 +823,7 @@ final class PadTester: ObservableObject {
         for (a,v) in axes where lastAxes[a] != v { lastAxes[a] = v; pe_axis(e,Int32(a),Int32(v),now) }
         let g = state.sdlGyro, acc = state.sdlAcceleration
         pe_gyro(e,g[0],g[1],g[2],now)
+        publishGyroReading(e, at: now)
         pe_accel(e,acc[0],acc[1],acc[2],now)
         var held = state.buttons.union(zones).union(tapsShown)
         if state.leftTrigger > 0.3 { held.insert(.lt) }; if state.leftTrigger > 0.95 { held.insert(.ltfull) }

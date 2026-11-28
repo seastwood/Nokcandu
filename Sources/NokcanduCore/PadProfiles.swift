@@ -566,9 +566,52 @@ public enum PadProfiles {
         public var filter: Bool?
         public var filterMinCutoff: Double?
         public var filterBeta: Double?
+        /// A response curve: the sensitivity at each turning speed (°/s), in place of Sensitivity and acceleration
+        /// (nil: those). Mouse output, not real-world sensitivity.
+        public var curve: [GyroCurvePoint]?
+        /// The curve the engine uses: set, or drawn from Sensitivity and acceleration (what the graph shows first).
+        public var responseCurve: [GyroCurvePoint] {
+            if let c = curve, c.count >= 2 { return GyroCurvePoint.cleaned(c) }
+            guard let fast = fastSensitivity else { return [GyroCurvePoint(speed: 0, sensitivity: sensitivity), GyroCurvePoint(speed: 400, sensitivity: sensitivity)] }
+            var pts = [GyroCurvePoint(speed: 0, sensitivity: sensitivity)]
+            if slowSpeed > 0 { pts.append(GyroCurvePoint(speed: slowSpeed, sensitivity: sensitivity)) }
+            pts.append(GyroCurvePoint(speed: max(fastSpeed, slowSpeed + 1), sensitivity: fast))
+            if pts.last!.speed < 400 { pts.append(GyroCurvePoint(speed: 400, sensitivity: fast)) }
+            return GyroCurvePoint.cleaned(pts)
+        }
+        /// Sensitivity at a turning speed, as the engine works it out.
+        public func sensitivity(atSpeed v: Double) -> Double {
+            if let r = realWorld, r > 0 { return effectiveSensitivity.slow }
+            let c = responseCurve
+            guard let first = c.first, let last = c.last else { return sensitivity }
+            if v <= first.speed { return first.sensitivity }
+            for (a, b) in zip(c, c.dropFirst()) where v <= b.speed {
+                return a.sensitivity + (b.sensitivity - a.sensitivity) * (v - a.speed) / (b.speed - a.speed)
+            }
+            return last.sensitivity
+        }
+        /// How much of a movement at this speed is left after Steady below (tightening): 1 untouched.
+        public func steadinessKept(atSpeed v: Double) -> Double { tightening > 0 && v < tightening ? max(0, v) / tightening : 1 }
         public var yaw: Double { yawAmount ?? (turn == .roll ? 0 : 1) }
         public var roll: Double { rollAmount ?? (turn == .yaw ? 0 : 1) }
         public init(output: GyroOutput = .off) { self.output = output }
+    }
+    /// A point on a gyro response curve: at this turning speed (°/s), this much mouse movement per degree.
+    public struct GyroCurvePoint: Codable, Hashable, Sendable {
+        public var speed: Double
+        public var sensitivity: Double
+        public init(speed: Double, sensitivity: Double) { self.speed = speed; self.sensitivity = sensitivity }
+        public static let maxPoints = 8
+        /// Sorted by speed, no two at the same speed, at most `maxPoints`, nothing negative.
+        public static func cleaned(_ points: [GyroCurvePoint]) -> [GyroCurvePoint] {
+            var out: [GyroCurvePoint] = []
+            for p in points.sorted(by: { $0.speed < $1.speed }) where p.speed.isFinite && p.sensitivity.isFinite {
+                let q = GyroCurvePoint(speed: max(0, p.speed), sensitivity: max(0, p.sensitivity))
+                if let l = out.last, q.speed - l.speed < 0.5 { continue }
+                out.append(q)
+            }
+            return Array(out.prefix(maxPoints))
+        }
     }
     public enum TouchMode: String, CaseIterable, Codable, Hashable, Sendable {
         case click, mouse, scroll, zones
@@ -921,6 +964,7 @@ public enum PadProfiles {
         func gyroLine(_ g: Gyro, layer: Int) -> String {
             let gout: String = { switch g.output { case .off: "off"; case .mouse: "mouse"; case .leftStick: "lstick"; case .rightStick: "rstick"; case .scroll: "scroll"; case .wheel: "wheel" } }()
             return "gyro out=\(gout) on=\(g.startsOn ? 1 : 0) world=\(g.worldSpace == true ? 1 : 0) scrollrate=\(n(g.scrollRate ?? 0.1)) min=\(n(g.effectiveSensitivity.slow)) max=\(n(g.effectiveSensitivity.fast)) lo=\(n(g.slowSpeed)) hi=\(n(g.fastSpeed)) smooth=\(n(g.smoothing)) tight=\(n(g.tightening)) invx=\(g.invertX ? 1 : 0) invy=\(g.invertY ? 1 : 0) yaw=\(g.turn.rawValue) stickfull=\(n(g.stickFullSpeed)) stickmin=\(n(g.stickMinimum)) cal=\(g.autoCalibrate && automaticCalibration ? "auto" : "off") xs=\(n(g.xScale ?? 1)) ys=\(n(g.yScale ?? 1)) yw=\(n(g.yaw)) rw=\(n(g.roll)) euro=\(g.filter == true ? 1 : 0) mincut=\(n(g.filterMinCutoff ?? 5)) beta=\(n(g.filterBeta ?? 0.05))"
+                + (g.realWorld == nil && (g.curve?.count ?? 0) >= 2 ? " curve=" + GyroCurvePoint.cleaned(g.curve!).map { "\(n($0.speed)):\(n($0.sensitivity))" }.joined(separator: ",") : "")
                 + (g.output == .wheel ? " wheel=\(n(g.wheelAngle ?? 45)) wheeldead=\(n(g.wheelDeadzone ?? 2))" : "") + (layer > 0 ? " layer=\(layer)" : "")
         }
         func stickLine(_ i: Int, _ s: Stick, layer: Int) -> String {

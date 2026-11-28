@@ -101,6 +101,7 @@ typedef struct {
     int out, yaw; bool def, invx, invy, autocal, euro;
     double min, max, lo, hi, smooth, tight, stickfull, stickmin, xs, ys, yw, rw, mincut, beta;
     bool world; double scrollrate, wheel, wheeldead;
+    int ncurve; double cs[PE_GYRO_CURVE_MAX], cv[PE_GYRO_CURVE_MAX];   // response curve: speed (°/s) → sensitivity
 } gyro_cfg_t;
 enum { MS_DOWN, MS_UP, MS_WAIT, MS_TEXT };
 typedef struct { unsigned char kind; out_t o; int ms; char *text; } mstep_t;
@@ -158,6 +159,11 @@ struct pe_engine {
     int gyro_out, gyro_yaw; bool gyro_default, gyro_toggled; int gyro_on_holds, gyro_off_holds;
     bool gyro_touch_required, gyro_touched;
     double g_min, g_max, g_lo, g_hi, g_smooth, g_tight, g_stickfull, g_stickmin;
+    // A response curve (two or more points, speeds rising): sensitivity at each turning speed, in place of min/max.
+    int g_ncurve; double g_cs[PE_GYRO_CURVE_MAX], g_cv[PE_GYRO_CURVE_MAX];
+    // The latest reading, for the editor's graph: turning speed before any filtering, the sensitivity it got, and
+    // the speed after steadiness.
+    double g_last_speed, g_last_sens, g_last_out;
     // Steering wheel: the tilt (degrees) that steers all the way, the tilt ignored at the centre, and which way is up
     // in the controller's terms (the gyro turns it, gravity keeps it true).
     double g_wheel, g_wheeldead, wh_up[3]; bool wh_init;
@@ -295,7 +301,9 @@ static double opt_d(const char *v, double d) { return v ? atof(v) : d; }
 static void save_gyro(const pe_engine *e, gyro_cfg_t *c) {
     *c = (gyro_cfg_t){ e->gyro_out, e->gyro_yaw, e->gyro_default, e->g_invx, e->g_invy, e->g_autocal, e->g_euro,
                        e->g_min, e->g_max, e->g_lo, e->g_hi, e->g_smooth, e->g_tight, e->g_stickfull, e->g_stickmin,
-                       e->g_xs, e->g_ys, e->g_yw, e->g_rw, e->g_mincut, e->g_beta, e->g_world, e->g_scrollrate, e->g_wheel, e->g_wheeldead };
+                       e->g_xs, e->g_ys, e->g_yw, e->g_rw, e->g_mincut, e->g_beta, e->g_world, e->g_scrollrate, e->g_wheel, e->g_wheeldead,
+                       e->g_ncurve, {0}, {0} };
+    memcpy(c->cs, e->g_cs, sizeof c->cs); memcpy(c->cv, e->g_cv, sizeof c->cv);
 }
 static void load_gyro(pe_engine *e, const gyro_cfg_t *c) {
     e->gyro_out = c->out; e->gyro_yaw = c->yaw; e->gyro_default = c->def; e->g_invx = c->invx; e->g_invy = c->invy;
@@ -303,6 +311,40 @@ static void load_gyro(pe_engine *e, const gyro_cfg_t *c) {
     e->g_smooth = c->smooth; e->g_tight = c->tight; e->g_stickfull = c->stickfull; e->g_stickmin = c->stickmin;
     e->g_xs = c->xs; e->g_ys = c->ys; e->g_yw = c->yw; e->g_rw = c->rw; e->g_mincut = c->mincut; e->g_beta = c->beta;
     e->g_world = c->world; e->g_scrollrate = c->scrollrate; e->g_wheel = c->wheel; e->g_wheeldead = c->wheeldead;
+    e->g_ncurve = c->ncurve; memcpy(e->g_cs, c->cs, sizeof e->g_cs); memcpy(e->g_cv, c->cv, sizeof e->g_cv);
+}
+/// "0:8,40:10,200:20": speeds (°/s, rising) and the sensitivity at each. Fewer than two valid points: no curve.
+static void parse_curve(pe_engine *e, const char *v) {
+    e->g_ncurve = 0;
+    if (!v) return;
+    char buf[256]; strncpy(buf, v, sizeof buf - 1); buf[sizeof buf - 1] = 0;
+    char *save, *t = strtok_r(buf, ",", &save);
+    while (t && e->g_ncurve < PE_GYRO_CURVE_MAX) {
+        double sp, sv;
+        if (sscanf(t, "%lf:%lf", &sp, &sv) == 2 && sp >= 0 && sv >= 0 && (e->g_ncurve == 0 || sp > e->g_cs[e->g_ncurve - 1])) {
+            e->g_cs[e->g_ncurve] = sp; e->g_cv[e->g_ncurve] = sv; e->g_ncurve++;
+        }
+        t = strtok_r(NULL, ",", &save);
+    }
+    if (e->g_ncurve < 2) e->g_ncurve = 0;
+}
+/// Sensitivity (mouse movement per degree) at a turning speed: the curve if there is one, else the blend from
+/// `min` (slow) to `max` (fast).
+static double gyro_sens(const pe_engine *e, double mag) {
+    if (e->g_ncurve >= 2) {
+        if (mag <= e->g_cs[0]) return e->g_cv[0];
+        for (int i = 1; i < e->g_ncurve; i++) if (mag <= e->g_cs[i]) {
+            double f = (mag - e->g_cs[i - 1]) / (e->g_cs[i] - e->g_cs[i - 1]);
+            return e->g_cv[i - 1] + (e->g_cv[i] - e->g_cv[i - 1]) * f;
+        }
+        return e->g_cv[e->g_ncurve - 1];
+    }
+    double sens = e->g_min;
+    if (e->g_max != e->g_min && e->g_hi > e->g_lo) {
+        double f = (mag - e->g_lo) / (e->g_hi - e->g_lo); f = fmax(0, fmin(1, f));
+        sens = e->g_min + (e->g_max - e->g_min) * f;
+    }
+    return sens;
 }
 static int hexval(char c) { return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1; }
 
@@ -392,6 +434,7 @@ pe_engine *pe_create(const char *text, pe_sink sink) {
             e->g_min = opt_d(OPT("min"), e->g_min); e->g_max = opt_d(OPT("max"), e->g_min);
             e->g_lo = opt_d(OPT("lo"), e->g_lo); e->g_hi = opt_d(OPT("hi"), e->g_hi);
             e->g_smooth = opt_d(OPT("smooth"), 0); e->g_tight = opt_d(OPT("tight"), 0);
+            parse_curve(e, OPT("curve"));
             e->g_invx = opt_d(OPT("invx"), 0) != 0; e->g_invy = opt_d(OPT("invy"), 0) != 0;
             e->g_stickfull = opt_d(OPT("stickfull"), 300); e->g_stickmin = opt_d(OPT("stickmin"), 0.1);
             const char *c = OPT("cal"); e->g_autocal = !c || strcmp(c, "off");
@@ -1340,6 +1383,7 @@ void pe_gyro(pe_engine *e, float gx, float gy, float gz, double now) {
         if (n > 0.5) yaw = (x * e->up[0] + y * e->up[1] + z * e->up[2]) / n * (e->g_yw > 0 ? e->g_yw : 1);
     }
     double ox = -yaw, oy = -x;                       // right +, down + (mouse)
+    e->g_last_speed = sqrt(ox * ox + oy * oy);
     // One Euro filter: strong smoothing when turning slowly (steady aim), little when fast (no lag on flicks).
     if (e->g_euro && dt > 0) {
         double v[2] = { ox, oy };
@@ -1370,6 +1414,7 @@ void pe_gyro(pe_engine *e, float gx, float gy, float gz, double now) {
     }
     // Tightening: very small movements are hand shake, scale them down.
     if (e->g_tight > 0 && mag < e->g_tight && mag > 0) { double f = mag / e->g_tight; ox *= f; oy *= f; mag *= f; }
+    e->g_last_out = mag; e->g_last_sens = gyro_sens(e, mag);
     bool on = gyro_enabled(e);
     if (on && dt > 0 && e->menu_open >= 0 && e->menus[e->menu_open].stick == 2) {
         // Picking a radial menu slice: about ten counts per degree turned, whatever the gyro normally does.
@@ -1378,11 +1423,7 @@ void pe_gyro(pe_engine *e, float gx, float gy, float gz, double now) {
     }
     if (e->gyro_out == G_MOUSE) {
         if (!on || dt == 0) return;
-        double sens = e->g_min;
-        if (e->g_max != e->g_min && e->g_hi > e->g_lo) {
-            double f = (mag - e->g_lo) / (e->g_hi - e->g_lo); f = fmax(0, fmin(1, f));
-            sens = e->g_min + (e->g_max - e->g_min) * f;
-        }
+        double sens = gyro_sens(e, mag);
         mouse_out(e, ox * sens * dt * e->g_xs, oy * sens * dt * e->g_ys);
     } else if (e->gyro_out == G_SCROLL) {
         if (!on || dt == 0) return;
@@ -2114,3 +2155,9 @@ void pe_release_main(pe_engine *e, double now) {
 }
 
 bool pe_touch_passthrough(const pe_engine *e) { return !e || e->control_route[5] == 0 || e->control_route[5] == 1 || e->control_route[5] == 2; }
+
+void pe_gyro_reading(const pe_engine *e, double *speed, double *sens, double *out) {
+    if (speed) *speed = e ? e->g_last_speed : 0;
+    if (sens) *sens = e ? e->g_last_sens : 0;
+    if (out) *out = e ? e->g_last_out : 0;
+}

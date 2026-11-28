@@ -942,17 +942,28 @@ struct ControllerProfileEditor: View {
                     slider("View turns", Binding(get: { g.wrappedValue.realWorld ?? 1 }, set: { var v = g.wrappedValue; v.realWorld = $0; g.wrappedValue = v }), 0.25...6, "%.2f ×", info: "1 × turns the view exactly as far as the controller. 2 × turns it twice as far.")
                     slider("Mouse movement for a full turn", Binding(get: { g.wrappedValue.countsPerTurn ?? 4000 }, set: { var v = g.wrappedValue; v.countsPerTurn = $0; g.wrappedValue = v }), 500...30000, "%.0f", info: "How far the mouse moves to turn all the way round in this game at its current mouse sensitivity. Adjust until a quarter turn of the controller at 1 × turns the view a quarter turn.")
                 } else {
-                slider("Sensitivity", g.sensitivity, 0.5...40, "%.1f", info: "Mouse movement per degree turned.")
+                // One graph for the whole response: the sensitivity at each turning speed (acceleration), the
+                // steadiness zones on the same speeds, and the controller live.
+                GyroResponseGraph(gyro: g, tester: tester)
+                slider("Sensitivity", Binding(get: { g.wrappedValue.responseCurve.first?.sensitivity ?? g.wrappedValue.sensitivity },
+                                              set: { new in
+                                                  var v = g.wrappedValue
+                                                  if let c = v.curve, let old = c.first?.sensitivity, old > 0 {
+                                                      v.curve = c.map { PadProfiles.GyroCurvePoint(speed: $0.speed, sensitivity: ($0.sensitivity * new / old * 10).rounded() / 10) }
+                                                  } else if let f = v.fastSensitivity, v.sensitivity > 0 {
+                                                      v.fastSensitivity = f * new / v.sensitivity
+                                                  }
+                                                  v.sensitivity = new; g.wrappedValue = v
+                                              }), 0.5...40, "%.1f",
+                       info: "Mouse movement per degree turned at slow speeds. With a curve, the whole curve scales with it.")
                 axisSliders(x: Binding(get: { g.wrappedValue.xScale ?? 1 }, set: { var v = g.wrappedValue; v.xScale = $0 == 1 ? nil : $0; g.wrappedValue = v }),
                             y: Binding(get: { g.wrappedValue.yScale ?? 1 }, set: { var v = g.wrappedValue; v.yScale = $0 == 1 ? nil : $0; g.wrappedValue = v }))
-                Toggle("Acceleration", isOn: Binding(get: { g.wrappedValue.fastSensitivity != nil },
-                                                               set: { var x = g.wrappedValue; x.fastSensitivity = $0 ? x.sensitivity * 2 : nil; g.wrappedValue = x }))
-                    .help("Fast turns move further than slow ones: slow, careful turns use Sensitivity, fast ones Fast sensitivity, and speeds in between blend smoothly from one to the other.")
-                if g.wrappedValue.fastSensitivity != nil {
-                    slider("Fast sensitivity", Binding(get: { g.wrappedValue.fastSensitivity ?? 0 }, set: { var x = g.wrappedValue; x.fastSensitivity = $0; g.wrappedValue = x }), 0.5...80, "%.1f", info: "Mouse movement per degree for fast turns. Higher than Sensitivity speeds up big turns while slow aiming stays precise.")
-                    slider("Slow below", g.slowSpeed, 0...100, "%.0f °/s", info: "Turns slower than this use Sensitivity exactly.")
-                    slider("Fast above", g.fastSpeed, 10...400, "%.0f °/s", info: "Turns faster than this use Fast sensitivity. In between, the two blend.")
+                if g.wrappedValue.curve != nil || g.wrappedValue.fastSensitivity != nil {
+                    Button("Flatten the Curve") { var v = g.wrappedValue; v.curve = nil; v.fastSensitivity = nil; g.wrappedValue = v }
+                        .help("One sensitivity at every speed: no acceleration.")
                 }
+                Text("Drag the points to set the sensitivity at each turning speed: higher on the right makes fast turns go further while slow aiming stays precise. Double-click to add a point, right-click one to remove it. The shaded zones are steadiness (below), and the pink dot is your controller now.")
+                    .font(.caption).foregroundStyle(.secondary)
                 }
             }
         } else if g.wrappedValue.output == .scroll {
@@ -966,9 +977,22 @@ struct ControllerProfileEditor: View {
             }
         }
         if g.wrappedValue.output != .off && g.wrappedValue.output != .wheel {
-            Section("Steadiness") {
-                slider("Smoothing below", g.smoothing, 0...20, "%.1f °/s", info: "Slow movements are averaged for steadier aim; fast ones stay instant. 0 is off.")
-                slider("Steady below", g.tightening, 0...10, "%.1f °/s", info: "Very small movements (hand shake) are scaled down. 0 is off.")
+            Section {
+                slider("Steady below", g.tightening, 0...10, "%.1f °/s", info: "Movements slower than this (hand shake) are scaled down: the orange zone and dashed line on the graph. 0 is off.")
+                slider("Smoothing below", g.smoothing, 0...20, "%.1f °/s", info: "Movements slower than this are averaged for steadier aim, fading out by twice this speed: the teal zone on the graph. Fast ones stay instant. 0 is off.")
+                Toggle("Smart smoothing (One Euro filter)", isOn: Binding(get: { g.wrappedValue.filter == true }, set: { var v = g.wrappedValue; v.filter = $0 ? true : nil; g.wrappedValue = v }))
+                    .help("Smooths slow, steady turning a lot and steps aside as you speed up, so flicks don't lag. It reacts to how quickly your speed changes rather than to one speed.")
+                if g.wrappedValue.filter == true {
+                    slider("Steadiness", Binding(get: { 20 - (g.wrappedValue.filterMinCutoff ?? 5) }, set: { var v = g.wrappedValue; v.filterMinCutoff = max(0.3, 20 - $0); g.wrappedValue = v }), 0...19.7, "%.1f",
+                           info: "How much slow, careful aiming is smoothed. Higher is steadier.")
+                    slider("Quick when fast", Binding(get: { g.wrappedValue.filterBeta ?? 0.05 }, set: { var v = g.wrappedValue; v.filterBeta = $0; g.wrappedValue = v }), 0...0.5, "%.2f",
+                           info: "How quickly smoothing gets out of the way as you turn faster, so flicks don't lag.")
+                }
+            } header: { Text("Steadiness") } footer: {
+                Text("Three ways to steady aim, all off by default. Steady below shrinks tiny movements (shake), Smoothing below averages slow ones, and Smart smoothing adapts to how you move. Start with one, and watch the dot on the graph while you test.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Section("Motion") {
                 Toggle("Invert left and right", isOn: g.invertX)
                 Toggle("Invert up and down", isOn: g.invertY)
                 Toggle("Keep the gyro calibrated automatically", isOn: g.autoCalibrate)
@@ -977,19 +1001,10 @@ struct ControllerProfileEditor: View {
                 if !PadProfiles.automaticCalibration {
                     Text("Off for every profile in Controls → Controller Settings. Calibrate with your shortcut.").font(.caption).foregroundStyle(.secondary)
                 }
-            }
-            Section {
-                Toggle("Smart smoothing (One Euro filter)", isOn: Binding(get: { g.wrappedValue.filter == true }, set: { var v = g.wrappedValue; v.filter = $0 ? true : nil; g.wrappedValue = v }))
-                if g.wrappedValue.filter == true {
-                    slider("Steadiness", Binding(get: { 20 - (g.wrappedValue.filterMinCutoff ?? 5) }, set: { var v = g.wrappedValue; v.filterMinCutoff = max(0.3, 20 - $0); g.wrappedValue = v }), 0...19.7, "%.1f",
-                           info: "How much slow, careful aiming is smoothed. Higher is steadier.")
-                    slider("Quick when fast", Binding(get: { g.wrappedValue.filterBeta ?? 0.05 }, set: { var v = g.wrappedValue; v.filterBeta = $0; g.wrappedValue = v }), 0...0.5, "%.2f",
-                           info: "How quickly smoothing gets out of the way as you turn faster, so flicks don't lag.")
-                }
-            } header: { Text("Filter") } footer: {
-                Text("Smooths slow movement a lot and fast movement hardly at all — steady aim without lag. Calibrate any time with a button set to “Calibrate the gyro”, or a keyboard shortcut in Controls → Controller Settings.")
+                Text("Calibrate any time with a button set to “Calibrate the gyro”, or a keyboard shortcut in Controls → Controller Settings.")
                     .font(.caption).foregroundStyle(.secondary)
             }
+
         }
         if profile.gyro != nil, !profile.buildsOn.isEmpty {
             Section { Button("Use the Gyro of the Profile Underneath") { profile.gyro = nil }.buttonStyle(.link) }
