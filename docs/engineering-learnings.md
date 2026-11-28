@@ -1065,3 +1065,12 @@ Undo: turn off "Switch Pro Controller Home light" in the Controllers panel; turn
 ## Controller engine stress test (November 28, 2026)
 
 `PadStuckOutputStressTests` plays seeded random sessions (presses, ticks, hold and toggle layers, tap/hold, double-tap, turbo, chords, simultaneous presses, live profile swaps by `pe_update_profile`/`pe_update_bindings` or full replacement, `pe_release_outputs`, `pe_release_all`, `pe_release_main`) and fails on any output pressed twice without a release, released without being pressed, or still held after the player lets go and time passes. Run against `padengine.c` with AddressSanitizer and UndefinedBehaviorSanitizer for 5,000 seeds × 1,500 steps: no failures. Keep toggles out of it (they stay on by design); add new binding kinds to its profiles when adding them to the engine.
+
+## Made general after the Switch Pro fixes (November 28, 2026)
+
+- Two links at once: `ControllerTakeover.markTwins` compares Bluetooth addresses for every kind it takes (a Bluetooth connection's serial; a USB controller's serial when it is a real address, or what it reports, as the Switch Pro's 0x81 0x01 reply does). The Bluetooth twin is left alone; `untwin` reads it again when the USB connection goes. Verified for the Switch Pro only by the protocol and log; DualSense/DualShock 4 depend on their USB serial being the address, unconfirmed.
+- Hand-back: `TakeoverPadDecoder.handBack()` says how each kind goes back as it started when macOS doesn't pick it up (Switch Pro: simple reports; the others need nothing, Nokcandu doesn't change their report format).
+- Log noise: `ControllerLog` counts any line repeated within a minute (`RepeatFilter`), for every controller, not only the Steam Controller's settings reads.
+- App-switch grace (`ControllerTakeover.switchGrace`) covers every taken controller.
+- Open: lights while a controller is taken. macOS sets light bars and player lights through GameController, which has no controller while Nokcandu holds it, so layer colours and player lights stop on a taken DualSense or DualShock 4 (the Switch Pro's are now sent directly). Needs output reports per SDL's PS4/PS5 drivers, tested on the hardware.
+

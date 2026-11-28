@@ -154,6 +154,16 @@ public struct TakeoverPadDecoder: Sendable {
         return proSubcommand(0x30, [masks[p - 1]])
     }
 
+    /// What to send when Nokcandu hands the controller back and macOS hasn't picked it up again: whatever puts it
+    /// back as it started, so apps reading it by its HID description read it right. Empty for controllers whose
+    /// reports Nokcandu doesn't change.
+    public mutating func handBack() -> [[UInt8]] {
+        switch kind {
+        case .switchPro: return simpleReports().map { [$0] } ?? []
+        case .ps4, .ps5, .xbox: return []
+        }
+    }
+
     /// Switch Pro: back to the simple reports it starts in (0x3F), which its HID description describes. Sent when
     /// Nokcandu hands it back: left sending the full reports, anything that reads it by its description (macOS
     /// before its own driver picks it up again, other apps) sees random presses.

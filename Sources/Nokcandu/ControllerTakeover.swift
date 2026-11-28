@@ -24,6 +24,37 @@ final class ControllerTakeover {
         let device: IOHIDDevice; var decoder: TakeoverPadDecoder; let buffer: UnsafeMutablePointer<UInt8>; var reports = 0
         /// The Bluetooth connection of a Switch Pro also plugged in by USB: left alone, its reports ignored.
         var twin = false
+        /// Its Bluetooth address, when known: a Bluetooth connection's serial, or what a USB controller reports.
+        var address: String?
+    }
+    /// A serial number that is a Bluetooth address (not a placeholder such as 000000000001).
+    private static func address(serial: String?) -> String? {
+        guard let a = TakeoverPadDecoder.normalizedAddress(serial), a.contains(where: { $0 != "0" && $0 != "1" }) else { return nil }
+        return a
+    }
+    /// The cable pulled: a Bluetooth connection left alone for its USB twin is read again (set up afresh).
+    private func untwin() {
+        for (id, p) in pads where p.twin {
+            guard !pads.values.contains(where: { !$0.decoder.bluetooth && $0.decoder.kind == p.decoder.kind && $0.address == p.address }) else { continue }
+            pads[id]?.twin = false
+            var decoder = p.decoder
+            let device = p.device
+            for (n, out) in decoder.start().enumerated() {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.06 * Double(n)) { HIDOutput.send(out, to: device) }
+            }
+            pads[id]?.decoder = decoder
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in self?.sendPlayerLights(id, force: true); self?.homeSent[id] = nil; self?.updateHomeLights() }
+            ControllerLog.add("Controller takeover: \(p.decoder.kind.name) unplugged from USB; reading it by Bluetooth again")
+        }
+    }
+    /// Bluetooth connections whose controller is also connected by USB: left alone, their reports ignored.
+    private func markTwins() {
+        for (id, p) in pads where p.decoder.bluetooth && !p.twin {
+            guard let a = p.address, pads.values.contains(where: { !$0.decoder.bluetooth && $0.decoder.kind == p.decoder.kind && $0.address == a }) else { continue }
+            pads[id]?.twin = true
+            MappedGamepads.shared.publish("owned:\(id)", name: "", buttons: nil, axes: [:])
+            ControllerLog.add("Controller takeover: \(p.decoder.kind.name) is connected by USB too; its Bluetooth connection is left alone")
+        }
     }
     /// USB Switch Pros set up since they were plugged in (taking one again skips the link handshake).
     private var handshaken: Set<UInt64> = []
@@ -152,12 +183,11 @@ final class ControllerTakeover {
                 _ = IOHIDDeviceGetReport(device, kIOHIDReportTypeFeature, CFIndex(feature), &bytes, &length)
             }
         }
-        // A Bluetooth Switch Pro that is also plugged in by USB is left alone: the controller talks over one link,
-        // and commands on the other make it hop between them, with a dropout each time. Its reports are ignored.
-        if kind == .switchPro, bluetooth, let mac = TakeoverPadDecoder.normalizedAddress(IOHIDDeviceGetProperty(d, kIOHIDSerialNumberKey as CFString) as? String),
-           pads.values.contains(where: { !$0.decoder.bluetooth && $0.decoder.address == mac }) {
-            pads[id]?.twin = true
-        }
+        // A controller connected by USB and Bluetooth at once (same address) is read over USB only; its Bluetooth
+        // connection is left alone: commands on both links make some controllers hop between them, with a dropout
+        // each time, and reading both would double its input.
+        pads[id]?.address = Self.address(serial: IOHIDDeviceGetProperty(d, kIOHIDSerialNumberKey as CFString) as? String)
+        markTwins()
         let handshake = !(kind == .switchPro && !bluetooth && handshaken.contains(id))
         if kind == .switchPro, !bluetooth { handshaken.insert(id) }
         // The Switch Pro takes its set-up one command at a time.
@@ -208,6 +238,7 @@ final class ControllerTakeover {
         ControllerLog.add("Controller takeover: \(pads[id]?.decoder.kind.name ?? "controller") disconnected")
         handshaken.remove(id)
         drop(id)
+        untwin()
         MappedGamepads.shared.refresh()
         DesktopPad.shared.attach()
     }
@@ -221,16 +252,21 @@ final class ControllerTakeover {
         // Handed back. If macOS's controller support hasn't picked it up again shortly after, it goes back to the
         // simple reports it started in, so whatever reads it by its HID description gets real presses, not the full
         // reports Nokcandu set up read as random ones. One macOS has is left as macOS set it.
-        if p.decoder.kind == .switchPro, !p.twin {
+        if !p.twin {
             var decoder = p.decoder
-            let device = p.device
+            let device = p.device, name = p.decoder.kind.name
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
                 guard let self, self.pads[id] == nil,
-                      let info = HIDDevices.shared.connected.first(where: { $0.id == id }), !info.gamepad,
-                      let r = decoder.simpleReports() else { return }
-                HIDOutput.send(r, to: device)
-                ControllerLog.add("Controller takeover: Switch Pro Controller not picked up by macOS after being handed back; set back to its simple reports")
+                      let info = HIDDevices.shared.connected.first(where: { $0.id == id }), !info.gamepad else { return }
+                let out = decoder.handBack()
+                guard !out.isEmpty else { return }
+                for (n, r) in out.enumerated() {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.06 * Double(n)) { HIDOutput.send(r, to: device) }
+                }
+                ControllerLog.add("Controller takeover: \(name) not picked up by macOS after being handed back; set back as it started")
             }
+        }
+        if p.decoder.kind == .switchPro, !p.twin {
             homeSent[id] = nil; playerSent[id] = nil
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in self?.updateHomeLights() }
         }
@@ -247,7 +283,7 @@ final class ControllerTakeover {
         pad.reports += 1
         let hadAddress = pad.decoder.address
         let s = pad.decoder.decode(bytes)
-        if let mac = pad.decoder.address, mac != hadAddress { pads[id] = pad; usbAddressKnown(mac) }
+        if let mac = pad.decoder.address, mac != hadAddress { pad.address = mac; pads[id] = pad; markTwins() }
         let repairs = pad.decoder.repairs(after: bytes, at: ProcessInfo.processInfo.systemUptime)
         pads[id] = pad
         if !repairs.isEmpty {
@@ -262,16 +298,6 @@ final class ControllerTakeover {
         guard let s else { return }
         if let g = s.gyro, let a = s.acceleration { MappedGamepads.shared.publishMotion("owned:\(id)", gyro: g, acceleration: a) }
         MappedGamepads.shared.publish("owned:\(id)", name: pad.decoder.kind.name, buttons: s.buttons, axes: s.axes)
-    }
-
-    /// A USB Switch Pro told its address: its Bluetooth connection, if Nokcandu holds that too, is left alone.
-    private func usbAddressKnown(_ mac: String) {
-        for (id, p) in pads where p.decoder.kind == .switchPro && p.decoder.bluetooth && !p.twin {
-            guard TakeoverPadDecoder.normalizedAddress(IOHIDDeviceGetProperty(p.device, kIOHIDSerialNumberKey as CFString) as? String) == mac else { continue }
-            pads[id]?.twin = true
-            MappedGamepads.shared.publish("owned:\(id)", name: "", buttons: nil, axes: [:])
-            ControllerLog.add("Controller takeover: Switch Pro Controller is plugged in by USB too; its Bluetooth connection is left alone")
-        }
     }
 
     /// Buzzes one controller; a newer rumble replaces the stop of an older one.

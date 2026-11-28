@@ -206,4 +206,13 @@ final class SteamInputSupportTests: XCTestCase {
         var bt = TakeoverPadDecoder(.switchPro, bluetooth: true)
         XCTAssertFalse(bt.start().contains { $0.first == 0x80 }, "no USB link commands by Bluetooth")
     }
+
+    func testHandBackPutsOnlyTheSwitchProBack() {
+        var pro = TakeoverPadDecoder(.switchPro, bluetooth: false)
+        XCTAssertEqual(pro.handBack().map { Array($0[10...11]) }, [[0x03, 0x3F]])
+        for kind in [TakeoverPad.ps4, .ps5, .xbox] {
+            var d = TakeoverPadDecoder(kind, bluetooth: true)
+            XCTAssertTrue(d.handBack().isEmpty)
+        }
+    }
 }
