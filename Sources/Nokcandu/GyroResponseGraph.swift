@@ -11,10 +11,15 @@ struct GyroResponseGraph: View {
     @ObservedObject var tester: PadTester
     @State private var trail: [PadTester.GyroReading] = []
     @State private var dragging: Int?
+    /// While dragging, the graph works on this copy and saves it once when the drag ends: saving every step
+    /// recompiled the profile and restarted the live test dozens of times a second, which made dragging lag.
+    @State private var draft: PadProfiles.Gyro?
 
     typealias Point = PadProfiles.GyroCurvePoint
 
-    private var points: [Point] { gyro.responseCurve }
+    /// What the graph shows: the copy being dragged, else the profile's own.
+    private var shown: PadProfiles.Gyro { draft ?? gyro }
+    private var points: [Point] { shown.responseCurve }
     private var maxSpeed: Double { max(400, (points.last?.speed ?? 0) * 1.15) }
     private var maxSens: Double { max(10, (points.map(\.sensitivity).max() ?? 8) * 1.3) }
     private let inset = EdgeInsets(top: 14, leading: 34, bottom: 22, trailing: 10)
@@ -32,8 +37,8 @@ struct GyroResponseGraph: View {
                 ZStack(alignment: .topLeading) {
                     Canvas { ctx, _ in draw(ctx, w, h) }
                     // Steadiness handles: drag the edge of each zone along the speeds.
-                    zoneHandle(value: gyro.tightening, label: "Steady", color: .orange, w: w, h: h) { gyro.tightening = ($0 * 10).rounded() / 10 }
-                    zoneHandle(value: gyro.smoothing, label: "Smooth", color: .teal, w: w, h: h) { gyro.smoothing = ($0 * 10).rounded() / 10 }
+                    zoneHandle(value: shown.tightening, label: "Steady", color: .orange, w: w, h: h) { v in change { $0.tightening = (v * 10).rounded() / 10 } }
+                    zoneHandle(value: shown.smoothing, label: "Smooth", color: .teal, w: w, h: h) { v in change { $0.smoothing = (v * 10).rounded() / 10 } }
                     ForEach(Array(points.enumerated()), id: \.offset) { i, p in
                         Circle().fill(dragging == i ? Color.accentColor : Color.primary.opacity(0.85))
                             .overlay(Circle().stroke(Color.accentColor, lineWidth: 2))
@@ -41,7 +46,7 @@ struct GyroResponseGraph: View {
                             .position(x: x(p.speed, w), y: y(p.sensitivity, h))
                             .gesture(DragGesture(minimumDistance: 0)
                                 .onChanged { d in dragging = i; move(i, to: d.location, w, h) }
-                                .onEnded { _ in dragging = nil })
+                                .onEnded { _ in dragging = nil; commit() })
                             .contextMenu {
                                 Button("Remove Point") { remove(i) }.disabled(points.count <= 2)
                             }
@@ -67,13 +72,13 @@ struct GyroResponseGraph: View {
         let live = trail.last
         return HStack(spacing: 12) {
             if let r = live, (trail.last?.at ?? 0) > 0 {
-                Text(String(format: "Now: %.0f °/s → %.1f per degree", r.speed, gyro.sensitivity(atSpeed: r.speed) * gyro.steadinessKept(atSpeed: r.speed)))
+                Text(String(format: "Now: %.0f °/s → %.1f per degree", r.speed, shown.sensitivity(atSpeed: r.speed) * shown.steadinessKept(atSpeed: r.speed)))
                     .monospacedDigit()
             } else {
                 Text("Move the controller to see where it is on the curve.")
             }
             Spacer()
-            if gyro.filter == true {
+            if shown.filter == true {
                 Label("Smart smoothing on", systemImage: "waveform.path").foregroundStyle(.purple)
                     .help("The One Euro filter smooths slow, steady turning and steps aside as you speed up. It works on how quickly your speed changes, so it isn't a line on this graph; set it below.")
             }
@@ -98,14 +103,14 @@ struct GyroResponseGraph: View {
                      at: CGPoint(x: left - 4, y: py), anchor: .trailing)
         }
         // Steadiness zones.
-        if gyro.smoothing > 0 {
-            let a = x(0, w), b = x(gyro.smoothing, w), c = x(2 * gyro.smoothing, w)
+        if shown.smoothing > 0 {
+            let a = x(0, w), b = x(shown.smoothing, w), c = x(2 * shown.smoothing, w)
             ctx.fill(Path(CGRect(x: a, y: top, width: b - a, height: bottom - top)), with: .color(.teal.opacity(0.14)))
             ctx.fill(Path(CGRect(x: b, y: top, width: c - b, height: bottom - top)),
                      with: .linearGradient(Gradient(colors: [.teal.opacity(0.14), .teal.opacity(0)]), startPoint: CGPoint(x: b, y: 0), endPoint: CGPoint(x: c, y: 0)))
         }
-        if gyro.tightening > 0 {
-            let a = x(0, w), b = x(gyro.tightening, w)
+        if shown.tightening > 0 {
+            let a = x(0, w), b = x(shown.tightening, w)
             ctx.fill(Path(CGRect(x: a, y: top, width: b - a, height: bottom - top)), with: .color(.orange.opacity(0.16)))
         }
         // The curve.
@@ -113,16 +118,16 @@ struct GyroResponseGraph: View {
         let samples = 120
         for i in 0...samples {
             let f = Double(i) / Double(samples), v = f * f * maxSpeed
-            let p = CGPoint(x: x(v, w), y: y(gyro.sensitivity(atSpeed: v), h))
+            let p = CGPoint(x: x(v, w), y: y(shown.sensitivity(atSpeed: v), h))
             if i == 0 { curve.move(to: p) } else { curve.addLine(to: p) }
         }
         ctx.stroke(curve, with: .color(.accentColor), lineWidth: 2)
         // What you get after Steady below: small movements scaled down.
-        if gyro.tightening > 0 {
+        if shown.tightening > 0 {
             var eff = Path()
             for i in 0...60 {
-                let v = gyro.tightening * Double(i) / 60
-                let p = CGPoint(x: x(v, w), y: y(gyro.sensitivity(atSpeed: v) * gyro.steadinessKept(atSpeed: v), h))
+                let v = shown.tightening * Double(i) / 60
+                let p = CGPoint(x: x(v, w), y: y(shown.sensitivity(atSpeed: v) * shown.steadinessKept(atSpeed: v), h))
                 if i == 0 { eff.move(to: p) } else { eff.addLine(to: p) }
             }
             ctx.stroke(eff, with: .color(.orange), style: StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
@@ -131,10 +136,10 @@ struct GyroResponseGraph: View {
         if let last = trail.last {
             for r in trail {
                 let age = last.at - r.at, alpha = max(0, 1 - age / 1.2) * 0.5
-                let p = CGPoint(x: x(r.speed, w), y: y(gyro.sensitivity(atSpeed: r.speed) * gyro.steadinessKept(atSpeed: r.speed), h))
+                let p = CGPoint(x: x(r.speed, w), y: y(shown.sensitivity(atSpeed: r.speed) * shown.steadinessKept(atSpeed: r.speed), h))
                 ctx.fill(Path(ellipseIn: CGRect(x: p.x - 2, y: p.y - 2, width: 4, height: 4)), with: .color(.pink.opacity(alpha)))
             }
-            let p = CGPoint(x: x(last.speed, w), y: y(gyro.sensitivity(atSpeed: last.speed) * gyro.steadinessKept(atSpeed: last.speed), h))
+            let p = CGPoint(x: x(last.speed, w), y: y(shown.sensitivity(atSpeed: last.speed) * shown.steadinessKept(atSpeed: last.speed), h))
             ctx.fill(Path(ellipseIn: CGRect(x: p.x - 5, y: p.y - 5, width: 10, height: 10)), with: .color(.pink))
         }
     }
@@ -153,7 +158,7 @@ struct GyroResponseGraph: View {
         .gesture(DragGesture(minimumDistance: 0).onChanged { d in
             let v = speed(atX: d.location.x, w)
             set(min(label == "Smooth" ? 20 : 10, v < 0.3 ? 0 : v))
-        })
+        }.onEnded { _ in commit() })
         .help(label == "Smooth"
               ? "Smoothing below: slower movements are averaged for steadier aim, fading out by twice this speed. Drag to the left edge to turn it off."
               : "Steady below: movements slower than this are scaled down (hand shake); the dashed line is what you get. Drag to the left edge to turn it off.")
@@ -161,11 +166,20 @@ struct GyroResponseGraph: View {
 
     private func niceStep(_ m: Double) -> Double { m <= 12 ? 2 : m <= 30 ? 5 : m <= 60 ? 10 : m <= 150 ? 25 : 50 }
 
+    /// Changes the working copy (the drag's); `commit` saves it to the profile.
+    private func change(_ f: (inout PadProfiles.Gyro) -> Void) {
+        var g = draft ?? gyro
+        f(&g)
+        draft = g
+    }
+    private func commit() {
+        if let d = draft, d != gyro { gyro = d }
+        draft = nil
+    }
     private func edit(_ change: (inout [Point]) -> Void) {
         var pts = points
         change(&pts)
-        gyro.curve = Point.cleaned(pts)
-        gyro.fastSensitivity = nil
+        self.change { $0.curve = Point.cleaned(pts); $0.fastSensitivity = nil }
     }
     private func move(_ i: Int, to loc: CGPoint, _ w: CGFloat, _ h: CGFloat) {
         let pts = points
@@ -181,9 +195,11 @@ struct GyroResponseGraph: View {
         let v = speed(atX: loc.x, w).rounded()
         guard !points.contains(where: { abs($0.speed - v) < 1 }) else { return }
         edit { $0.append(Point(speed: v, sensitivity: max(0.1, (sens(atY: loc.y, h) * 10).rounded() / 10))) }
+        commit()
     }
     private func remove(_ i: Int) {
         guard points.count > 2 else { return }
         edit { $0.remove(at: i) }
+        commit()
     }
 }
