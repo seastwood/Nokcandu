@@ -78,7 +78,7 @@ public struct OverlayPadFace: Equatable, Sendable {
         case .trackball: f.centre = "Ball"
         case .stick: f.centre = side == 0 ? "L Stick" : "R Stick"
         case .velocityStick: f.centre = "Aim"
-        case .dial: f.centre = "⟳ Scroll"
+        case .dial: f.centre = "↻"           // as the profile editor draws a scroll-wheel pad
         case .absolute: f.centre = "Region"
         case .gestures: f.centre = "Draw"
         case .directions, .existing, .buttons: break

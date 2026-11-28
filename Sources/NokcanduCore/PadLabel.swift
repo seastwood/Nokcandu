@@ -27,6 +27,11 @@ public enum PadLabel {
         case .key(let k), .keyToggle(let k): return key(k)
         case .mouse(let m), .mouseToggle(let m): return mouse(m)
         case .pad(.guide), .padToggle(.guide): return "⌂"
+        // The D-pad as a controller draws it: solid triangles (the arrow keys keep ← → ↑ ↓).
+        case .pad(.up), .padToggle(.up): return "▲"
+        case .pad(.down), .padToggle(.down): return "▼"
+        case .pad(.left), .padToggle(.left): return "◀"
+        case .pad(.right), .padToggle(.right): return "▶"
         case .pad(let p), .padToggle(let p): return abbreviate(p.title(family), limit: 3)
         case .trigger(let r), .triggerToggle(let r): return PadProfiles.Input(rawValue: r ? "rt" : "lt")!.title(family)
         case .wheel(let up): return up ? "⇡" : "⇣"
