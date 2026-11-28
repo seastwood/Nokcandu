@@ -419,8 +419,8 @@ struct StreamProfileEditor: View {
                 let kbps = profile.video.bitrateKbps ?? auto
                 Toggle("Automatic", isOn: Binding(get: { profile.video.bitrateKbps == nil }, set: { profile.video.bitrateKbps = $0 ? nil : auto }))
                 // Moving the slider sets your own bitrate; Automatic follows the resolution and frame rate.
-                Slider(value: Binding(get: { Double(kbps) / 1000 }, set: { profile.video.bitrateKbps = Int($0) * 1000 }), in: 1...150, step: 1).frame(width: 160)
-                Text("\(kbps / 1000) Mbit/s").monospacedDigit().frame(width: 76, alignment: .trailing)
+                SettledSlider(value: Binding(get: { Double(kbps) / 1000 }, set: { profile.video.bitrateKbps = Int($0) * 1000 }), in: 1...150, step: 1,
+                              display: { "\(Int($0)) Mbit/s" }).frame(width: 236)
                     .foregroundStyle(profile.video.bitrateKbps == nil ? .secondary : .primary)
             }
             SettingRow(title: "Codec", info: "HEVC and AV1 look better than H.264 at the same bitrate. AV1 needs a Mac with an M3 or later chip and a host GPU that encodes it.") {
@@ -570,7 +570,7 @@ struct StreamProfileEditor: View {
                 .labelsHidden().frame(maxWidth: 260)
             }
             SettingRow(title: "Volume") {
-                Slider(value: $profile.audio.volume, in: 0...1).frame(width: 180)
+                SettledSlider(value: $profile.audio.volume, in: 0...1).frame(width: 180)
             }
             SettingToggle(title: "Also play on the host", isOn: $profile.audio.playOnHost)
         }
@@ -673,9 +673,8 @@ struct StreamProfileEditor: View {
 
     private func vbanKnob(_ title: String, value: Binding<Double>, range: ClosedRange<Double>, unit: String, info: String) -> some View {
         SettingRow(title: title, info: info) {
-            Slider(value: value, in: range).frame(width: 180)
-            Text(unit == "dB" ? String(format: "%+.0f dB", value.wrappedValue) : (value.wrappedValue == 0 ? "Off" : String(format: "%.0f%%", value.wrappedValue * 100)))
-                .monospacedDigit().frame(width: 56, alignment: .trailing)
+            SettledSlider(value: value, in: range, display: { v in unit == "dB" ? String(format: "%+.0f dB", v) : (v == 0 ? "Off" : String(format: "%.0f%%", v * 100)) })
+                .frame(width: 252)
         }
     }
 

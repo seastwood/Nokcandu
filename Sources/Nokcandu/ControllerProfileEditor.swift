@@ -1043,10 +1043,8 @@ struct ControllerProfileEditor: View {
 
     func slider(_ title: String, _ v: Binding<Double>, _ range: ClosedRange<Double>, _ fmt: String, scale: Double = 1, info: String? = nil) -> some View {
         LabeledContent {
-            HStack(spacing: 8) {
-                Slider(value: v, in: range).frame(minWidth: 120)
-                Text(String(format: fmt, v.wrappedValue * scale)).font(.callout.monospacedDigit()).foregroundStyle(.secondary).frame(width: 64, alignment: .trailing)
-            }
+            // Saves when you let go (see SettledSlider); the number follows the drag.
+            SettledSlider(value: v, in: range, display: { String(format: fmt, $0 * scale) }).frame(minWidth: 190)
         } label: {
             HStack(spacing: 4) { Text(title); if let info { InfoButton(info) } }
         }

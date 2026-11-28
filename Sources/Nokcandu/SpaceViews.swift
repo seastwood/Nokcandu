@@ -193,7 +193,7 @@ struct CreateGamesVolumeSheet: View {
             Form {
                 TextField("Name", text: $name)
                 VStack(alignment: .leading) {
-                    Slider(value: $gigabytes, in: 20...maxGB, step: 10) { Text("Up to") }
+                    SettledSlider(value: $gigabytes, in: 20...maxGB, step: 10) { Text("Up to") }
                     Text("Up to \(Int(gigabytes)) GB (\(Storage.format(drive.free)) is free on \(drive.name) now). It takes no space until you put games in it.")
                         .font(.caption).foregroundStyle(.secondary)
                 }

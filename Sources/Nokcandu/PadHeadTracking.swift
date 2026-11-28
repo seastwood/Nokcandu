@@ -172,7 +172,7 @@ struct PadHeadProfileSettings: View {
     @ViewBuilder var settleControls: some View {
         Toggle("Recentre slowly while in the dead zone", isOn: Binding(get: { settings.settleTime != nil }, set: { settings.settleTime = $0 ? 3 : nil }))
         if let t = settings.settleTime {
-            Slider(value: Binding(get: { t }, set: { settings.settleTime = $0 }), in: 0.5...10, step: 0.5) { Text("Follows within") }
+            SettledSlider(value: Binding(get: { t }, set: { settings.settleTime = $0 }), in: 0.5...10, step: 0.5) { Text("Follows within") }
             Text(String(format: "While your head stays in %@, the centre follows it over about %.1f s: slow drift and shifting how you sit fade away, and only a quicker, deliberate turn reaches the edge.", settings.output == .directions ? "the dead zone (the inner circle, inside \"Turn to pick\")" : "the dead zone (the middle)", t))
                 .font(.caption).foregroundStyle(.secondary)
         }
@@ -196,9 +196,9 @@ struct PadHeadProfileSettings: View {
                 }
                 if settings.output == .directions {
                     Picker("Directions", selection: $settings.sectors) { Text("4").tag(4); Text("8").tag(8) }.pickerStyle(.segmented)
-                    Slider(value: $settings.stickRange, in: 0.05...1) { Text("Head turn for the edge") }
+                    SettledSlider(value: $settings.stickRange, in: 0.05...1) { Text("Head turn for the edge") }
                     Text(String(format: "Edge of the menu: %.0f°", settings.stickRange * 180 / Double.pi)).font(.caption)
-                    Slider(value: $settings.selectAt, in: 0.15...0.9) { Text("Turn to pick") }
+                    SettledSlider(value: $settings.selectAt, in: 0.15...0.9) { Text("Turn to pick") }
                     Text(String(format: "A direction is held once you turn %.0f° (%.0f%% of the way out), and let go when you come back.", settings.selectAt * settings.stickRange * 180 / Double.pi, settings.selectAt * 100))
                         .font(.caption).foregroundStyle(.secondary)
                     settleControls
@@ -209,7 +209,7 @@ struct PadHeadProfileSettings: View {
                 } else if settings.output != .mouse {
                     Text("Uses the selected stick’s settings and active layer: map its directions to WASD or other keys, macros and actions. For a held radial menu, choose the same stick in the menu, bind a controller button to open it while held, and turn your head to select. Physical stick input combines with head motion; the stronger deflection wins. This is input to Nokcandu’s mapping engine, not a new Windows gamepad.").font(.caption).foregroundStyle(.secondary)
                     Button("Edit \(settings.output == .rightStick ? "right" : "left") stick mappings") { editStick(settings.output == .rightStick ? 1 : 0) }
-                    Slider(value:$settings.stickRange,in:0.05...1) { Text("Head turn for full stick") }
+                    SettledSlider(value:$settings.stickRange,in:0.05...1) { Text("Head turn for full stick") }
                     settleControls
                     Text(String(format:"Full deflection: %.0f°",settings.stickRange*180/Double.pi)).font(.caption)
                 }
@@ -231,9 +231,9 @@ struct PadHeadProfileSettings: View {
                     }
                     Text("Headphone motion is inactive outside this layer. Use an ordinary Hold Layer or Toggle Layer button to enter it; controller gyro keeps its existing layer settings.").font(.caption).foregroundStyle(.secondary)
                 }
-                if settings.output == .mouse { Slider(value: $settings.sensitivity, in: 100...5000) { Text("Sensitivity") } }
-                Slider(value: $settings.smoothing, in: 0.05...1) { Text("Response") }
-                Slider(value: $settings.deadZone, in: 0...0.01) { Text("Dead zone") }
+                if settings.output == .mouse { SettledSlider(value: $settings.sensitivity, in: 100...5000) { Text("Sensitivity") } }
+                SettledSlider(value: $settings.smoothing, in: 0.05...1) { Text("Response") }
+                SettledSlider(value: $settings.deadZone, in: 0...0.01) { Text("Dead zone") }
                 Toggle("Invert left / right", isOn: $settings.invertX)
                 Toggle("Invert up / down", isOn: $settings.invertY)
             }

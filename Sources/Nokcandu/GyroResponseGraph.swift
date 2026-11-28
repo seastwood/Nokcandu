@@ -22,7 +22,7 @@ struct GyroResponseGraph: View {
     private var points: [Point] { shown.responseCurve }
     private var maxSpeed: Double { max(400, (points.last?.speed ?? 0) * 1.15) }
     private var maxSens: Double { max(10, (points.map(\.sensitivity).max() ?? 8) * 1.3) }
-    private let inset = EdgeInsets(top: 14, leading: 34, bottom: 22, trailing: 10)
+    private let inset = EdgeInsets(top: 22, leading: 34, bottom: 22, trailing: 10)
 
     // Speed is shown on a square-root scale so 0–20 °/s (where steadiness lives) gets room next to 400 °/s.
     private func x(_ v: Double, _ w: CGFloat) -> CGFloat { inset.leading + CGFloat(sqrt(max(0, v) / maxSpeed)) * (w - inset.leading - inset.trailing) }
@@ -37,8 +37,8 @@ struct GyroResponseGraph: View {
                 ZStack(alignment: .topLeading) {
                     Canvas { ctx, _ in draw(ctx, w, h) }
                     // Steadiness handles: drag the edge of each zone along the speeds.
-                    zoneHandle(value: shown.tightening, label: "Steady", color: .orange, w: w, h: h) { v in change { $0.tightening = (v * 10).rounded() / 10 } }
-                    zoneHandle(value: shown.smoothing, label: "Smooth", color: .teal, w: w, h: h) { v in change { $0.smoothing = (v * 10).rounded() / 10 } }
+                    zoneHandle(value: shown.tightening, label: "Steady below", color: .orange, w: w, h: h) { v in change { $0.tightening = (v * 10).rounded() / 10 } }
+                    zoneHandle(value: shown.smoothing, label: "Smoothing below", color: .teal, w: w, h: h) { v in change { $0.smoothing = (v * 10).rounded() / 10 } }
                     ForEach(Array(points.enumerated()), id: \.offset) { i, p in
                         Circle().fill(dragging == i ? Color.accentColor : Color.primary.opacity(0.85))
                             .overlay(Circle().stroke(Color.accentColor, lineWidth: 2))
@@ -68,9 +68,25 @@ struct GyroResponseGraph: View {
         }
     }
 
+    private func key(_ title: String, _ swatch: some View) -> some View {
+        HStack(spacing: 4) { swatch; Text(title) }
+    }
     private var legend: some View {
         let live = trail.last
-        return HStack(spacing: 12) {
+        return VStack(alignment: .leading, spacing: 4) {
+        HStack(spacing: 12) {
+            key("Sensitivity curve", Capsule().fill(Color.accentColor).frame(width: 14, height: 3))
+            if shown.tightening > 0 {
+                key("Steady below (shake scaled down)", RoundedRectangle(cornerRadius: 2).fill(Color.orange.opacity(0.5)).frame(width: 10, height: 10))
+                key("What you get", Path { $0.move(to: .init(x: 0, y: 1.5)); $0.addLine(to: .init(x: 14, y: 1.5)) }
+                        .stroke(Color.orange, style: StrokeStyle(lineWidth: 1.5, dash: [3, 2])).frame(width: 14, height: 3))
+            }
+            if shown.smoothing > 0 {
+                key("Smoothing below", RoundedRectangle(cornerRadius: 2).fill(Color.teal.opacity(0.5)).frame(width: 10, height: 10))
+            }
+            key("Controller now", Circle().fill(Color.pink).frame(width: 8, height: 8))
+        }
+        HStack(spacing: 12) {
             if let r = live, (trail.last?.at ?? 0) > 0 {
                 Text(String(format: "Now: %.0f °/s → %.1f per degree", r.speed, shown.sensitivity(atSpeed: r.speed) * shown.steadinessKept(atSpeed: r.speed)))
                     .monospacedDigit()
@@ -83,6 +99,7 @@ struct GyroResponseGraph: View {
                     .help("The One Euro filter smooths slow, steady turning and steps aside as you speed up. It works on how quickly your speed changes, so it isn't a line on this graph; set it below.")
             }
         }
+        }
         .font(.caption).foregroundStyle(.secondary)
     }
 
@@ -94,7 +111,8 @@ struct GyroResponseGraph: View {
             ctx.stroke(Path { $0.move(to: CGPoint(x: px, y: top)); $0.addLine(to: CGPoint(x: px, y: bottom)) }, with: .color(.primary.opacity(0.07)))
             ctx.draw(Text("\(Int(v))").font(.system(size: 9)).foregroundStyle(.secondary), at: CGPoint(x: px, y: bottom + 9))
         }
-        ctx.draw(Text("°/s").font(.system(size: 9)).foregroundStyle(.secondary), at: CGPoint(x: right - 8, y: bottom + 9), anchor: .trailing)
+        ctx.draw(Text("turning speed °/s").font(.system(size: 9)).foregroundStyle(.secondary), at: CGPoint(x: right, y: bottom + 9), anchor: .trailing)
+        ctx.draw(Text("Sensitivity (movement per degree)").font(.system(size: 9, weight: .medium)).foregroundStyle(.secondary), at: CGPoint(x: left - 28, y: 9), anchor: .leading)
         let step = niceStep(maxSens)
         for s in stride(from: 0.0, through: maxSens, by: step) {
             let py = y(s, h)
@@ -144,24 +162,34 @@ struct GyroResponseGraph: View {
         }
     }
 
+    /// A zone's edge, labelled with its setting, with a handle to drag. Nothing is drawn while the zone is off
+    /// (0): turn it on with its slider below.
+    @ViewBuilder
     private func zoneHandle(value: Double, label: String, color: Color, w: CGFloat, h: CGFloat, set: @escaping (Double) -> Void) -> some View {
-        let px = x(value, w)
-        return VStack(spacing: 1) {
-            Text(value > 0 ? String(format: "%@ %.1f", label, value) : label).font(.system(size: 9, weight: .medium))
-                .padding(.horizontal, 4).padding(.vertical, 1)
-                .background(Capsule().fill(color.opacity(value > 0 ? 0.85 : 0.35)))
-                .foregroundStyle(.white)
-            Rectangle().fill(color.opacity(value > 0 ? 0.8 : 0)).frame(width: 1.5, height: h - inset.top - inset.bottom - 14)
+        if value > 0 {
+            let px = x(value, w), top = inset.top, height = h - inset.top - inset.bottom
+            let row: CGFloat = label == "Smoothing below" ? 0 : 18
+            VStack(alignment: .leading, spacing: 0) {
+                Text(String(format: "%@ %.1f °/s", label, value)).font(.system(size: 9, weight: .semibold))
+                    .padding(.horizontal, 5).padding(.vertical, 2)
+                    .background(RoundedRectangle(cornerRadius: 4).fill(color.opacity(0.9)))
+                    .foregroundStyle(.white)
+                    .fixedSize()
+                    .padding(.top, row + 2)
+                Spacer(minLength: 0)
+            }
+            .frame(width: 1, height: height, alignment: .topLeading)
+            .background(Rectangle().fill(color).frame(width: 2))
+            .contentShape(Rectangle().inset(by: -6))
+            .position(x: px, y: top + height / 2)
+            .gesture(DragGesture(minimumDistance: 0).onChanged { d in
+                let v = speed(atX: d.location.x, w)
+                set(min(label == "Smoothing below" ? 20 : 10, v < 0.3 ? 0 : v))
+            }.onEnded { _ in commit() })
+            .help(label == "Smoothing below"
+                  ? "Movements slower than this are averaged for steadier aim (the teal zone), fading out by twice this speed. Drag the line; drag it to 0 to turn it off."
+                  : "Movements slower than this are scaled down as hand shake (the orange zone); the dashed line is the sensitivity you actually get there. Drag the line; drag it to 0 to turn it off.")
         }
-        .fixedSize()
-        .position(x: px, y: (h - inset.bottom + inset.top) / 2 + (label == "Smooth" ? 0 : 14))
-        .gesture(DragGesture(minimumDistance: 0).onChanged { d in
-            let v = speed(atX: d.location.x, w)
-            set(min(label == "Smooth" ? 20 : 10, v < 0.3 ? 0 : v))
-        }.onEnded { _ in commit() })
-        .help(label == "Smooth"
-              ? "Smoothing below: slower movements are averaged for steadier aim, fading out by twice this speed. Drag to the left edge to turn it off."
-              : "Steady below: movements slower than this are scaled down (hand shake); the dashed line is what you get. Drag to the left edge to turn it off.")
     }
 
     private func niceStep(_ m: Double) -> Double { m <= 12 ? 2 : m <= 30 ? 5 : m <= 60 ? 10 : m <= 150 ? 25 : 50 }

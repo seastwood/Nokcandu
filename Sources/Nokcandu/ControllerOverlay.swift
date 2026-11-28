@@ -797,14 +797,12 @@ struct ControllerOverlaySettingsView: View {
                     .font(.caption).foregroundStyle(.secondary)
                 LabeledContent("Size") {
                     HStack {
-                        Slider(value: $overlay.settings.size, in: ControllerOverlaySettings.sizes, step: 10).frame(width: 180)
-                        Text(verbatim: "\(Int(overlay.settings.size)) pt").monospacedDigit().frame(width: 52, alignment: .trailing)
+                        SettledSlider(value: $overlay.settings.size, in: ControllerOverlaySettings.sizes, step: 10, display: { "\(Int($0)) pt" }).frame(width: 252)
                     }
                 }
                 LabeledContent("Opacity") {
                     HStack {
-                        Slider(value: $overlay.settings.opacity, in: 0.1...1, step: 0.05).frame(width: 180)
-                        Text(verbatim: "\(Int((overlay.settings.opacity * 100).rounded()))%").monospacedDigit().frame(width: 52, alignment: .trailing)
+                        SettledSlider(value: $overlay.settings.opacity, in: 0.1...1, step: 0.05, display: { "\(Int(($0 * 100).rounded()))%" }).frame(width: 252)
                     }
                 }
                 ColorPicker("Body", selection: color(\.bodyColor), supportsOpacity: false)
@@ -829,15 +827,14 @@ struct ControllerOverlaySettingsView: View {
                 Toggle("Headphone motion picture", isOn: $overlay.settings.headMotion.shown)
                 if overlay.settings.headMotion.shown {
                     LabeledContent("Across") {
-                        Slider(value: $overlay.settings.headMotion.positionX, in: 0...1).frame(width: 180)
+                        SettledSlider(value: $overlay.settings.headMotion.positionX, in: 0...1).frame(width: 180)
                     }
                     LabeledContent("Up") {
-                        Slider(value: $overlay.settings.headMotion.positionY, in: 0...1).frame(width: 180)
+                        SettledSlider(value: $overlay.settings.headMotion.positionY, in: 0...1).frame(width: 180)
                     }
                     LabeledContent("Size") {
                         HStack {
-                            Slider(value: $overlay.settings.headMotion.size, in: ControllerOverlaySettings.DevicePanel.sizes, step: 5).frame(width: 180)
-                            Text(verbatim: "\(Int(overlay.settings.headMotion.size)) pt").monospacedDigit().frame(width: 52, alignment: .trailing)
+                            SettledSlider(value: $overlay.settings.headMotion.size, in: ControllerOverlaySettings.DevicePanel.sizes, step: 5, display: { "\(Int($0)) pt" }).frame(width: 252)
                         }
                     }
                 }
@@ -847,14 +844,13 @@ struct ControllerOverlaySettingsView: View {
                 if overlay.settings.gyro {
                     LabeledContent("Movement shown") {
                         HStack {
-                            Slider(value: $overlay.settings.gyroStrength, in: 0...1.5, step: 0.05).frame(width: 180)
-                            Text(verbatim: "\(Int((overlay.settings.gyroStrength * 100).rounded()))%").monospacedDigit().frame(width: 52, alignment: .trailing)
+                            SettledSlider(value: $overlay.settings.gyroStrength, in: 0...1.5, step: 0.05, display: { "\(Int(($0 * 100).rounded()))%" }).frame(width: 252)
                         }
                     }
                     LabeledContent("Seen from") {
                         HStack {
                             Text("In front").font(.caption).foregroundStyle(.secondary)
-                            Slider(value: $overlay.settings.viewAngle, in: ControllerOverlaySettings.viewAngles, step: 1).frame(width: 160)
+                            SettledSlider(value: $overlay.settings.viewAngle, in: ControllerOverlaySettings.viewAngles, step: 1).frame(width: 160)
                             Text("Above").font(.caption).foregroundStyle(.secondary)
                         }
                     }

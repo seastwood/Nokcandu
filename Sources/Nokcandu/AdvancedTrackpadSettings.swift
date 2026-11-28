@@ -15,7 +15,7 @@ struct PadRegionSettings: View {
             .font(.caption).foregroundStyle(.secondary)
     }
     func percentage(_ title: String,_ value: Binding<Double>) -> some View {
-        HStack { Text(title); Slider(value:value,in:(title == "Left" || title == "Top") ? 0...0.99 : 0.01...2); Text(value.wrappedValue,format:.percent.precision(.fractionLength(0))).monospacedDigit().frame(width:42) }
+        HStack { Text(title); SettledSlider(value:value,in:(title == "Left" || title == "Top") ? 0...0.99 : 0.01...2, display: { "\(Int(($0 * 100).rounded()))%" }) }
     }
 }
 
