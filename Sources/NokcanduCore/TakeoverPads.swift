@@ -49,6 +49,15 @@ public struct TakeoverPadDecoder: Sendable {
     public private(set) var proSticks = SwitchProPad.Calibration.default
     /// Switch Pro motion calibration: the factory one, replaced by the user's (from Switch's System Settings) if any.
     public private(set) var proMotion = SwitchProPad.MotionCalibration.default
+    /// Switch Pro: its own motion calibration has arrived. Before it, its gyro reads with a generic one, a
+    /// slightly different resting value: passed on, that reads as drift, and the profile's gyro calibration
+    /// measures again (seen with every takeover, November 28, 2026).
+    public private(set) var motionCalibrated = false
+    /// Whether to pass on its motion yet: its calibration is in, or (if the controller never sends it) `wait`
+    /// seconds have passed since `since`.
+    public func motionReady(now: Double, since: Double, wait: Double = 1.5) -> Bool {
+        kind != .switchPro || motionCalibrated || now - since >= wait
+    }
     private var userMotion = false
 
     public init(_ kind: TakeoverPad, bluetooth: Bool) { self.kind = kind; self.bluetooth = bluetooth }
@@ -130,7 +139,10 @@ public struct TakeoverPadDecoder: Sendable {
         case .xbox: return XboxBluetoothPad.decode(r)
         case .switchPro:
             if let c = SwitchProPad.calibration(fromReply: r) { proSticks = c }
-            if let (m, user) = SwitchProPad.motionCalibration(fromReply: r), user || !userMotion { proMotion = m; userMotion = userMotion || user }
+            if let (m, user) = SwitchProPad.motionCalibration(fromReply: r) {
+                motionCalibrated = true
+                if user || !userMotion { proMotion = m; userMotion = userMotion || user }
+            }
             return SwitchProPad.decode(r, calibration: proSticks, motion: proMotion)
         }
     }

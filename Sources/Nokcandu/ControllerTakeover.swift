@@ -24,6 +24,8 @@ final class ControllerTakeover {
         let device: IOHIDDevice; var decoder: TakeoverPadDecoder; let buffer: UnsafeMutablePointer<UInt8>; var reports = 0
         /// The Bluetooth connection of a Switch Pro also plugged in by USB: left alone, its reports ignored.
         var twin = false
+        /// When Nokcandu took it (system uptime).
+        var started = ProcessInfo.processInfo.systemUptime
         /// Its Bluetooth address, when known: a Bluetooth connection's serial, or what a USB controller reports.
         var address: String?
     }
@@ -328,7 +330,9 @@ final class ControllerTakeover {
             }
         }
         guard let s else { return }
-        if let g = s.gyro, let a = s.acceleration { MappedGamepads.shared.publishMotion("owned:\(id)", gyro: g, acceleration: a) }
+        if let g = s.gyro, let a = s.acceleration, pad.decoder.motionReady(now: now, since: pad.started) {
+            MappedGamepads.shared.publishMotion("owned:\(id)", gyro: g, acceleration: a)
+        }
         MappedGamepads.shared.publish("owned:\(id)", name: pad.decoder.kind.name, buttons: s.buttons, axes: s.axes)
     }
 

@@ -227,4 +227,11 @@ final class SteamInputSupportTests: XCTestCase {
         XCTAssertEqual(usb.repairs(after: simple, at: 20).first, [0x80, 0x04])
         XCTAssertNotEqual(bt.repairs(after: simple, at: 20).first?.first, 0x80)
     }
+
+    func testSwitchProMotionWaitsForItsCalibration() {
+        let d = TakeoverPadDecoder(.switchPro, bluetooth: true)
+        XCTAssertFalse(d.motionReady(now: 10.5, since: 10))
+        XCTAssertTrue(d.motionReady(now: 11.6, since: 10), "never sent: passed on after 1.5 s anyway")
+        XCTAssertTrue(TakeoverPadDecoder(.ps5, bluetooth: true).motionReady(now: 10, since: 10))
+    }
 }
