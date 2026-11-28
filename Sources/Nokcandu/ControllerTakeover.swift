@@ -35,12 +35,29 @@ final class ControllerTakeover {
     private(set) var wanted = false
     private(set) var status = "Off"
 
-    /// Whether the profile in front wants its controllers taken from macOS.
-    func want(_ on: Bool) {
+    /// Whether the profile in front wants its controllers taken from macOS. `soon`: a hand-back from switching
+    /// apps waits a moment, and switching back (or on through to another app that wants them) within it keeps
+    /// them; each hand-back and retake is a pause in input and a restart for the controller. A layer that passes
+    /// the controller on hands it back at once.
+    func want(_ on: Bool, soon: Bool = false) {
+        if on || !soon { releaseToken = nil }
         guard on != wanted else { return }
+        if !on, soon, manager != nil {
+            let token = UUID(); releaseToken = token
+            DispatchQueue.main.asyncAfter(deadline: .now() + Self.switchGrace) { [weak self] in
+                guard let self, self.releaseToken == token else { return }
+                self.releaseToken = nil
+                self.wanted = false
+                self.apply()
+            }
+            return
+        }
         wanted = on
         apply()
     }
+    /// How long a hand-back from switching apps waits.
+    static let switchGrace = 1.5
+    private var releaseToken: UUID?
 
     /// Opening or closing happens on the next turn of the run loop, never right away: a layer change that asks for
     /// it arrives from inside one of these controllers' own report callbacks, and closing a device while macOS is

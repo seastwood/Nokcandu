@@ -438,7 +438,7 @@ final class DesktopPad: ObservableObject {
                   PadProfiles.top(p, all: all, \.controllerSource) != .steamUSB else { return nil }
             return PadProfiles.merged(p, all: all).layers.indices.map { PadProfiles.routing(p, all: all, layer: $0) }
         }
-        updateTakeover()
+        updateTakeover(layerChange: false)
         if activeWhere != wherePlaying { activeWhere = wherePlaying }
         PadHeadTracking.shared.configure(profileID: trusted ? chosen?.id : nil,
             settings: chosen.flatMap { trusted ? PadProfiles.headMotion($0, all: all) : nil })
@@ -556,11 +556,11 @@ final class DesktopPad: ObservableObject {
     /// The controller is taken from macOS while the layer on top sends only its mappings, or always with the virtual
     /// controller up (which then carries the controller's own input for layers that pass it on, so switching is
     /// instant). Without one, a layer that passes the controller on gives it back to macOS so the game reads it.
-    private func updateTakeover() {
-        guard let routings = takeoverRoutings else { ControllerTakeover.shared.want(false); return }
+    private func updateTakeover(layerChange: Bool = true) {
+        guard let routings = takeoverRoutings else { ControllerTakeover.shared.want(false, soon: !layerChange); return }
         let layer = engine.map { Int(pe_active_layer($0)) } ?? 0
         let routing = routings.indices.contains(layer) ? routings[layer] : routings.first ?? .legacy
-        ControllerTakeover.shared.want(MacVirtualControllers.shared.active || routing == .remappingAll)
+        ControllerTakeover.shared.want(MacVirtualControllers.shared.active || routing == .remappingAll, soon: !layerChange)
     }
 
     /// What the Home ring and Steam logo were last set to (nil: left as the controller had them).
