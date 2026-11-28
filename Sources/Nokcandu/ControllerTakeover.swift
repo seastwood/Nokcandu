@@ -100,11 +100,26 @@ final class ControllerTakeover {
             applyQueued = false
             let on = wanted && Self.preference
             let plan = on ? matching() : []
-            if manager != nil, !on || plan != opened { close() }
+            // Kept when not wanted: only USB Switch Pros (and their Bluetooth twins). macOS's controller support
+            // can't read a Switch Pro by USB, so handing one back gives no app anything, and macOS's controller
+            // service setting it up again let it time out to Bluetooth, a dropout of several seconds
+            // (November 28, 2026). It stays Nokcandu's, read but unmapped, until wanted again.
+            let keep = !on && Self.preference && manager != nil && onlyUSBSwitchPros
+            if keep, !heldIdle {
+                heldIdle = true
+                ControllerLog.add("Controller takeover: kept the Switch Pro Controller connected by USB (macOS can't read it by USB, and handing it back drops its connection)")
+            }
+            if on { heldIdle = false }
+            if manager != nil, (!on && !keep) || (on && plan != opened) { close() }
             if on, manager == nil, !plan.isEmpty { open(plan) }
         }
     }
     private var applyQueued = false
+    /// Held while not wanted (see apply): USB Switch Pros only.
+    private(set) var heldIdle = false
+    private var onlyUSBSwitchPros: Bool {
+        !pads.isEmpty && pads.values.allSatisfy { $0.decoder.kind == .switchPro && (!$0.decoder.bluetooth || $0.twin) }
+    }
 
     /// Controllers set to a player other than 1 (by connection location): never taken, so Mac games get them as
     /// they are. Set by the Controllers panel's choices.
@@ -144,6 +159,7 @@ final class ControllerTakeover {
     }
 
     private func close() {
+        heldIdle = false
         for id in Array(pads.keys) { drop(id) }
         if let m = manager {
             IOHIDManagerUnscheduleFromRunLoop(m, CFRunLoopGetMain(), CFRunLoopMode.commonModes.rawValue)
@@ -230,6 +246,14 @@ final class ControllerTakeover {
         if let note = Self.steamInputNote(for: [kind]), !steamNoteLogged { steamNoteLogged = true; ControllerLog.add("Controller takeover: \(note)") }
         MappedGamepads.shared.refresh()
         DesktopPad.shared.attach()
+        // Held only for a USB Switch Pro: anything else that connects meanwhile is let go (all at once; the
+        // USB Switch Pro with it). On the next turn of the run loop, never inside macOS's callback.
+        if heldIdle, !onlyUSBSwitchPros {
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.heldIdle, !self.onlyUSBSwitchPros else { return }
+                self.close()
+            }
+        }
     }
 
     private func removed(_ d: IOHIDDevice) {
@@ -239,6 +263,12 @@ final class ControllerTakeover {
         handshaken.remove(id)
         drop(id)
         untwin()
+        if heldIdle, !onlyUSBSwitchPros {
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.heldIdle, !self.onlyUSBSwitchPros else { return }
+                self.close()
+            }
+        }
         MappedGamepads.shared.refresh()
         DesktopPad.shared.attach()
     }
