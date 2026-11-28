@@ -69,9 +69,21 @@ public struct TakeoverPadDecoder: Sendable {
             motionOff = now - (lastMotion ?? firstFull ?? now) > 0.5
         }
         guard broken || motionOff, now - lastRepair >= 1 else { return [] }
-        let out = broken ? [proSubcommand(0x03, [0x30]), proSubcommand(0x40, [0x01])] : [proSubcommand(0x40, [0x01])]
+        var out = broken ? [proSubcommand(0x03, [0x30]), proSubcommand(0x40, [0x01])] : [proSubcommand(0x40, [0x01])]
+        // By USB, whatever changed it may also have let it time out to Bluetooth: USB only again, first.
+        if !bluetooth { out.insert([0x80, 0x04], at: 0) }
         if !out.isEmpty { lastRepair = now }
         return out
+    }
+
+    private var lastUSBHold = -Double.infinity
+    /// By USB, every 2 s: "USB only, no timeout" again (0x80 0x04; nothing changes if it already is). macOS's own
+    /// controller service also sets up a Switch Pro it sees, even one Nokcandu holds, and can leave it free to
+    /// time out and reconnect by Bluetooth, which drops the USB connection (seen November 28, 2026).
+    public mutating func keepUSB(at now: Double) -> [UInt8]? {
+        guard kind == .switchPro, !bluetooth, now - lastUSBHold >= 2 else { return nil }
+        lastUSBHold = now
+        return [0x80, 0x04]
     }
 
     /// Reports to send at start, in order, a little apart. `handshake` false: a USB Switch Pro already set up

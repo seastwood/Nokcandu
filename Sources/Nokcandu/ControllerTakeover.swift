@@ -284,7 +284,9 @@ final class ControllerTakeover {
         let hadAddress = pad.decoder.address
         let s = pad.decoder.decode(bytes)
         if let mac = pad.decoder.address, mac != hadAddress { pad.address = mac; pads[id] = pad; markTwins() }
-        let repairs = pad.decoder.repairs(after: bytes, at: ProcessInfo.processInfo.systemUptime)
+        let now = ProcessInfo.processInfo.systemUptime
+        let repairs = pad.decoder.repairs(after: bytes, at: now)
+        if let hold = pad.decoder.keepUSB(at: now) { HIDOutput.send(hold, to: pad.device) }
         pads[id] = pad
         if !repairs.isEmpty {
             for (n, out) in repairs.enumerated() {

@@ -108,7 +108,7 @@ final class TakeoverPadTests: XCTestCase {
     }
 
     func testSwitchProMotionTurnedBackOnWhenSomethingElseTurnsItOff() {
-        var d = TakeoverPadDecoder(.switchPro, bluetooth: false)
+        var d = TakeoverPadDecoder(.switchPro, bluetooth: true)
         var moving = [UInt8](repeating: 0, count: 64); moving[0] = 0x30; moving[17] = 0x10
         var still = [UInt8](repeating: 0, count: 64); still[0] = 0x30
         XCTAssertTrue(d.repairs(after: moving, at: 0).isEmpty)
@@ -214,5 +214,17 @@ final class SteamInputSupportTests: XCTestCase {
             var d = TakeoverPadDecoder(kind, bluetooth: true)
             XCTAssertTrue(d.handBack().isEmpty)
         }
+    }
+
+    func testUSBSwitchProIsKeptOnUSBEveryTwoSecondsAndOnRepair() {
+        var usb = TakeoverPadDecoder(.switchPro, bluetooth: false)
+        XCTAssertEqual(usb.keepUSB(at: 10), [0x80, 0x04])
+        XCTAssertNil(usb.keepUSB(at: 11))
+        XCTAssertEqual(usb.keepUSB(at: 12), [0x80, 0x04])
+        var bt = TakeoverPadDecoder(.switchPro, bluetooth: true)
+        XCTAssertNil(bt.keepUSB(at: 10))
+        var simple = [UInt8](repeating: 0, count: 64); simple[0] = 0x3F
+        XCTAssertEqual(usb.repairs(after: simple, at: 20).first, [0x80, 0x04])
+        XCTAssertNotEqual(bt.repairs(after: simple, at: 20).first?.first, 0x80)
     }
 }
