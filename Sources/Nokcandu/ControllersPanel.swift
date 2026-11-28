@@ -137,6 +137,15 @@ private struct ControllerCard: View {
                         }
                         if remembered?.customName != nil { Text(connected.name) }
                         if connected.vendorID != 0 { Text(String(format: "%04X:%04X", connected.vendorID, connected.productID)).monospacedDigit() }
+                        if let reg = connected.registryID {
+                            if ControllerTakeover.shared.twinIDs.contains(reg) {
+                                Text("Left alone: plugged in by USB too")
+                                    .help("This controller is connected by USB and Bluetooth at once. Nokcandu reads it over USB only, so it doesn't hop between the two.")
+                            } else if ControllerTakeover.shared.owned.contains(reg) {
+                                Text("Read by Nokcandu")
+                                    .help("Taken from macOS while a profile maps it, so apps see only what the profile sends. Handed back when the profile stops applying.")
+                            }
+                        }
                     }
                     .font(.caption).foregroundStyle(.secondary).labelStyle(.titleAndIcon)
                 }

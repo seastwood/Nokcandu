@@ -202,7 +202,7 @@ final class SteamInputSupportTests: XCTestCase {
         XCTAssertNil(d.decode(reply))
         XCTAssertEqual(d.address, "98b6e9123456")
         XCTAssertEqual(TakeoverPadDecoder.normalizedAddress("98-B6-E9-12-34-56"), "98b6e9123456")
-        XCTAssertNil(TakeoverPadDecoder.normalizedAddress("000000000001x"))
+        XCTAssertNil(TakeoverPadDecoder.normalizedAddress("Pro Controller"))
         var bt = TakeoverPadDecoder(.switchPro, bluetooth: true)
         XCTAssertFalse(bt.start().contains { $0.first == 0x80 }, "no USB link commands by Bluetooth")
     }

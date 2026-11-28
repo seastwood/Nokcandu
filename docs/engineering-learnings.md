@@ -1048,3 +1048,19 @@ A sidebar footer row with a long label pushed the whole main window's layout pas
 ## A live profile's keys reached Nokcandu's own windows (November 27, 2026)
 
 While testing a profile with Nokcandu in front, mapped letter keys triggered type-select in the sidebar List and Return/Space/arrows drove buttons and selection. `OwnPadKeys` drops key events carrying `PadEventSource.marker` in Nokcandu's own windows, except in an editable text view and the Controller Input Test window. Editor recorders already ignored these events; the Test area reads the controller (PadTester), not key events.
+
+## Switch Pro Controller: lights, hand-back and two links at once (November 28, 2026)
+
+Seen by the user over Bluetooth and USB; root causes from the controller log and the controller's protocol (as SDL's Switch driver uses it).
+
+- **Sweeping player lights while taken over.** A Switch Pro's player lights sweep until a host sets them (subcommand 0x30). macOS sets them through `GCController.playerIndex` (Controllers panel), but once Nokcandu takes the controller nothing did. `ControllerTakeover` now sends the player after its set-up, and again when the player changes. Verified by the user? Not yet.
+- **Random presses after hand-back over USB.** Nokcandu switches a taken Pro to full reports (0x30). Handed back over USB, macOS's controller support did not pick it up again, and anything reading it by its HID description (Nokcandu's own Input row included) read the full reports as random buttons. Now, 1.5 s after hand-back, a Pro macOS hasn't picked up goes back to simple reports (0x03 0x3F, as at power-on); one macOS has picked up is left as macOS set it. The Input row ignores raw reports from macOS's own controller kinds.
+- **USB and Bluetooth fighting.** A Pro paired by Bluetooth and plugged in by USB showed up as both a USB and a Bluetooth HID device; Nokcandu took and set up both, and re-did the USB link handshake (0x80 0x02/0x03/0x02/0x04) on every retake (each layer or app switch that hands it back and takes it again). The controller hopped between links with a full disconnect each time (log: "USB taken", "Bluetooth taken", "disconnected" within a second). Now the USB start asks its status (0x80 0x01, whose reply carries its Bluetooth address, backwards), a Bluetooth connection whose serial is that address is left alone (no commands, reports ignored, shown as "Left alone: plugged in by USB too"), and a retake during the same USB connection skips the handshake. Hypothesis, awaiting the user's confirmation: the handshake restarts were what let Bluetooth win.
+- **Home ring.** Subcommand 0x38 (SDL's SetHomeLED). Sent to Pros macOS reads as well as taken ones (a layer that passes the controller on hands it back, so a taken-only light never showed). Turned off when the option is turned off and when Nokcandu quits. One colour only: the ring has brightness, not colour. Confirmed working by the user.
+- A taken controller still rumbling when handed back now gets its stop first (the timed stop found it gone).
+
+Undo: turn off "Switch Pro Controller Home light" in the Controllers panel; turn off taking controllers in Controller Settings to leave every controller to macOS.
+
+## Controller engine stress test (November 28, 2026)
+
+`PadStuckOutputStressTests` plays seeded random sessions (presses, ticks, hold and toggle layers, tap/hold, double-tap, turbo, chords, simultaneous presses, live profile swaps by `pe_update_profile`/`pe_update_bindings` or full replacement, `pe_release_outputs`, `pe_release_all`, `pe_release_main`) and fails on any output pressed twice without a release, released without being pressed, or still held after the player lets go and time passes. Run against `padengine.c` with AddressSanitizer and UndefinedBehaviorSanitizer for 5,000 seeds × 1,500 steps: no failures. Keep toggles out of it (they stay on by design); add new binding kinds to its profiles when adding them to the engine.

@@ -388,6 +388,7 @@ final class SteamControllerUSB: ObservableObject {
             status = "USB input paused — checking the controller again"
         }
     }
+    private var loggedMissedReads = 0, lastMissedReadLog = -Double.infinity
     private func verifyCapture(at now: Double) {
         guard let transport = active?.transport, let device, let lease=modeLease,
               !modeCheckPending,now-lastModeCheck>=1 else{return}
@@ -403,7 +404,12 @@ final class SteamControllerUSB: ObservableObject {
                     let reacquire = self.captureHealth.missingReply(hasRecentInput:
                         self.stream.hasRecentInput(at: ProcessInfo.processInfo.systemUptime,
                                                    within: transport == .bluetooth ? 1.0 : 0.3))
-                    ControllerLog.add("Steam Controller: settings read got no reply (\(self.captureHealth.missedReads) consecutive, \(transport.title))")
+                    // Logged as the count changes, then once a minute: a sleeping controller misses one a second.
+                    let missed = self.captureHealth.missedReads
+                    if missed != self.loggedMissedReads || now - self.lastMissedReadLog >= 60 {
+                        self.loggedMissedReads = missed; self.lastMissedReadLog = now
+                        ControllerLog.add("Steam Controller: settings read got no reply (\(missed) consecutive, \(transport.title))")
+                    }
                     if !reacquire || transport == .cable { return }
                     // Both input and repeated settings reads are silent: recover a missed radio disconnect.
                     self.captureHealth.reset()
@@ -413,7 +419,7 @@ final class SteamControllerUSB: ObservableObject {
                     self.status = "Wireless controller stopped answering — taking it over again"
                     return
                 }
-                self.captureHealth.reset()
+                self.captureHealth.reset(); self.loggedMissedReads = 0
                 guard current==lease.applied else {
                     // A reset to our measured baseline can happen on wake even if
                     // vendor reports continue. Do not map alongside desktop mode.

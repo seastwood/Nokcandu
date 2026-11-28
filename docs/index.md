@@ -99,6 +99,7 @@ Keep credentials, account identifiers, raw session logs, copyrighted game/runtim
 
 - [Controller overhaul testing](controller-overhaul-testing.md) — staged app, in-app input test, feature checklist, game/hardware procedures and Undo.
 - [Controller capabilities](controller-capabilities.md) — connection-specific evidence, unsupported output boundaries and hardware/virtual-device validation gates.
+- [Controller release checklist](controller-release-checklist.md) — what to try on each controller and connection before a release: connect, hand-off, layers, lights, rumble, quit.
 - [Signing, motion pause, routing and sidebar follow-up](investigations/signing-routing-sidebar-drives-2026-11-10.md) — permission identity, profile headphone sources, held-output tester, shared motion-off behavior, real Wine routing/enumeration fixes, layout issues and duplicate external-drive investigation.
 
 - [Original Steam Controller receiver and Wine research](investigations/steam-controller-2015-2026-11-10.md) — receiver-off inventory, opt-in native vendor HID feasibility, profile-mapping gaps and controller-on acceptance gates.

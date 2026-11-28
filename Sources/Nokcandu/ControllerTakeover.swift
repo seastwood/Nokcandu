@@ -196,6 +196,10 @@ final class ControllerTakeover {
     }
 
     private func drop(_ id: UInt64) {
+        // A rumble still going stops now: its timed stop would find the controller gone from Nokcandu.
+        if rumbleEnds[id] != nil, pads[id]?.twin == false, var q = pads[id] {
+            HIDOutput.send(q.decoder.rumble(low: 0, high: 0), to: q.device); pads[id] = q
+        }
         guard var p = pads.removeValue(forKey: id) else { return }
         // Handed back. If macOS's controller support hasn't picked it up again shortly after, it goes back to the
         // simple reports it started in, so whatever reads it by its HID description gets real presses, not the full
@@ -348,6 +352,8 @@ final class ControllerTakeover {
         let names = both.map(\.name).sorted().joined(separator: ", ")
         return "Steam Input is set to read the \(names). If a Steam game doesn't see the controller in a layer that hands it over, that's why: Steam loses the controller when Nokcandu takes it and doesn't pick it back up. Turn Steam Input off for that game (Properties → Controller → Disable Steam Input) or for these controllers (Steam → Settings → Controller)."
     }
+    /// Bluetooth connections of Switch Pros also plugged in by USB (left alone).
+    var twinIDs: Set<UInt64> { Set(pads.filter { $0.value.twin }.keys) }
     var ownedKindsSet: Set<TakeoverPad> { Set(pads.values.map(\.decoder.kind)) }
 
     /// Whether a GameController controller is a copy of one taken over (ignored while it is).
