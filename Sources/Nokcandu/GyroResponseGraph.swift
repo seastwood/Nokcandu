@@ -10,6 +10,8 @@ struct GyroResponseGraph: View {
     @Binding var gyro: PadProfiles.Gyro
     @ObservedObject var tester: PadTester
     @State private var trail: [PadTester.GyroReading] = []
+    /// How long the live trail lasts.
+    static let trailSeconds = 1.5
     @State private var dragging: Int?
     /// While dragging, the graph works on this copy and saves it once when the drag ends: saving every step
     /// recompiled the profile and restarted the live test dozens of times a second, which made dragging lag.
@@ -79,8 +81,17 @@ struct GyroResponseGraph: View {
         }
         .onReceive(tester.$gyroReading) { r in
             guard r.at > 0 else { return }
-            trail.append(r)
-            trail.removeAll { r.at - $0.at > 1.2 }
+            // Shown eased (about 80 ms): the raw speed changes sharply from one reading to the next, so the dot
+            // jumped about. Only the picture is eased; the profile uses every reading as it comes.
+            var shown = r
+            if let prev = trail.last, r.at > prev.at, r.at - prev.at < 0.5 {
+                let k = 1 - exp(-(r.at - prev.at) / 0.08)
+                shown.speed = prev.speed + (r.speed - prev.speed) * k
+                shown.sensitivity = prev.sensitivity + (r.sensitivity - prev.sensitivity) * k
+                shown.steadied = prev.steadied + (r.steadied - prev.steadied) * k
+            }
+            trail.append(shown)
+            trail.removeAll { r.at - $0.at > Self.trailSeconds }
         }
     }
 
@@ -169,10 +180,13 @@ struct GyroResponseGraph: View {
         }
         // Live: a fading trail and the dot.
         if let last = trail.last {
-            for r in trail {
-                let age = last.at - r.at, alpha = max(0, 1 - age / 1.2) * 0.5
-                let p = CGPoint(x: x(r.speed, w), y: y(gotValue(r.speed), h))
-                ctx.fill(Path(ellipseIn: CGRect(x: p.x - 2, y: p.y - 2, width: 4, height: 4)), with: .color(.pink.opacity(alpha)))
+            // A line that fades and thins with age, so the path reads as one motion rather than scattered dots.
+            for (a, b) in zip(trail, trail.dropFirst()) {
+                let age = last.at - b.at, f = max(0, 1 - age / Self.trailSeconds)
+                var seg = Path()
+                seg.move(to: CGPoint(x: x(a.speed, w), y: y(gotValue(a.speed), h)))
+                seg.addLine(to: CGPoint(x: x(b.speed, w), y: y(gotValue(b.speed), h)))
+                ctx.stroke(seg, with: .color(.pink.opacity(f * f * 0.7)), style: StrokeStyle(lineWidth: 1 + 3 * f, lineCap: .round))
             }
             let p = CGPoint(x: x(last.speed, w), y: y(gotValue(last.speed), h))
             ctx.fill(Path(ellipseIn: CGRect(x: p.x - 5, y: p.y - 5, width: 10, height: 10)), with: .color(.pink))
