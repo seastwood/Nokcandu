@@ -510,6 +510,9 @@ final class PadTester: ObservableObject {
     private var held: [String: Int] = [:]
     private var timer: Timer?
     private var observers: [NSObjectProtocol] = []
+    /// Motion from controllers Nokcandu reads itself (taken from macOS, its own drivers): the source being shown.
+    private var motionToken: UUID?
+    private var mappedSource: String?
     private var lastButtons: [Int: Bool] = [:]
     private var lastAxes: [Int: Int] = [:]
     private var lastGyroShown = 0.0
@@ -561,6 +564,23 @@ final class PadTester: ObservableObject {
             Task { @MainActor in self?.attach() }
         })
         attach()
+        // A controller Nokcandu reads itself (one taken from macOS, a USB Switch Pro it keeps) has no
+        // GameController motion: its gyro comes from its reports, for the picture's speed and the gyro graph.
+        motionToken = MappedGamepads.shared.listenMotion { [weak self] source, g, a in
+            MainActor.assumeIsolated {
+                guard let self, let e = self.engine, !self.paused, !self.steamSource, source == self.mappedSource else { return }
+                let t = Self.now()
+                pe_gyro(e, g[0], g[1], g[2], t)
+                pe_accel(e, a[0], a[1], a[2], t)
+                self.publishGyroReading(e, at: t)
+                if t - self.lastGyroShown > 0.1 {
+                    let speed = (sqrt(Double(g[0] * g[0] + g[1] * g[1] + g[2] * g[2])) * 180 / .pi).rounded()
+                    if speed != self.gyroSpeed { self.gyroSpeed = speed }
+                    self.lastGyroShown = t
+                }
+                if !self.hasMotion { self.hasMotion = true }
+            }
+        }
         timer = Timer.scheduledTimer(withTimeInterval: 1.0 / 120, repeats: true) { [weak self] _ in
             Task { @MainActor in guard let self, let e = self.engine, !self.paused else { return }; self.sample(); pe_tick(e, Self.now()) }
         }
@@ -572,6 +592,7 @@ final class PadTester: ObservableObject {
         DesktopPad.shared.attach()
         SteamControllerUSB.shared.remove(steamReaderID)
         timer?.invalidate(); timer = nil
+        MappedGamepads.shared.stopListeningMotion(motionToken); motionToken = nil; mappedSource = nil
         observers.forEach(NotificationCenter.default.removeObserver); observers = []
         feed.stop()
         if let e = engine { pe_destroy(e) }; engine = nil
@@ -855,10 +876,12 @@ final class PadTester: ObservableObject {
     /// No controller macOS knows: a controller read with its community mapping (MappedGamepads), if one is connected.
     private func sampleMapped() {
         let s: (buttons: Set<PadProfiles.Input>, axes: [Int: Int])
-        if let n = MappedGamepads.shared.native.sorted(by: { $0.key < $1.key }).first?.value {
+        if let (source, n) = MappedGamepads.shared.native.sorted(by: { $0.key < $1.key }).first {
+            mappedSource = source
             if controllerName != n.name { controllerName = n.name }
             s = (n.buttons, n.axes)
         } else if let p = MappedGamepads.shared.pads.values.sorted(by: { $0.info.id < $1.info.id }).first {
+            mappedSource = "hidmap:\(p.info.id)"
             if controllerName != p.info.name { controllerName = p.info.name }
             s = p.mapping.state(buttons: p.buttons, axes: p.axes, hat: p.hat)
         } else { return }
