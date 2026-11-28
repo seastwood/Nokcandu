@@ -22,7 +22,7 @@ struct GyroResponseGraph: View {
     private var points: [Point] { shown.responseCurve }
     private var maxSpeed: Double { max(400, (points.last?.speed ?? 0) * 1.15) }
     private var maxSens: Double { max(10, (points.map(\.sensitivity).max() ?? 8) * 1.3) }
-    private let inset = EdgeInsets(top: 22, leading: 34, bottom: 22, trailing: 10)
+    private let inset = EdgeInsets(top: 22, leading: 34, bottom: 36, trailing: 14)
 
     // Speed is shown on a square-root scale so 0–20 °/s (where steadiness lives) gets room next to 400 °/s.
     private func x(_ v: Double, _ w: CGFloat) -> CGFloat { inset.leading + CGFloat(sqrt(max(0, v) / maxSpeed)) * (w - inset.leading - inset.trailing) }
@@ -56,7 +56,7 @@ struct GyroResponseGraph: View {
                 .contentShape(Rectangle())
                 .onTapGesture(count: 2) { at in add(at, w, h) }
             }
-            .frame(height: 210)
+            .frame(height: 224)
             .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(0.04)))
             .accessibilityLabel("Gyro response graph")
             legend
@@ -77,7 +77,7 @@ struct GyroResponseGraph: View {
         HStack(spacing: 12) {
             key("Sensitivity curve", Capsule().fill(Color.accentColor).frame(width: 14, height: 3))
             if shown.tightening > 0 {
-                key("Steady below (shake scaled down)", RoundedRectangle(cornerRadius: 2).fill(Color.orange.opacity(0.5)).frame(width: 10, height: 10))
+                key("Steady below", RoundedRectangle(cornerRadius: 2).fill(Color.orange.opacity(0.5)).frame(width: 10, height: 10))
                 key("What you get", Path { $0.move(to: .init(x: 0, y: 1.5)); $0.addLine(to: .init(x: 14, y: 1.5)) }
                         .stroke(Color.orange, style: StrokeStyle(lineWidth: 1.5, dash: [3, 2])).frame(width: 14, height: 3))
             }
@@ -111,7 +111,8 @@ struct GyroResponseGraph: View {
             ctx.stroke(Path { $0.move(to: CGPoint(x: px, y: top)); $0.addLine(to: CGPoint(x: px, y: bottom)) }, with: .color(.primary.opacity(0.07)))
             ctx.draw(Text("\(Int(v))").font(.system(size: 9)).foregroundStyle(.secondary), at: CGPoint(x: px, y: bottom + 9))
         }
-        ctx.draw(Text("turning speed °/s").font(.system(size: 9)).foregroundStyle(.secondary), at: CGPoint(x: right, y: bottom + 9), anchor: .trailing)
+        // The axis title has a line of its own below the speeds, so it never covers one.
+        ctx.draw(Text("Turning speed (°/s)").font(.system(size: 9, weight: .medium)).foregroundStyle(.secondary), at: CGPoint(x: (left + right) / 2, y: bottom + 24))
         ctx.draw(Text("Sensitivity (movement per degree)").font(.system(size: 9, weight: .medium)).foregroundStyle(.secondary), at: CGPoint(x: left - 28, y: 9), anchor: .leading)
         let step = niceStep(maxSens)
         for s in stride(from: 0.0, through: maxSens, by: step) {
