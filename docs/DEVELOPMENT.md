@@ -75,6 +75,10 @@ Downloading Wine engines (runtime cache is imported from a working app), checksu
 - `Sources/NokcanduScreenSize` — prints the scaled desktop size (installed as each game's `Resources/screen-size`)
 - `Resources` — kit helpers (`refresh-generals-launcher.py`, `build-icu-adapter.py`), launcher template, icon
 
+## Releasing
+
+Run `Tools/release/release-check.sh` before tagging. It refuses (exit 1) unless VERSION has release notes, the tree is clean and pushed to origin/main, no other commit holds the tag, and every unit test, the build-script tests, a release build and the screen check (`Nokcandu --ui-check`) pass. On success it prints the `git tag` and `git push` commands; it never tags or pushes itself. The release workflow then builds and publishes from the tag.
+
 ## Notarized releases (optional)
 
 Releases are built by GitHub Actions. Without Apple credentials they're signed with the self-made

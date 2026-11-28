@@ -19,9 +19,24 @@ struct GyroResponseGraph: View {
 
     /// What the graph shows: the copy being dragged, else the profile's own.
     private var shown: PadProfiles.Gyro { draft ?? gyro }
-    private var points: [Point] { shown.responseCurve }
-    private var maxSpeed: Double { max(400, (points.last?.speed ?? 0) * 1.15) }
-    private var maxSens: Double { max(10, (points.map(\.sensitivity).max() ?? 8) * 1.3) }
+    /// Gyro as a stick: the graph shows how far the stick is pushed (%) at each turning speed, from Least push at
+    /// a standstill to all the way at Full push. Two handles: drag the left one up or down, the right one along.
+    private var isStick: Bool { shown.output == .leftStick || shown.output == .rightStick }
+    private func stickPush(_ v: Double) -> Double {
+        guard v > 0.5 else { return 0 }
+        return shown.stickMinimum + (1 - shown.stickMinimum) * min(1, v / max(1, shown.stickFullSpeed))
+    }
+    /// The line drawn: sensitivity (mouse) or push % (stick) at a speed.
+    private func curveValue(_ v: Double) -> Double { isStick ? (v <= 0.5 ? shown.stickMinimum : stickPush(v)) * 100 : shown.sensitivity(atSpeed: v) }
+    /// What you get after Steady below scales the movement down.
+    private func gotValue(_ v: Double) -> Double {
+        isStick ? stickPush(v * shown.steadinessKept(atSpeed: v)) * 100 : shown.sensitivity(atSpeed: v) * shown.steadinessKept(atSpeed: v)
+    }
+    private var points: [Point] {
+        isStick ? [Point(speed: 0, sensitivity: shown.stickMinimum * 100), Point(speed: shown.stickFullSpeed, sensitivity: 100)] : shown.responseCurve
+    }
+    private var maxSpeed: Double { max(400, (points.last?.speed ?? 0) * (isStick ? 1.3 : 1.15)) }
+    private var maxSens: Double { isStick ? 110 : max(10, (points.map(\.sensitivity).max() ?? 8) * 1.3) }
     private let inset = EdgeInsets(top: 22, leading: 34, bottom: 36, trailing: 14)
 
     // Speed is shown on a square-root scale so 0–20 °/s (where steadiness lives) gets room next to 400 °/s.
@@ -48,13 +63,14 @@ struct GyroResponseGraph: View {
                                 .onChanged { d in dragging = i; move(i, to: d.location, w, h) }
                                 .onEnded { _ in dragging = nil; commit() })
                             .contextMenu {
-                                Button("Remove Point") { remove(i) }.disabled(points.count <= 2)
+                                Button("Remove Point") { remove(i) }.disabled(points.count <= 2 || isStick)
                             }
-                            .help(String(format: "%.0f °/s → %.1f per degree. Drag to move, right-click to remove.", p.speed, p.sensitivity))
+                            .help(isStick ? (i == 0 ? String(format: "Least push: %.0f%%. Drag up or down.", p.sensitivity) : String(format: "Full push at %.0f °/s. Drag left or right.", p.speed))
+                                  : String(format: "%.0f °/s → %.1f per degree. Drag to move, right-click to remove.", p.speed, p.sensitivity))
                     }
                 }
                 .contentShape(Rectangle())
-                .onTapGesture(count: 2) { at in add(at, w, h) }
+                .onTapGesture(count: 2) { at in if !isStick { add(at, w, h) } }
             }
             .frame(height: 224)
             .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(0.04)))
@@ -75,7 +91,7 @@ struct GyroResponseGraph: View {
         let live = trail.last
         return VStack(alignment: .leading, spacing: 4) {
         HStack(spacing: 12) {
-            key("Sensitivity curve", Capsule().fill(Color.accentColor).frame(width: 14, height: 3))
+            key(isStick ? "Stick push" : "Sensitivity curve", Capsule().fill(Color.accentColor).frame(width: 14, height: 3))
             if shown.tightening > 0 {
                 key("Steady below", RoundedRectangle(cornerRadius: 2).fill(Color.orange.opacity(0.5)).frame(width: 10, height: 10))
                 key("What you get", Path { $0.move(to: .init(x: 0, y: 1.5)); $0.addLine(to: .init(x: 14, y: 1.5)) }
@@ -88,7 +104,7 @@ struct GyroResponseGraph: View {
         }
         HStack(spacing: 12) {
             if let r = live, (trail.last?.at ?? 0) > 0 {
-                Text(String(format: "Now: %.0f °/s → %.1f per degree", r.speed, shown.sensitivity(atSpeed: r.speed) * shown.steadinessKept(atSpeed: r.speed)))
+                Text(String(format: isStick ? "Now: %.0f °/s → stick pushed %.0f%%" : "Now: %.0f °/s → %.1f per degree", r.speed, gotValue(r.speed)))
                     .monospacedDigit()
             } else {
                 Text("Move the controller to see where it is on the curve.")
@@ -113,7 +129,7 @@ struct GyroResponseGraph: View {
         }
         // The axis title has a line of its own below the speeds, so it never covers one.
         ctx.draw(Text("Turning speed (°/s)").font(.system(size: 9, weight: .medium)).foregroundStyle(.secondary), at: CGPoint(x: (left + right) / 2, y: bottom + 24))
-        ctx.draw(Text("Sensitivity (movement per degree)").font(.system(size: 9, weight: .medium)).foregroundStyle(.secondary), at: CGPoint(x: left - 28, y: 9), anchor: .leading)
+        ctx.draw(Text(isStick ? "Stick push (%)" : "Sensitivity (movement per degree)").font(.system(size: 9, weight: .medium)).foregroundStyle(.secondary), at: CGPoint(x: left - 28, y: 9), anchor: .leading)
         let step = niceStep(maxSens)
         for s in stride(from: 0.0, through: maxSens, by: step) {
             let py = y(s, h)
@@ -137,7 +153,7 @@ struct GyroResponseGraph: View {
         let samples = 120
         for i in 0...samples {
             let f = Double(i) / Double(samples), v = f * f * maxSpeed
-            let p = CGPoint(x: x(v, w), y: y(shown.sensitivity(atSpeed: v), h))
+            let p = CGPoint(x: x(v, w), y: y(curveValue(v), h))
             if i == 0 { curve.move(to: p) } else { curve.addLine(to: p) }
         }
         ctx.stroke(curve, with: .color(.accentColor), lineWidth: 2)
@@ -146,7 +162,7 @@ struct GyroResponseGraph: View {
             var eff = Path()
             for i in 0...60 {
                 let v = shown.tightening * Double(i) / 60
-                let p = CGPoint(x: x(v, w), y: y(shown.sensitivity(atSpeed: v) * shown.steadinessKept(atSpeed: v), h))
+                let p = CGPoint(x: x(v, w), y: y(gotValue(v), h))
                 if i == 0 { eff.move(to: p) } else { eff.addLine(to: p) }
             }
             ctx.stroke(eff, with: .color(.orange), style: StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
@@ -155,10 +171,10 @@ struct GyroResponseGraph: View {
         if let last = trail.last {
             for r in trail {
                 let age = last.at - r.at, alpha = max(0, 1 - age / 1.2) * 0.5
-                let p = CGPoint(x: x(r.speed, w), y: y(shown.sensitivity(atSpeed: r.speed) * shown.steadinessKept(atSpeed: r.speed), h))
+                let p = CGPoint(x: x(r.speed, w), y: y(gotValue(r.speed), h))
                 ctx.fill(Path(ellipseIn: CGRect(x: p.x - 2, y: p.y - 2, width: 4, height: 4)), with: .color(.pink.opacity(alpha)))
             }
-            let p = CGPoint(x: x(last.speed, w), y: y(shown.sensitivity(atSpeed: last.speed) * shown.steadinessKept(atSpeed: last.speed), h))
+            let p = CGPoint(x: x(last.speed, w), y: y(gotValue(last.speed), h))
             ctx.fill(Path(ellipseIn: CGRect(x: p.x - 5, y: p.y - 5, width: 10, height: 10)), with: .color(.pink))
         }
     }
@@ -211,6 +227,11 @@ struct GyroResponseGraph: View {
         self.change { $0.curve = Point.cleaned(pts); $0.fastSensitivity = nil }
     }
     private func move(_ i: Int, to loc: CGPoint, _ w: CGFloat, _ h: CGFloat) {
+        if isStick {
+            if i == 0 { let m = min(0.5, max(0, sens(atY: loc.y, h) / 100)); change { $0.stickMinimum = (m * 100).rounded() / 100 } }
+            else { let v = min(720, max(30, speed(atX: loc.x, w))); change { $0.stickFullSpeed = v.rounded() } }
+            return
+        }
         let pts = points
         guard pts.indices.contains(i) else { return }
         let lo = i > 0 ? pts[i - 1].speed + 1 : 0

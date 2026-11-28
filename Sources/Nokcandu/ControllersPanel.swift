@@ -21,6 +21,10 @@ struct ControllersPanel: View {
                     Text("Controllers").font(.title2.weight(.semibold))
                     Text("Press a button to see which controller is which, or Ping one to make it buzz. Auto controllers take the next free player in the order they connect; several on the same player drive it together.")
                         .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    Toggle("Show each controller's player on its lights", isOn: Binding(get: { ControllerDevices.playerLights },
+                                                                                     set: { ControllerDevices.playerLights = $0; devices.objectWillChange.send() }))
+                        .padding(.top, 4)
+                        .help("Controllers with player lights (Switch Pro and Joy-Con, DualSense and others) light up as players 1 to 4. A Mac game that sets them itself is left alone.")
                 }
                 .padding(.vertical, 2)
             }
@@ -124,6 +128,11 @@ private struct ControllerCard: View {
                     HStack(spacing: 10) {
                         if let b = connected.bluetooth {
                             Label(b ? "Bluetooth" : "USB", systemImage: b ? "dot.radiowaves.left.and.right" : "cable.connector.horizontal")
+                        }
+                        if let battery = devices.batteries[connected.key] {
+                            Label("\(battery.percent)%\(battery.charging ? " charging" : "")", systemImage: battery.symbol)
+                                .foregroundStyle(!battery.charging && battery.level <= 0.15 ? Color.red : Color.secondary)
+                                .help("Battery, as the controller reports it. Nokcandu sends a notification when it drops to 15%.")
                         }
                         if remembered?.customName != nil { Text(connected.name) }
                         if connected.vendorID != 0 { Text(String(format: "%04X:%04X", connected.vendorID, connected.productID)).monospacedDigit() }

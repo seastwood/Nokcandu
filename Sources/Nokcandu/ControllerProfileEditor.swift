@@ -972,6 +972,8 @@ struct ControllerProfileEditor: View {
             }
         } else if g.wrappedValue.output != .off && g.wrappedValue.output != .wheel {
             Section("Stick") {
+                // The same graph as for the mouse: how far the stick is pushed at each turning speed, steadiness, live dot.
+                GyroResponseGraph(gyro: g, tester: tester)
                 slider("Full push at", g.stickFullSpeed, 30...720, "%.0f °/s", info: "Turning this fast pushes the stick all the way.")
                 slider("Least push", g.stickMinimum, 0...0.5, "%.2f", info: "Games ignore small stick movements; this starts beyond their dead zone.")
             }

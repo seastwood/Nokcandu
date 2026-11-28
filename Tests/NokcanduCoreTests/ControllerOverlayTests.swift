@@ -178,4 +178,12 @@ final class ControllerOverlayTests: XCTestCase {
     }
 }
 
-private extension SIMD3 where Scalar == Float { var array: [Float] { [x, y, z] } }
+private extension SIMD3 where Scalar == Float { var array: [Float] { [x, y, z] } 
+    func testLayerIndicatorOnByDefaultAndForOlderSettings() throws {
+        XCTAssertTrue(ControllerOverlaySettings().layerIndicator)
+        let old = try JSONDecoder().decode(ControllerOverlaySettings.self, from: Data("{}".utf8))
+        XCTAssertTrue(old.layerIndicator, "settings saved before it existed: on")
+        var off = ControllerOverlaySettings(); off.layerIndicator = false
+        XCTAssertFalse(try JSONDecoder().decode(ControllerOverlaySettings.self, from: JSONEncoder().encode(off)).layerIndicator)
+    }
+}

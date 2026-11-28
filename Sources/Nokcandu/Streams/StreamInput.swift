@@ -104,6 +104,8 @@ import NokcanduStreamCore
             PadMotionHandlers.set(c,handler:nil)
         }
         rumbleTimer?.invalidate(); rumbleTimer = nil
+        triggerTimer?.invalidate(); triggerTimer = nil; triggerState = [:]
+        batteryTimer?.invalidate(); batteryTimer = nil; lastBattery = [:]
         resetTriggers()
         numbers = [:]; pads = [:]
     }
@@ -139,9 +141,18 @@ import NokcanduStreamCore
         if c?.motion != nil || motion { caps |= UInt16(LI_CCAP_GYRO | LI_CCAP_ACCEL) }
         if c?.light != nil { caps |= UInt16(LI_CCAP_RGB_LED) }
         if c?.extendedGamepad is GCDualSenseGamepad || c?.extendedGamepad is GCDualShockGamepad { caps |= UInt16(LI_CCAP_TOUCHPAD) }
+        if PadFeedback.hasTriggerRumble(c) { caps |= UInt16(LI_CCAP_TRIGGER_RUMBLE) }
+        if c?.battery != nil { caps |= UInt16(LI_CCAP_BATTERY_STATE) }
         let all: UInt32 = 0x3FFFFF
         LiSendControllerArrivalEvent(UInt8(n), UInt16(bitPattern: activeMask), type(for: c), all, caps)
         send(n)
+        if let c { lastBattery[n] = nil; sendBattery(n, c) }
+        if batteryTimer == nil {
+            // Battery changes slowly: tell the host every half minute, and only what changed.
+            let t = Timer(timeInterval: 30, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.sendBatteries() } }
+            RunLoop.main.add(t, forMode: .common)
+            batteryTimer = t
+        }
     }
 
     private var mappedToken: UUID?, mappedMotionToken: UUID?
@@ -345,6 +356,54 @@ import NokcanduStreamCore
         let deg = 180 / Double.pi, g = 9.80665
         if w.gyro { LiSendControllerMotionEvent(0, UInt8(LI_MOTION_TYPE_GYRO), Float(gyro.0 * deg), Float(gyro.1 * deg), Float(gyro.2 * deg)) }
         if w.accel { LiSendControllerMotionEvent(0, UInt8(LI_MOTION_TYPE_ACCEL), Float(accel.0 * g), Float(accel.1 * g), Float(accel.2 * g)) }
+    }
+
+    // MARK: Battery to the host
+
+    private var batteryTimer: Timer?
+    private var lastBattery: [Int: (UInt8, UInt8)] = [:]
+    private func sendBatteries() {
+        for c in GCController.controllers() { if let n = numbers[ObjectIdentifier(c)] { sendBattery(n, c) } }
+    }
+    private func sendBattery(_ n: Int, _ c: GCController) {
+        guard let b = c.battery else { return }
+        let state: Int32 = switch b.batteryState {
+            case .charging: LI_BATTERY_STATE_CHARGING
+            case .full: LI_BATTERY_STATE_FULL
+            case .discharging: LI_BATTERY_STATE_DISCHARGING
+            default: LI_BATTERY_STATE_UNKNOWN
+        }
+        let pct = b.batteryLevel > 0 || b.batteryState != .unknown ? UInt8(max(0, min(100, (b.batteryLevel * 100).rounded()))) : UInt8(LI_BATTERY_PERCENTAGE_UNKNOWN)
+        let now = (UInt8(state), pct)
+        if let last = lastBattery[n], last == now { return }
+        lastBattery[n] = now
+        LiSendControllerBatteryEvent(UInt8(n), now.0, now.1)
+    }
+
+    // MARK: Trigger rumble (Xbox impulse triggers)
+
+    private var triggerState: [Int: (left: Double, right: Double)] = [:]
+    private var triggerTimer: Timer?
+    /// The host set the trigger motors of player `n` (0…65535 each): a level that lasts until changed, replayed in
+    /// short pulses like rumble. Only on controllers that have them (Xbox), which said so on arrival.
+    func triggerRumble(_ n: Int, left: UInt16, right: UInt16) {
+        let l = Double(left) / 65535, r = Double(right) / 65535
+        triggerState[n] = l == 0 && r == 0 ? nil : (l, r)
+        pulseTriggers()
+        if triggerState.isEmpty { triggerTimer?.invalidate(); triggerTimer = nil }
+        else if triggerTimer == nil {
+            let t = Timer(timeInterval: 0.2, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.pulseTriggers() } }
+            RunLoop.main.add(t, forMode: .common)
+            triggerTimer = t
+        }
+    }
+    private func pulseTriggers() {
+        for (n, t) in triggerState {
+            for c in GCController.controllers() where numbers[ObjectIdentifier(c)] == n && PadFeedback.hasTriggerRumble(c) {
+                if t.left > 0 { PadFeedback.shared.triggerRumble(c, left: true, strength: t.left, seconds: 0.25) }
+                if t.right > 0 { PadFeedback.shared.triggerRumble(c, left: false, strength: t.right, seconds: 0.25) }
+            }
+        }
     }
 
     func rumble(_ n: Int, low: UInt16, high: UInt16) {

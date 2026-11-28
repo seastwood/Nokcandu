@@ -31,3 +31,13 @@ final class StreamVariableRefreshTests: XCTestCase {
         XCTAssertFalse(r.variableRefresh); XCTAssertFalse(r.layer.displaySyncEnabled, "back to V-sync off, as before")
     }
 }
+
+final class StreamEstimatedTotalTests: XCTestCase {
+    func testEstimatedTotalIsHostPlusHalfTheRoundTripPlusThisMac() {
+        XCTAssertEqual(StreamTelemetry.estimatedTotal(hostMs: 3.3, networkRoundTripMs: 1.3, thisMacMs: 7.8)!, 11.75, accuracy: 0.001)
+        XCTAssertNil(StreamTelemetry.estimatedTotal(hostMs: nil, networkRoundTripMs: 1.3, thisMacMs: 7.8), "the host didn't report")
+        XCTAssertNil(StreamTelemetry.estimatedTotal(hostMs: 3, networkRoundTripMs: 1, thisMacMs: nil))
+        var s = StreamTelemetry.Sample(); s.hostMs = 3; s.networkMs = 2; s.clientMs = 8
+        XCTAssertEqual(s.estimatedTotalMs, 12)
+    }
+}

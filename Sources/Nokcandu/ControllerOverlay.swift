@@ -21,10 +21,16 @@ final class ControllerOverlay: NSObject, ObservableObject, NSWindowDelegate {
             var s = settings; s.clamp()
             if s != settings { settings = s; return }
             guard settings != oldValue else { return }
-            settings.save()
+            if !previewingDrag { settings.save() }
             apply(from: oldValue)
         }
     }
+    /// A slider is being dragged: the overlay follows it on screen, and the settings are saved once when it's let go.
+    var previewingDrag = false {
+        didSet { if oldValue && !previewingDrag { settings.save() } }
+    }
+    /// For SettledSlider's `preview`.
+    var dragPreview: (Bool) -> Void { { [weak self] on in self?.previewingDrag = on } }
     /// The on-screen overlay takes the pointer so it can be dragged into place.
     @Published var arranging = false { didSet { if arranging != oldValue { applyArranging(); scheduleDraw() } } }
     /// Settings views showing the overlay's settings: it's shown even without a controller while any is open.
@@ -623,21 +629,35 @@ final class ControllerOverlay: NSObject, ObservableObject, NSWindowDelegate {
         let turned = shownOrientation.map { 2 * acos(min(1, abs(simd_dot($0.vector, q.vector)))) > 0.0035 } ?? true
         let labels = mappingsShown ? currentMappings(model) : nil
         let labelsChanged = labels != shownLabels
+        let layerHex = currentLayerColor()
+        let layerChanged = layerHex != shownLayerHex
         let wheel = DesktopPad.shared.wheelState()
         let wheelKey = wheel.map { "\(($0.angle * 2).rounded())|\($0.lock)|\($0.dead)" }
         // Shown without a controller while it's being moved or its settings are open, to see what's edited.
         let hidden = settings.hideWithoutController && sources.isEmpty && !arranging && previewing == 0
-        guard inputChanged || turned || labelsChanged || wheelKey != shownWheel || hidden != model.root.isHidden else { return }
+        guard inputChanged || turned || labelsChanged || layerChanged || wheelKey != shownWheel || hidden != model.root.isHidden else { return }
         lastDraw = ProcessInfo.processInfo.systemUptime
         SCNTransaction.begin()
         SCNTransaction.disableActions = true
         if inputChanged { model.show(input); shownInput = input }
         if labelsChanged { model.showMappings(labels); shownLabels = labels }
+        if layerChanged { model.showLayer(layerHex.map(Self.color)); shownLayerHex = layerHex }
         updateWheel(hidden: model.root.isHidden)
         if model.root.isHidden != hidden { model.root.isHidden = hidden }
         if turned { model.root.simdOrientation = q; shownOrientation = q }
         SCNTransaction.commit()
         streamDrawer?.changed()
+    }
+
+    /// The layer indicator's colour ("#RRGGBB"): the profile's layer that's on, in its own colour or the editor's
+    /// colour for its position. nil when it's off or the profile has only its base layer.
+    private var shownLayerHex: String?
+    private func currentLayerColor() -> String? {
+        guard settings.layerIndicator, let p = DesktopPad.shared.overlayProfile, p.layers.count > 1 else { return nil }
+        let i = min(max(0, DesktopPad.shared.overlayLayer), p.layers.count - 1)
+        let palette = ControllerProfileEditor.layerPalette
+        let own = DesktopPad.shared.layerColors
+        return (own.indices.contains(i) ? own[i] : nil) ?? palette[i % palette.count]
     }
 
     static func color(_ hex: String) -> NSColor {
@@ -797,12 +817,12 @@ struct ControllerOverlaySettingsView: View {
                     .font(.caption).foregroundStyle(.secondary)
                 LabeledContent("Size") {
                     HStack {
-                        SettledSlider(value: $overlay.settings.size, in: ControllerOverlaySettings.sizes, step: 10, display: { "\(Int($0)) pt" }).frame(width: 252)
+                        SettledSlider(value: $overlay.settings.size, in: ControllerOverlaySettings.sizes, step: 10, display: { "\(Int($0)) pt" }, preview: overlay.dragPreview).frame(width: 252)
                     }
                 }
                 LabeledContent("Opacity") {
                     HStack {
-                        SettledSlider(value: $overlay.settings.opacity, in: 0.1...1, step: 0.05, display: { "\(Int(($0 * 100).rounded()))%" }).frame(width: 252)
+                        SettledSlider(value: $overlay.settings.opacity, in: 0.1...1, step: 0.05, display: { "\(Int(($0 * 100).rounded()))%" }, preview: overlay.dragPreview).frame(width: 252)
                     }
                 }
                 ColorPicker("Body", selection: color(\.bodyColor), supportsOpacity: false)
@@ -821,20 +841,23 @@ struct ControllerOverlaySettingsView: View {
                      : overlay.settings.mappings == .always ? "Shown all the time, for the layer that's on."
                      : "Give a button \"Show mappings on the overlay\" in your controller profile (it can share a button with something else through a layer or a hold). \(overlay.settings.mappings == .whileHeld ? "Mappings show while it's held." : "Each press shows or hides them.")")
                     .font(.caption).foregroundStyle(.secondary)
+                Toggle("Show the layer that's on", isOn: $overlay.settings.layerIndicator)
+                Text("A dot on the controller in the colour of the profile's layer that's on, the same colours as the layer tabs in the profile. Hidden when the profile has only its base layer.")
+                    .font(.caption).foregroundStyle(.secondary)
                 Toggle("Zoom in with the mappings button", isOn: $overlay.settings.zoomWithMappings)
                 Text("The \"Show mappings on the overlay\" button grows the controller big in the middle of the screen to read its mappings, and shrinks it back to its place after. With mappings shown always, it zooms while the button is held. In a stream it's drawn once at the big size, so zooming adds nothing to the frames.")
                     .font(.caption).foregroundStyle(.secondary)
                 Toggle("Headphone motion picture", isOn: $overlay.settings.headMotion.shown)
                 if overlay.settings.headMotion.shown {
                     LabeledContent("Across") {
-                        SettledSlider(value: $overlay.settings.headMotion.positionX, in: 0...1).frame(width: 180)
+                        SettledSlider(value: $overlay.settings.headMotion.positionX, in: 0...1, preview: overlay.dragPreview).frame(width: 180)
                     }
                     LabeledContent("Up") {
-                        SettledSlider(value: $overlay.settings.headMotion.positionY, in: 0...1).frame(width: 180)
+                        SettledSlider(value: $overlay.settings.headMotion.positionY, in: 0...1, preview: overlay.dragPreview).frame(width: 180)
                     }
                     LabeledContent("Size") {
                         HStack {
-                            SettledSlider(value: $overlay.settings.headMotion.size, in: ControllerOverlaySettings.DevicePanel.sizes, step: 5, display: { "\(Int($0)) pt" }).frame(width: 252)
+                            SettledSlider(value: $overlay.settings.headMotion.size, in: ControllerOverlaySettings.DevicePanel.sizes, step: 5, display: { "\(Int($0)) pt" }, preview: overlay.dragPreview).frame(width: 252)
                         }
                     }
                 }
@@ -844,13 +867,13 @@ struct ControllerOverlaySettingsView: View {
                 if overlay.settings.gyro {
                     LabeledContent("Movement shown") {
                         HStack {
-                            SettledSlider(value: $overlay.settings.gyroStrength, in: 0...1.5, step: 0.05, display: { "\(Int(($0 * 100).rounded()))%" }).frame(width: 252)
+                            SettledSlider(value: $overlay.settings.gyroStrength, in: 0...1.5, step: 0.05, display: { "\(Int(($0 * 100).rounded()))%" }, preview: overlay.dragPreview).frame(width: 252)
                         }
                     }
                     LabeledContent("Seen from") {
                         HStack {
                             Text("In front").font(.caption).foregroundStyle(.secondary)
-                            SettledSlider(value: $overlay.settings.viewAngle, in: ControllerOverlaySettings.viewAngles, step: 1).frame(width: 160)
+                            SettledSlider(value: $overlay.settings.viewAngle, in: ControllerOverlaySettings.viewAngles, step: 1, preview: overlay.dragPreview).frame(width: 160)
                             Text("Above").font(.caption).foregroundStyle(.secondary)
                         }
                     }

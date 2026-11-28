@@ -57,12 +57,29 @@ final class OverlayControllerModel {
             n.simdPosition = SIMD3(0, layout.depth / 2 + 0.006, 0)
             root.addChildNode(n)
         }
+        // The layer indicator: a small flat dot, lit in the layer's colour, hidden until a profile has layers.
+        layerDotMaterial.lightingModel = .constant
+        let dot = SCNCylinder(radius: CGFloat(layout.layerDotRadius), height: 0.012)
+        dot.materials = [layerDotMaterial]
+        layerDotNode.geometry = dot
+        layerDotNode.simdPosition = SIMD3(layout.layerDot.x, layout.depth / 2 + (layout.panel == nil ? 0.008 : 0.038), layout.layerDot.y)
+        layerDotNode.isHidden = true
+        root.addChildNode(layerDotNode)
         moved = Set(layout.parts.compactMap { if case let .label(i, _, _, _) = $0 { return i }; return nil })
         for part in layout.parts { add(part) }
         root.pivot = SCNMatrix4MakeTranslation(0, 0, CGFloat(layout.middle))
     }
 
     private var top: Float { layout.depth / 2 }
+    private let layerDotNode = SCNNode(), layerDotMaterial = SCNMaterial()
+    private var shownLayerColor: NSColor?
+    /// The layer indicator: its colour, or nil to hide it.
+    func showLayer(_ color: NSColor?) {
+        guard color != shownLayerColor else { return }
+        shownLayerColor = color
+        if let color { layerDotMaterial.diffuse.contents = color; layerDotMaterial.emission.contents = color }
+        layerDotNode.isHidden = color == nil
+    }
     /// Inputs whose mapping is written beside their button rather than on it.
     private(set) var moved: Set<PadProfiles.Input> = []
 
@@ -309,15 +326,22 @@ struct OverlayLayout {
     /// Height ÷ width of the overlay that shows it.
     var aspect: Double = 0.66
     var parts: [Part]
+    /// A clear spot on the face for the layer indicator (x, y as the parts), away from every button and label.
+    var layerDot: SIMD2<Float> = [0, 0.4]
+    var layerDotRadius: Float = 0.05
 
     static func make(_ model: ControllerOverlaySettings.Model) -> OverlayLayout {
+        var l: OverlayLayout
+        // Each picture's layer-indicator spot: the clearest part of its face (below the centre buttons, between the
+        // d-pad and the right stick, or under the touchpad), clear of every button and label.
         switch model {
-        case .automatic, .steam2015: steam2015
-        case .steam2026: steam2026
-        case .xbox: xbox
-        case .switchPro: switchPro
-        case .dualShock4: dualShock4
+        case .automatic, .steam2015: l = steam2015; l.layerDot = [0, 0.12]
+        case .steam2026: l = steam2026; l.layerDot = [0, -0.40]; l.layerDotRadius = 0.07
+        case .xbox: l = xbox; l.layerDot = [0, 0.40]
+        case .switchPro: l = switchPro; l.layerDot = [0, 0.42]
+        case .dualShock4: l = dualShock4; l.layerDot = [0, -0.055]; l.layerDotRadius = 0.04
         }
+        return l
     }
 
     /// A body outline from its right half: from the top middle to the bottom middle, each segment (end, control 1,

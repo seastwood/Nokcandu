@@ -252,6 +252,27 @@ final class PadFeedback {
             } catch { engines[id] = nil }
         }
     }
+    /// The impulse-trigger motors (Xbox controllers): whether this controller has them.
+    static func hasTriggerRumble(_ c: GCController?) -> Bool {
+        guard let h = c?.haptics else { return false }
+        return h.supportedLocalities.contains(.leftTrigger) && h.supportedLocalities.contains(.rightTrigger)
+    }
+    private var triggerEngines: [String: CHHapticEngine] = [:]
+    /// Rumbles one trigger's motor (`left` or right) at a strength (0…1) for `seconds`.
+    func triggerRumble(_ c: GCController, left: Bool, strength: Double, seconds: Double) {
+        let level = Float(min(1, max(0, strength.isFinite ? strength : 0)))
+        guard level > 0, let h = c.haptics else { return }
+        let key = "\(ObjectIdentifier(c).hashValue)-\(left ? "l" : "r")"
+        guard let engine = triggerEngines[key] ?? h.createEngine(withLocality: left ? .leftTrigger : .rightTrigger) else { return }
+        triggerEngines[key] = engine
+        do {
+            try engine.start()
+            let ev = CHHapticEvent(eventType: .hapticContinuous, parameters: [CHHapticEventParameter(parameterID: .hapticIntensity, value: level),
+                                   CHHapticEventParameter(parameterID: .hapticSharpness, value: 0.5)], relativeTime: 0, duration: min(1, seconds))
+            try engine.makePlayer(with: CHHapticPattern(events: [ev], parameters: [])).start(atTime: 0)
+        } catch { triggerEngines[key] = nil }
+    }
+
     /// "#RRGGBB", or nil for the controller's own colour.
     func light(_ hex: String?, _ controllers: [GCController]) {
         for c in controllers {

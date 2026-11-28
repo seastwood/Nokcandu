@@ -23,6 +23,17 @@ public final class StreamTelemetry: @unchecked Sendable {
         /// Since the stream started.
         public var whole = Whole()
         public init() {}
+        /// Estimated glass-to-glass, as far as software can see: see `StreamTelemetry.estimatedTotal`.
+        public var estimatedTotalMs: Double? { StreamTelemetry.estimatedTotal(hostMs: hostMs, networkRoundTripMs: networkMs, thisMacMs: clientMs) }
+    }
+
+    /// Estimated glass-to-glass latency: the host capturing and encoding the frame, the network one way (half the
+    /// round trip), and this Mac from the frame's first packet to the picture being presented. Not included, since
+    /// software can't see them: the game drawing the frame before capture, and the panel changing its pixels.
+    /// nil unless all three are known.
+    public static func estimatedTotal(hostMs: Double?, networkRoundTripMs: Double?, thisMacMs: Double?) -> Double? {
+        guard let h = hostMs, let n = networkRoundTripMs, let c = thisMacMs, h >= 0, n >= 0, c >= 0 else { return nil }
+        return h + n / 2 + c
     }
 
     /// Averages over the whole stream so far, and the time 99% of frames stayed under (bounded: fixed bins).
@@ -31,6 +42,7 @@ public final class StreamTelemetry: @unchecked Sendable {
         public var decodeMs: Double?, screenMs: Double?, clientMs: Double?, hostMs: Double?, networkMs: Double?
         public var screenP99Ms: Double?, clientP99Ms: Double?
         public init() {}
+        public var estimatedTotalMs: Double? { StreamTelemetry.estimatedTotal(hostMs: hostMs, networkRoundTripMs: networkMs, thisMacMs: clientMs) }
     }
 
     /// Frame times in 0.25 ms bins up to 200 ms (the last bin holds anything slower): 800 counters, no history.

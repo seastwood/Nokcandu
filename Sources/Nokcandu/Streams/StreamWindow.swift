@@ -296,7 +296,7 @@ import Metal
 
     func streamPoorConnection(_ poor: Bool) { state.poorConnection = poor }
     func streamRumble(controller: Int, low: UInt16, high: UInt16) { gamepads.rumble(controller, low: low, high: high) }
-    func streamTriggerRumble(controller: Int, left: UInt16, right: UInt16) {}
+    func streamTriggerRumble(controller: Int, left: UInt16, right: UInt16) { gamepads.triggerRumble(controller, left: left, right: right) }
     func streamMotionRequested(controller: Int, type: UInt8, rateHz: UInt16) { gamepads.motionRequested(controller, type: type, rateHz: rateHz) }
     func streamLight(controller: Int, r: UInt8, g: UInt8, b: UInt8) { gamepads.light(controller, r: r, g: g, b: b) }
     func streamAdaptiveTriggers(controller: Int, flags: UInt8, typeLeft: UInt8, typeRight: UInt8, left: [UInt8], right: [UInt8]) {
@@ -397,7 +397,7 @@ import Metal
     private static func wholeLines(_ w: StreamTelemetry.Whole) -> [String] {
         let t = Int(w.seconds), clock = t >= 3600 ? String(format: "%d:%02d:%02d", t / 3600, t / 60 % 60, t % 60) : String(format: "%d:%02d", t / 60, t % 60)
         return ["Stream average (\(clock)): \(w.shownFPS.map { String(format: "%.1f", $0) } ?? "N/A") fps · this Mac \(ms(w.clientMs)) ms (99% under \(ms(w.clientP99Ms)))",
-                "    decode → screen \(ms(w.screenMs)) · decode \(ms(w.decodeMs)) · RTT \(ms(w.networkMs)) ms"]
+                "    decode → screen \(ms(w.screenMs)) · decode \(ms(w.decodeMs)) · RTT \(ms(w.networkMs)) ms · estimated total \(ms(w.estimatedTotalMs)) ms"]
     }
     private static func rendererName(_ v: StreamProfile.Video, metal: Bool) -> String {
         metal ? (v.vrr == true ? "Metal, VRR when available, else V-sync \(v.vsync ? "on" : "off")" : "Metal, V-sync \(v.vsync ? "on" : "off")") : "AVSampleBufferDisplayLayer"
@@ -423,6 +423,9 @@ import Metal
             StreamConnection.formatName(connection.negotiatedFormat), startProfile.video.fullRange ? "full" : "limited", v.shownFPS) + " · " + Self.rendererName(profile.video, metal: video.metalRenderer != nil)]
         lines.append("Network RTT \(Self.ms(v.networkMs)) ms (variation \(Self.ms(v.networkVariationMs)))  Decode \(Self.ms(v.decodeMs)) ms")
         lines.append("Decode → screen \(Self.ms(v.screenMs)) ms\(v.screenMeasured || v.screenMs == nil ? "" : " (estimated)") · \(state.totalText)")
+        // Glass to glass as far as software can see: host + half the round trip + this Mac (not the game's own
+        // drawing before capture, nor the panel changing its pixels).
+        lines.append("Estimated total \(Self.ms(v.estimatedTotalMs)) ms = host \(Self.ms(v.hostMs)) + network ½ RTT \(Self.ms(v.networkMs.map { $0 / 2 })) + this Mac \(Self.ms(v.clientMs)) · excludes the game's frame and the panel")
         lines.append(contentsOf: Self.wholeLines(v.whole))
         if state.statistics == .detailed {
             lines.append(String(format: "Video payload %.1f Mbps · peak %.1f · buffered %.1f frames", v.bitrateMbps, v.peakBitrateMbps, v.bufferedFrames))

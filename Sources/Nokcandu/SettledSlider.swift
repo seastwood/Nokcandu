@@ -4,23 +4,27 @@ import SwiftUI
 /// recompiled profiles and restarted live tests dozens of times a second, so every slider lagged. While dragging,
 /// the slider and its number (`display`) follow your hand; a change made without a drag (keyboard, accessibility)
 /// is saved straight away.
+/// `preview`: for settings you only see (an overlay's size or opacity), the setting follows the drag so you see
+/// it change; `preview(true)` is called when the drag starts and `preview(false)` when you let go, so the owner can
+/// hold its saving until then.
 struct SettledSlider<Label: View>: View {
     @Binding var value: Double
     let range: ClosedRange<Double>
     var step: Double?
     var display: ((Double) -> String)?
+    var preview: ((Bool) -> Void)?
     let label: Label
     @State private var live: Double?
     @State private var editing = false
 
     init(value: Binding<Double>, in range: ClosedRange<Double>, step: Double? = nil, display: ((Double) -> String)? = nil,
-         @ViewBuilder label: () -> Label) {
-        _value = value; self.range = range; self.step = step; self.display = display; self.label = label()
+         preview: ((Bool) -> Void)? = nil, @ViewBuilder label: () -> Label) {
+        _value = value; self.range = range; self.step = step; self.display = display; self.preview = preview; self.label = label()
     }
 
     var body: some View {
         let shown = Binding<Double>(get: { live ?? value }, set: { v in
-            if editing { live = v } else { value = v; live = nil }
+            if editing && preview == nil { live = v } else { value = v; live = nil }
         })
         HStack(spacing: 8) {
             Group {
@@ -35,12 +39,14 @@ struct SettledSlider<Label: View>: View {
 
     private func changed(_ isEditing: Bool) {
         editing = isEditing
+        if preview != nil { preview?(isEditing); return }
         if !isEditing, let l = live { live = nil; if l != value { value = l } }
     }
 }
 
 extension SettledSlider where Label == EmptyView {
-    init(value: Binding<Double>, in range: ClosedRange<Double>, step: Double? = nil, display: ((Double) -> String)? = nil) {
-        self.init(value: value, in: range, step: step, display: display) { EmptyView() }
+    init(value: Binding<Double>, in range: ClosedRange<Double>, step: Double? = nil, display: ((Double) -> String)? = nil,
+         preview: ((Bool) -> Void)? = nil) {
+        self.init(value: value, in: range, step: step, display: display, preview: preview) { EmptyView() }
     }
 }

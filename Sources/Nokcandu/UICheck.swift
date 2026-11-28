@@ -66,7 +66,19 @@ enum UICheck {
             lines.append((problems.isEmpty ? "ok    " : "FAIL  ") + s.name + (problems.isEmpty ? "" : ": " + problems.joined(separator: "; ")))
             failures += problems.isEmpty ? 0 : 1
         }
-        lines.append(failures == 0 ? "UI check passed (\(scenarios.count) layouts)." : "UI check FAILED: \(failures) of \(scenarios.count) layouts.")
+        // The detail pages with the most settings, at the detail pane's narrowest (the window's smallest size less
+        // the sidebar) and a roomy width: nothing may be wider than the page (cut off at the right).
+        var pages = 0
+        for (name, view) in detailPages(games: games) {
+            for width in [600.0, 1100.0] {
+                let problems = checkPage(view, width: width)
+                pages += 1
+                lines.append((problems.isEmpty ? "ok    " : "FAIL  ") + "\(name) \(Int(width)) wide" + (problems.isEmpty ? "" : ": " + problems.joined(separator: "; ")))
+                failures += problems.isEmpty ? 0 : 1
+            }
+        }
+        let total = scenarios.count + pages
+        lines.append(failures == 0 ? "UI check passed (\(total) layouts)." : "UI check FAILED: \(failures) of \(total) layouts.")
         let text = lines.joined(separator: "\n") + "\n"
         if report == "/dev/stdout" { print(text, terminator: "") } else { try? text.write(toFile: report, atomically: true, encoding: .utf8) }
         exit(failures == 0 ? 0 : 1)
@@ -104,6 +116,50 @@ enum UICheck {
         }
         window.close()
         return problems
+    }
+
+    /// The stream profile page (every setting, VRR included) and the controller profile editor (with a gyro, so its
+    /// response graph shows), built from samples: nothing is read from or saved to the user's own.
+    @MainActor static func detailPages(games: [InstalledGame]) -> [(String, AnyView)] {
+        var host = StreamHost(id: "nokcandu-ui-check", name: "A Host With A Rather Long Name For Checking Layout")
+        host.apps = [StreamApp(id: 1, name: "Desktop")]
+        var stream = StreamProfile(id: "nokcandu-ui-check", hostID: host.id, name: "A Stream Profile With A Long Name")
+        stream.video.renderer = .metal; stream.video.vrr = true
+        var pad = PadProfiles.Profile(id: "nokcandu-ui-check", name: "A Controller Profile With A Very Long Name Indeed")
+        var g = PadProfiles.Gyro(output: .mouse)
+        g.curve = [.init(speed: 0, sensitivity: 6), .init(speed: 5, sensitivity: 6), .init(speed: 75, sensitivity: 12), .init(speed: 400, sensitivity: 12)]
+        g.tightening = 1.5; g.smoothing = 3; g.filter = true
+        pad.gyro = g
+        return [
+            ("stream profile page", AnyView(StreamProfileEditor(profile: stream, host: host))),
+            ("controller profile editor", AnyView(ControllerProfileEditor(profile: pad, own: false, gameName: "", all: [pad], embedded: true) { _ in })),
+        ]
+    }
+
+    /// Lays a page out in a real (never shown) window and reports anything wider than the window: a scroll view's
+    /// content, or the page as a whole.
+    @MainActor static func checkPage(_ view: AnyView, width: Double) -> [String] {
+        var problems: [String] = []
+        let size = CGSize(width: width, height: 800)
+        let window = NSWindow(contentRect: CGRect(origin: .zero, size: size), styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        let hosting = NSHostingView(rootView: view.frame(width: width, height: size.height))
+        window.contentView = hosting
+        window.setContentSize(size)
+        for _ in 0..<5 { hosting.layoutSubtreeIfNeeded(); RunLoop.current.run(until: Date().addingTimeInterval(0.05)) }
+        for scroll in all(NSScrollView.self, in: hosting) {
+            guard let doc = scroll.documentView else { continue }
+            let over = doc.frame.width - scroll.contentView.bounds.width
+            if over > 2 { problems.append("content \(Int(over)) pt wider than its scroll area") }
+        }
+        let needed = NSHostingController(rootView: view).sizeThatFits(in: CGSize(width: 1, height: size.height))
+        if needed.width > width + 1 { problems.append("needs \(Int(needed.width)) pt of width") }
+        window.close()
+        return problems
+    }
+
+    static func all<T: NSView>(_ type: T.Type, in view: NSView) -> [T] {
+        ((view as? T).map { [$0] } ?? []) + view.subviews.flatMap { all(type, in: $0) }
     }
 
     static func find<T: NSView>(_ type: T.Type, in view: NSView) -> T? {

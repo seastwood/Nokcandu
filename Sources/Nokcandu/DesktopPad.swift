@@ -548,7 +548,7 @@ final class DesktopPad: ObservableObject {
     /// Names of the active profile's layers (index = the engine's layer number).
     private var layerNames: [String] = []
     private var shownLayer = 0, shownGyro = -1
-    private var layerColors: [String?] = []
+    private(set) var layerColors: [String?] = []
     private var rumble = false
     private var menus: [PadProfiles.RadialMenu] = []
     /// Each layer's routing while a Mac app in front could have its controller taken from macOS (nil: it can't).

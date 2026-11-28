@@ -537,6 +537,7 @@ final class PadTester: ObservableObject {
     /// The 2026 controller's right trackpad (the original's is its right stick, in `sticks`).
     @Published var rightSteamPad = CGPoint.zero
     func selectSource(_ source: PadProfiles.ControllerSource) {
+        guard !AppModel.inert else { return }
         let next = source == .steamUSB
         guard next != steamSource else { return }
         if let e = engine { pe_release_main(e,Self.now()) }
@@ -546,6 +547,8 @@ final class PadTester: ObservableObject {
     var family: Controllers.Family?
 
     func start(profile text: String, devices: [PadProfiles.Device] = []) {
+        // Layout checks (--ui-check) run beside Nokcandu itself: never read or take a controller there.
+        guard !AppModel.inert else { return }
         reload(text, devices: devices)
         observers.append(NotificationCenter.default.addObserver(forName: .hidDevicesChanged, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in self?.attach() }
@@ -563,6 +566,7 @@ final class PadTester: ObservableObject {
         }
     }
     func stop() {
+        guard !AppModel.inert else { return }
         steamPadMotion = [PadSteamTrackpad(), PadSteamTrackpad()]
         // The runtime takes the controller back first, so the reader never sees no listener in between.
         DesktopPad.shared.attach()

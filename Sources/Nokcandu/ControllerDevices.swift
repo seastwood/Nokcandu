@@ -125,6 +125,8 @@ final class ControllerDevices: ObservableObject {
         if list != connected { connected = list; invalidate() }
         writePlayers()
         readWindowsPlayers()
+        applyPlayerLights()
+        readBatteries()
         let links = gcLinks.filter { id, _ in GCController.controllers().contains { ObjectIdentifier($0) == id } }
         if links != gcLinks { gcLinks = links; invalidate() }
     }
@@ -163,11 +165,11 @@ final class ControllerDevices: ObservableObject {
         DesktopPad.shared.controllersChanged()
     }
     func forget(_ key: String) {
-        var r = roster; r.forget(key); roster = r; r.save(); invalidate(); writePlayers()
+        var r = roster; r.forget(key); roster = r; r.save(); invalidate(); writePlayers(); applyPlayerLights()
         DesktopPad.shared.controllersChanged()
     }
     private func change(_ key: String, _ f: (inout ControllerRoster.Remembered) -> Void) {
-        var r = roster; r.update(key, f); roster = r; r.save(); invalidate(); writePlayers()
+        var r = roster; r.update(key, f); roster = r; r.save(); invalidate(); writePlayers(); applyPlayerLights()
     }
 
     // MARK: Which controller a source is
@@ -323,6 +325,66 @@ final class ControllerDevices: ObservableObject {
         if (axes[4] ?? 0) > 6000, !l.contains(lt) { l.append(lt); lit.insert(.lt) }
         if (axes[5] ?? 0) > 6000, !l.contains(rt) { l.append(rt); lit.insert(.rt) }
         return (l, lit)
+    }
+
+    // MARK: Player lights
+
+    /// Show each controller's player on its own player lights (Switch Pro and Joy-Con, DualSense, DualShock 4's
+    /// light bar…, through macOS): players 1–4 light up, 5 and above show none.
+    static var playerLights: Bool {
+        get { UserDefaults.standard.object(forKey: "controllerPlayerLights") as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: "controllerPlayerLights"); MainActor.assumeIsolated { shared.applyPlayerLights() } }
+    }
+    /// The light Nokcandu last set on each controller: one a Mac game set itself is left alone.
+    private var lightsSet: [ObjectIdentifier: GCControllerPlayerIndex] = [:]
+    func applyPlayerLights() {
+        let live = Set(GCController.controllers().map(ObjectIdentifier.init))
+        lightsSet = lightsSet.filter { live.contains($0.key) }
+        for c in GCController.controllers() where c.extendedGamepad != nil {
+            let id = ObjectIdentifier(c)
+            guard Self.playerLights else {
+                if let mine = lightsSet[id], c.playerIndex == mine { c.playerIndex = .indexUnset }
+                lightsSet[id] = nil
+                continue
+            }
+            if c.playerIndex != .indexUnset, let mine = lightsSet[id], c.playerIndex != mine { continue }      // a game's
+            if c.playerIndex != .indexUnset, lightsSet[id] == nil { continue }
+            guard let reg = hidID(for: c), let key = connected.first(where: { $0.registryID == reg })?.key else { continue }
+            let want = GCControllerPlayerIndex(rawValue: windowsPlayer(key).player - 1) ?? .indexUnset
+            if c.playerIndex != want { c.playerIndex = want }
+            lightsSet[id] = want
+        }
+    }
+
+    // MARK: Battery
+
+    struct Battery: Equatable {
+        var level: Double          // 0…1
+        var charging: Bool
+        var percent: Int { Int((level * 100).rounded()) }
+        var symbol: String {
+            if charging { return "battery.100percent.bolt" }
+            return level > 0.85 ? "battery.100percent" : level > 0.6 ? "battery.75percent" : level > 0.35 ? "battery.50percent" : level > 0.15 ? "battery.25percent" : "battery.0percent"
+        }
+    }
+    /// Battery of each connected controller that reports one (macOS's GameController), by key.
+    @Published private(set) var batteries: [String: Battery] = [:]
+    /// Controllers already warned about a low battery (until it's charged above 25%).
+    private var warnedLow: Set<String> = []
+    private func readBatteries() {
+        var next: [String: Battery] = [:]
+        for c in connected {
+            guard let gc = gameController(for: c.key), let b = gc.battery, b.batteryState != .unknown || b.batteryLevel > 0 else { continue }
+            next[c.key] = Battery(level: Double(b.batteryLevel), charging: b.batteryState == .charging || b.batteryState == .full)
+        }
+        if next != batteries { batteries = next }
+        for (key, b) in next {
+            if b.charging || b.level > 0.25 { warnedLow.remove(key); continue }
+            guard b.level <= 0.15, !warnedLow.contains(key) else { continue }
+            warnedLow.insert(key)
+            let name = roster.controller(key)?.name ?? connected.first { $0.key == key }?.name ?? "A controller"
+            Notifier.post(title: "\(name) is low on battery", body: "\(b.percent)% left. Charge it soon so it doesn't switch off mid-game.", gameID: nil)
+        }
     }
 
     // MARK: Windows games
