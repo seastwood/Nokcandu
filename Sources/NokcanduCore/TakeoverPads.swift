@@ -124,6 +124,23 @@ public struct TakeoverPadDecoder: Sendable {
         }
     }
 
+    /// Switch Pro: its four player lights showing this player (1–4 one light each, 5–8 as Switch shows them),
+    /// subcommand 0x30. Until a host sets them they sweep back and forth as if still looking for a console.
+    public mutating func playerLights(_ player: Int) -> [UInt8]? {
+        guard kind == .switchPro else { return nil }
+        let masks: [UInt8] = [0x01, 0x03, 0x07, 0x0F, 0x09, 0x05, 0x0D, 0x06]
+        let p = max(1, min(8, player))
+        return proSubcommand(0x30, [masks[p - 1]])
+    }
+
+    /// Switch Pro: back to the simple reports it starts in (0x3F), which its HID description describes. Sent when
+    /// Nokcandu hands it back: left sending the full reports, anything that reads it by its description (macOS
+    /// before its own driver picks it up again, other apps) sees random presses.
+    public mutating func simpleReports() -> [UInt8]? {
+        guard kind == .switchPro else { return nil }
+        return proSubcommand(0x03, [0x3F])
+    }
+
     /// Switch Pro: the light ring around Home at a steady brightness (0…1; 0 off), subcommand 0x38 as SDL's
     /// SetHomeLED sends it. nil for other controllers.
     public mutating func homeLight(_ brightness: Double) -> [UInt8]? {

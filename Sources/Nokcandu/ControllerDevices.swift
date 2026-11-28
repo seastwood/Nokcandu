@@ -293,6 +293,9 @@ final class ControllerDevices: ObservableObject {
     private func hidEvent(_ info: HIDDevices.Info, _ ev: HIDDevices.Event) {
         // Devices read some other way show what that way makes of them.
         guard let c = connected.first(where: { $0.registryID == info.id }), c.sources.isEmpty, !info.gamepad else { return }
+        // macOS's own controllers between Nokcandu handing one back and macOS picking it up: their reports don't
+        // match their HID description, so read generically they'd show random presses.
+        guard TakeoverPad.find(vendor: info.vendorID, product: info.productID) == nil else { return }
         var set = hidHeld[info.id] ?? []
         switch ev {
         case .button(let n, let down): if down { set.insert("Button \(n + 1)") } else { set.remove("Button \(n + 1)") }
@@ -338,6 +341,8 @@ final class ControllerDevices: ObservableObject {
     /// The light Nokcandu last set on each controller: one a Mac game set itself is left alone.
     private var lightsSet: [ObjectIdentifier: GCControllerPlayerIndex] = [:]
     func applyPlayerLights() {
+        ControllerTakeover.shared.updatePlayerLights()
+        ControllerTakeover.shared.updateHomeLights()
         let live = Set(GCController.controllers().map(ObjectIdentifier.init))
         lightsSet = lightsSet.filter { live.contains($0.key) }
         for c in GCController.controllers() where c.extendedGamepad != nil {

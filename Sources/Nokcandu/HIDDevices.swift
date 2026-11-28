@@ -104,6 +104,8 @@ final class HIDDevices: ObservableObject {
         connected.append(info)
         renumber()
     }
+    /// A connected device, for sending it output reports (Switch Pro lights) while macOS reads it.
+    func device(_ id: UInt64) -> IOHIDDevice? { refs[id] }
     /// Sends a feature report to a connected device (a start-up command some controllers need). The report's
     /// number goes first in `bytes`, as hidapi takes it.
     @discardableResult

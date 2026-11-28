@@ -137,13 +137,16 @@ final class ControllerTakeover {
             }
         }
         pads[id]?.decoder = decoder
-        // The Home ring as the layer that's on says, once its set-up is through.
-        if let b = homeBrightness {
+        // Once its set-up is through: its player on its player lights (Nokcandu is its host now; left unset they
+        // sweep as if it were still looking for a console), and the Home ring as the layer that's on says.
+        if kind == .switchPro {
             let after = 0.06 * Double(decoder.start().count) + 0.1
-            DispatchQueue.main.asyncAfter(deadline: .now() + after) { [weak self] in
-                guard let self, var p = self.pads[id], let r = p.decoder.homeLight(b) else { return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + after) { [weak self] in self?.sendPlayerLights(id, force: true) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + after + 0.06) { [weak self] in
+                guard let self, let b = self.homeBrightness, var p = self.pads[id], let r = p.decoder.homeLight(b) else { return }
                 self.pads[id] = p
                 HIDOutput.send(r, to: p.device)
+                self.homeSent[id] = b
             }
         }
         // A controller that sends nothing after its start-up gets it once more, and the log says so either way.
@@ -179,8 +182,22 @@ final class ControllerTakeover {
 
     private func drop(_ id: UInt64) {
         guard var p = pads.removeValue(forKey: id) else { return }
-        // Handed back to macOS: its Home ring off again, as macOS leaves it (ignored if it's gone).
-        if (homeBrightness ?? 0) > 0, let r = p.decoder.homeLight(0) { HIDOutput.send(r, to: p.device) }
+        // Handed back. If macOS's controller support hasn't picked it up again shortly after, it goes back to the
+        // simple reports it started in, so whatever reads it by its HID description gets real presses, not the full
+        // reports Nokcandu set up read as random ones. One macOS has is left as macOS set it.
+        if p.decoder.kind == .switchPro {
+            var decoder = p.decoder
+            let device = p.device
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
+                guard let self, self.pads[id] == nil,
+                      let info = HIDDevices.shared.connected.first(where: { $0.id == id }), !info.gamepad,
+                      let r = decoder.simpleReports() else { return }
+                HIDOutput.send(r, to: device)
+                ControllerLog.add("Controller takeover: Switch Pro Controller not picked up by macOS after being handed back; set back to its simple reports")
+            }
+            homeSent[id] = nil; playerSent[id] = nil
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in self?.updateHomeLights() }
+        }
         IOHIDDeviceRegisterInputReportCallback(p.device, p.buffer, 0, nil, nil)
         p.buffer.deallocate()
         owned.remove(id)
@@ -226,13 +243,64 @@ final class ControllerTakeover {
     /// Home rings (Switch Pro) Nokcandu reads now, at this brightness (0…1). Others have no such light; a send that
     /// fails changes nothing.
     private(set) var homeBrightness: Double?
+    /// What each Switch Pro's Home ring was last sent, by macOS's id.
+    private var homeSent: [UInt64: Double] = [:]
+    /// Decoders for Switch Pros macOS reads (only their packet counter is used).
+    private var lightDecoders: [UInt64: TakeoverPadDecoder] = [:]
+    private var terminationObserver: NSObjectProtocol?
     func setHomeLight(_ brightness: Double?) {
         homeBrightness = brightness
-        for (id, var p) in pads {
-            guard let r = p.decoder.homeLight(brightness ?? 0) else { continue }
+        if brightness != nil, terminationObserver == nil {
+            terminationObserver = NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { _ in
+                MainActor.assumeIsolated { ControllerTakeover.shared.homeLightsOffNow() }
+            }
+        }
+        updateHomeLights()
+    }
+    /// Sends the Home ring to every Switch Pro connected, Nokcandu's or macOS's, that doesn't show it yet. A
+    /// controller that ignores it changes nothing else. Turned off (nil): back to off where Nokcandu lit it.
+    func updateHomeLights() {
+        let want = homeBrightness ?? 0
+        for (id, var p) in pads where p.decoder.kind == .switchPro && homeSent[id] != want {
+            guard homeBrightness != nil || (homeSent[id] ?? 0) > 0, let r = p.decoder.homeLight(want) else { continue }
             pads[id] = p
             HIDOutput.send(r, to: p.device)
+            homeSent[id] = want
         }
+        let pros = HIDDevices.shared.connected.filter { TakeoverPad.find(vendor: $0.vendorID, product: $0.productID) == .switchPro && pads[$0.id] == nil }
+        let live = Set(pros.map(\.id)).union(pads.keys)
+        homeSent = homeSent.filter { live.contains($0.key) }
+        lightDecoders = lightDecoders.filter { live.contains($0.key) }
+        for info in pros where homeSent[info.id] != want {
+            guard homeBrightness != nil || (homeSent[info.id] ?? 0) > 0, let device = HIDDevices.shared.device(info.id) else { continue }
+            var d = lightDecoders[info.id] ?? TakeoverPadDecoder(.switchPro, bluetooth: info.bluetooth)
+            guard let r = d.homeLight(want) else { continue }
+            lightDecoders[info.id] = d
+            HIDOutput.send(r, to: device)
+            homeSent[info.id] = want
+        }
+    }
+    /// Quitting: Home rings Nokcandu lit go off, sent straight away.
+    private func homeLightsOffNow() {
+        for (id, b) in homeSent where b > 0 {
+            if var p = pads[id], var r = p.decoder.homeLight(0) {
+                _ = IOHIDDeviceSetReport(p.device, kIOHIDReportTypeOutput, CFIndex(r[0]), &r, r.count)
+            } else if let device = HIDDevices.shared.device(id), var d = lightDecoders[id], var r = d.homeLight(0) {
+                _ = IOHIDDeviceSetReport(device, kIOHIDReportTypeOutput, CFIndex(r[0]), &r, r.count)
+            }
+        }
+    }
+    /// Each Switch Pro Nokcandu holds shows its player (Controllers panel) on its player lights.
+    func updatePlayerLights() { for id in pads.keys { sendPlayerLights(id) } }
+    private var playerSent: [UInt64: Int] = [:]
+    private func sendPlayerLights(_ id: UInt64, force: Bool = false) {
+        guard var p = pads[id], p.decoder.kind == .switchPro else { return }
+        let devices = ControllerDevices.shared
+        let player = devices.connected.first { $0.registryID == id }.map { devices.windowsPlayer($0.key).player } ?? 1
+        guard force || playerSent[id] != player, let r = p.decoder.playerLights(player) else { return }
+        pads[id] = p
+        HIDOutput.send(r, to: p.device)
+        playerSent[id] = player
     }
     private var repairCount = 0
     private func send(_ id: UInt64, _ strength: Double) {

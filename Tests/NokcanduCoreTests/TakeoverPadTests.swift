@@ -176,4 +176,17 @@ final class SteamInputSupportTests: XCTestCase {
         XCTAssertNil(LayerLightColour.colour(layer: 0, colours: [nil], palette: palette, tabColours: true), "one layer: nothing to show")
         XCTAssertEqual(LayerLightColour.colour(layer: 7, colours: ["#base", nil], palette: palette, tabColours: false), "#base")
     }
+
+    func testSwitchProPlayerLightsAndSimpleReports() {
+        var d = TakeoverPadDecoder(.switchPro, bluetooth: false)
+        XCTAssertEqual(d.playerLights(1)!.count, 64)
+        XCTAssertEqual(Array(d.playerLights(1)![10...11]), [0x30, 0x01])
+        XCTAssertEqual(d.playerLights(4)![11], 0x0F)
+        XCTAssertEqual(d.playerLights(5)![11], 0x09)
+        XCTAssertEqual(d.playerLights(0)![11], 0x01, "no player: player 1, never the sweep")
+        XCTAssertEqual(d.playerLights(99)![11], 0x06)
+        XCTAssertEqual(Array(d.simpleReports()![10...11]), [0x03, 0x3F])
+        var ps = TakeoverPadDecoder(.ps5, bluetooth: true)
+        XCTAssertNil(ps.playerLights(1)); XCTAssertNil(ps.simpleReports())
+    }
 }
