@@ -24,6 +24,7 @@ final class PadStuckOutputStressTests: XCTestCase {
         bind 2 a press=key:16
         bind 2 rb press=mouse:middle
         bind 2 dpup press=key:17
+        bind 2 b press=layer:base
         """,
         """
         bind 0 rb press=layer:hold:1

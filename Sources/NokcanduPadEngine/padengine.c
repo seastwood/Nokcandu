@@ -42,7 +42,7 @@
 
 enum { O_NONE, O_PAD, O_TRIG, O_KEY, O_MOUSE, O_WHEEL, O_GYRO_ON, O_GYRO_OFF, O_GYRO_TOGGLE, O_LAYER_HOLD, O_LAYER_TOGGLE,
        O_MACRO, O_MENU, O_KEYBOARD, O_CALIBRATE, O_RUMBLE, O_KEY_TOGGLE, O_MOUSE_TOGGLE, O_PAD_TOGGLE, O_TRIG_TOGGLE, O_OVERLAY, O_HEAD_CENTER,
-       O_HWHEEL };
+       O_HWHEEL, O_LAYER_BASE };
 #define MAX_CYCLE 4
 typedef struct { unsigned char kind; short code; } out_t;
 typedef struct { out_t o[MAX_OUTS]; int n; } outs_t;
@@ -285,6 +285,8 @@ static bool parse_out(const char *s, out_t *o) {
     if (!strcmp(buf, "hwheel")) { o->kind = O_HWHEEL; o->code = strcmp(v, "left") ? 1 : -1; return true; }
     if (!strcmp(buf, "gyro")) { o->kind = !strcmp(v, "on") ? O_GYRO_ON : !strcmp(v, "off") ? O_GYRO_OFF : O_GYRO_TOGGLE; return true; }
     if (!strcmp(buf, "layer")) {
+        // Back to the base layer from however many layers are toggled on (held ones stay while held).
+        if (!strcmp(v, "base")) { o->kind = O_LAYER_BASE; o->code = 0; return true; }
         char *c2 = strchr(v, ':'); if (!c2) return false; *c2 = 0;
         int n = atoi(c2 + 1); if (n < 1 || n >= MAX_LAYERS) return false;
         o->kind = !strcmp(v, "toggle") ? O_LAYER_TOGGLE : O_LAYER_HOLD; o->code = n; return true;
@@ -647,6 +649,9 @@ static void out_set(pe_engine *e, out_t o, bool down) {
     case O_GYRO_TOGGLE: if (down) { e->gyro_toggled = !e->gyro_toggled; e->gyro_toggle_owner = e->gyro_toggled ? e->current_input : -1; } break;
     case O_LAYER_HOLD: e->layer_holds[o.code] += d; if (e->layer_holds[o.code] < 0) e->layer_holds[o.code] = 0; break;
     case O_LAYER_TOGGLE: if (down) { e->layer_toggled[o.code] = !e->layer_toggled[o.code]; e->layer_toggle_owner[o.code] = e->layer_toggled[o.code] ? e->current_input : -1; } break;
+    case O_LAYER_BASE:
+        if (down) for (int l = 1; l < MAX_LAYERS; l++) { e->layer_toggled[l] = false; e->layer_toggle_owner[l] = -1; }
+        break;
     case O_MACRO:
         if (down && !e->macro_run[o.code] && e->macros[o.code].n) { e->macro_owner[o.code] = e->current_input; e->macro_run[o.code] = true; e->macro_pos[o.code] = 0; e->macro_held[o.code].n = 0; run_macro(e, o.code, e->last_tick); }
         break;
@@ -658,8 +663,8 @@ static void out_set(pe_engine *e, out_t o, bool down) {
     case O_HEAD_CENTER: if (down && e->sink.menu) e->sink.menu(e->sink.ctx, PE_HEAD_CENTER_MENU, 1); break;
     default: break;
     }
-    if (o.kind == O_LAYER_HOLD || o.kind == O_LAYER_TOGGLE) apply_layers(e);
-    if (o.kind >= O_GYRO_ON && o.kind <= O_LAYER_TOGGLE) report_state(e);
+    if (o.kind == O_LAYER_HOLD || o.kind == O_LAYER_TOGGLE || o.kind == O_LAYER_BASE) apply_layers(e);
+    if ((o.kind >= O_GYRO_ON && o.kind <= O_LAYER_TOGGLE) || o.kind == O_LAYER_BASE) report_state(e);
 }
 static void outs_set(pe_engine *e, const outs_t *o, bool down) {
     if (down) for (int i = 0; i < o->n; i++) out_set(e, o->o[i], true);

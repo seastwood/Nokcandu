@@ -144,6 +144,7 @@ public enum PadProfiles {
         case hwheel(right: Bool)        // scroll sideways
         case gyroOn, gyroOff, gyroToggle
         case layerHold(String), layerToggle(String)     // layer names
+        case layersOff                                  // back to the base layer: every toggled layer off
         case macro(String)                              // a macro's id
         case menu(String)                               // a radial menu's id (open while held)
         case keyboard                                   // the on-screen keyboard
@@ -189,7 +190,7 @@ public enum PadProfiles {
             case .wheel(let up): "wheel:\(up ? "up" : "down")"
             case .hwheel(let r): "hwheel:\(r ? "right" : "left")"
             case .gyroOn: "gyro:on"; case .gyroOff: "gyro:off"; case .gyroToggle: "gyro:toggle"
-            case .layerHold(let n): "layerhold:\(n)"; case .layerToggle(let n): "layertoggle:\(n)"
+            case .layerHold(let n): "layerhold:\(n)"; case .layerToggle(let n): "layertoggle:\(n)"; case .layersOff: "layersoff"
             case .macro(let id): "macro:\(id)"; case .menu(let id): "menu:\(id)"; case .keyboard: "keyboard"; case .calibrate: "calibrate"; case .rumble: "rumble"
             case .overlayMappings: "overlay"
             case .recenterHead: "headcenter"
@@ -219,6 +220,7 @@ public enum PadProfiles {
             case "wheel": self = .wheel(up: v != "down")
             case "gyro": self = v == "on" ? .gyroOn : v == "off" ? .gyroOff : .gyroToggle
             case "layerhold": self = .layerHold(v)
+            case "layersoff": self = .layersOff
             case "layertoggle": self = .layerToggle(v)
             case "none": self = .nothing
             default: return nil
@@ -257,7 +259,7 @@ public enum PadProfiles {
             case .wheel(let up): up ? "Scroll up" : "Scroll down"
             case .hwheel(let r): r ? "Scroll right" : "Scroll left"
             case .gyroOn: "Gyro on while held"; case .gyroOff: "Gyro off while held"; case .gyroToggle: "Gyro on/off"
-            case .layerHold(let n): "\(n) while held"; case .layerToggle(let n): "\(n) on/off"
+            case .layerHold(let n): "\(n) while held"; case .layerToggle(let n): "\(n) on/off"; case .layersOff: "Back to the base layer"
             case .macro: "Macro"; case .menu: "On-screen menu"; case .keyboard: "On-screen keyboard"; case .calibrate: "Calibrate the gyro"; case .rumble: "Rumble"
             case .overlayMappings: "Show mappings on the overlay"
             case .recenterHead: "Recenter head motion"
@@ -950,6 +952,7 @@ public enum PadProfiles {
             switch x {
             case .layerHold(let n): return layerIndex[n.lowercased()].map { "layer:hold:\($0)" }
             case .layerToggle(let n): return layerIndex[n.lowercased()].map { "layer:toggle:\($0)" }
+            case .layersOff: return "layer:base"
             case .macro(let id): return macroIndex[id].map { "macro:\($0)" }
             case .menu(let id): return menuIndex[id].map { "menu:\($0)" }
             default: return x.token

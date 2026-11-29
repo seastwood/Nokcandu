@@ -13,6 +13,8 @@ public struct PadVelocityStick: Sendable {
     private var lastX = 0.0, lastY = 0.0
     private var lastReport: Double?, lastTick: Double?
     private var touching = false, coasting = false
+    /// On the pad's edge with Hold at the edge on: the stick points from the centre to the finger, all the way.
+    private(set) var onEdge = false
     /// Finger speed in pad widths a second, y up.
     private(set) var vx = 0.0, vy = 0.0
     public init() {}
@@ -23,6 +25,11 @@ public struct PadVelocityStick: Sendable {
     public mutating func touch(down: Bool, x: Double, y: Double, at now: Double, settings: PadSteamTrackpadSettings) {
         guard now.isFinite, x.isFinite, y.isFinite else { reset(); return }
         let p = settings.rotatedPosition(x: x, y: y)
+        let edge = settings.velocityEdgeHold == true ? PadSteamPadZones.edgeSize(settings) : 0
+        if down, edge > 0 {
+            // As the edge input decides it, with the same little stickiness so a finger on the line doesn't flicker.
+            onEdge = hypot(p.x, p.y) >= 1 - edge - (onEdge ? 0.04 : 0)
+        } else { onEdge = false }
         guard down else {
             if touching {
                 touching = false
@@ -81,6 +88,10 @@ public struct PadVelocityStick: Sendable {
 
     /// The stick, -1…1 each way (y up).
     public func vector(_ settings: PadSteamTrackpadSettings) -> (x: Double, y: Double) {
+        if onEdge, touching {
+            let m = hypot(lastX, lastY)
+            if m > 0.01 { return (lastX / m, settings.invertY ? -lastY / m : lastY / m) }
+        }
         let full = Self.fullSpeed(settings)
         var x = vx / full * (settings.velocityXScale ?? 1), y = vy / full * (settings.velocityYScale ?? 1)
         var m = hypot(x, y)

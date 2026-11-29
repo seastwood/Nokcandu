@@ -38,6 +38,7 @@ public enum PadLabel {
         case .hwheel(let r): return r ? "⇢" : "⇠"
         case .gyroOn, .gyroOff, .gyroToggle: return "Gyro"
         case .layerHold(let n), .layerToggle(let n): return abbreviate(n)
+        case .layersOff: return "Base"
         case .macro(let id): return abbreviate(macros[id] ?? "Macro")
         case .menu(let id): return abbreviate(menus[id] ?? "Menu")
         case .keyboard: return "⌨"

@@ -641,6 +641,7 @@ struct ControllerProfileEditor: View {
         case .hwheel(let r): return r ? "Wh→" : "Wh←"
         case .gyroOn, .gyroOff, .gyroToggle: return "Gyro"
         case .layerHold(let n), .layerToggle(let n): return n.count <= 8 ? n : String(n.prefix(7)) + "…"
+        case .layersOff: return "Base"
         case .macro: return "Macro"
         case .menu: return "Menu"
         case .keyboard: return "Kbd"
@@ -1394,6 +1395,9 @@ struct OutputMenu: View {
                     Button("\(n) while held") { pick(.layerHold(n)) }
                     Button("\(n) on/off") { pick(.layerToggle(n)) }
                 }
+                Divider()
+                Button("Back to the base layer") { pick(.layersOff) }
+                    .help("Turns off every layer that's toggled on, however many deep, so you're back on the base layer.")
             }
         }
         }

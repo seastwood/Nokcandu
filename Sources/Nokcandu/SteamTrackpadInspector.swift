@@ -98,6 +98,11 @@ extension ControllerProfileEditor {
                 slider("Least tilt", Binding(get: { settings.wrappedValue.velocityMinimum ?? 0 }, set: { settings.wrappedValue.velocityMinimum = $0 < 0.005 ? nil : $0 }), 0...0.5, "%.0f%%", scale: 100, info: "Any movement tilts the stick at least this much, to step past a game's own stick dead zone so slow movement isn't lost. Set it just above where the game starts to respond.")
                 slider("Speed averaging", Binding(get: { settings.wrappedValue.velocityResponseMS ?? PadVelocityStick.responseMS }, set: { settings.wrappedValue.velocityResponseMS = abs($0 - PadVelocityStick.responseMS) < 0.5 ? nil : $0 }), 2...80, "%.0f ms", info: "How long finger speed is averaged. Lower follows the finger more tightly but shows the pad's jitter; higher is smoother.")
                 slider("Back to centre", Binding(get: { settings.wrappedValue.velocityReturnMS ?? PadVelocityStick.responseMS }, set: { settings.wrappedValue.velocityReturnMS = abs($0 - PadVelocityStick.responseMS) < 0.5 ? nil : $0 }), 5...300, "%.0f ms", info: "How quickly the stick returns to centre once your finger stops moving. Higher keeps turning a moment longer.")
+                Toggle("Hold all the way at the edge", isOn: Binding(get: { settings.wrappedValue.velocityEdgeHold == true }, set: { settings.wrappedValue.velocityEdgeHold = $0 ? true : nil }))
+                    .disabled(PadSteamPadZones.edgeSize(settings.wrappedValue) == 0)
+                    .help(PadSteamPadZones.edgeSize(settings.wrappedValue) == 0
+                          ? "Set an Edge size above first: this uses the pad's edge."
+                          : "While your finger is on the pad's edge (Edge size), the stick is held all the way over, pointing from the pad's centre to your finger, so a camera keeps turning for as long as you stay at the rim. Move back inside and it follows your finger's speed again.")
                 Toggle("Invert up and down", isOn: settings.invertY)
                 Toggle("Keep moving after a flick (inertia)", isOn: Binding(get: { settings.wrappedValue.velocityInertia == true }, set: { settings.wrappedValue.velocityInertia = $0 ? true : nil }))
                     .help("After a flick and lift, the stick stays tilted and eases back to centre. Touch the pad again to stop at once.")
