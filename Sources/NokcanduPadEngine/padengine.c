@@ -137,6 +137,10 @@ struct pe_engine {
     bool layer_toggled[MAX_LAYERS];
     int layer_toggle_owner[MAX_LAYERS], gyro_toggle_owner, menu_owner;
     int layer_holds[MAX_LAYERS];
+    // When each layer last came on (a held layer when its first hold began, a toggled one when toggled on): the
+    // one that came on last is in front, whatever its place in the list (November 28, 2026: a layer toggled on
+    // near the end of the list hid every layer before it, so holding one of those did nothing).
+    unsigned layer_seq[MAX_LAYERS], layer_clock;
     press_t press[PE_ALL_INPUTS];
     unsigned char cycle_pos[PE_ALL_INPUTS];   // the next of a cycle binding's sets
     bool physical[PE_ALL_INPUTS];
@@ -605,9 +609,22 @@ static void emit_axis(pe_engine *e, int axis, int v) {
 static void update_triggers(pe_engine *e);
 
 static bool gyro_enabled(const pe_engine *e);
+static bool layer_active(const pe_engine *e, int l);
+// The layers that are on, front first (the one that came on last), then the base layer. Returns how many.
+static int layer_stack(const pe_engine *e, int out[MAX_LAYERS]) {
+    int n = 0;
+    for (int l = MAX_LAYERS - 1; l > 0; l--) {
+        if (!layer_active(e, l)) continue;
+        int i = n++;
+        while (i > 0 && e->layer_seq[out[i - 1]] < e->layer_seq[l]) { out[i] = out[i - 1]; i--; }
+        out[i] = l;
+    }
+    out[n++] = 0;
+    return n;
+}
 static int top_layer(const pe_engine *e) {
-    for (int l = MAX_LAYERS - 1; l > 0; l--) if (e->layer_holds[l] > 0 || e->layer_toggled[l]) return l;
-    return 0;
+    int st[MAX_LAYERS]; layer_stack(e, st);
+    return st[0];
 }
 // Tells the sink when the layer or the gyro switch changes (for an on-screen note).
 static void report_state(pe_engine *e) {
@@ -651,8 +668,15 @@ static void out_set(pe_engine *e, out_t o, bool down) {
     case O_GYRO_ON: e->gyro_on_holds += d; if (e->gyro_on_holds < 0) e->gyro_on_holds = 0; break;
     case O_GYRO_OFF: e->gyro_off_holds += d; if (e->gyro_off_holds < 0) e->gyro_off_holds = 0; break;
     case O_GYRO_TOGGLE: if (down) { e->gyro_toggled = !e->gyro_toggled; e->gyro_toggle_owner = e->gyro_toggled ? e->current_input : -1; } break;
-    case O_LAYER_HOLD: e->layer_holds[o.code] += d; if (e->layer_holds[o.code] < 0) e->layer_holds[o.code] = 0; break;
-    case O_LAYER_TOGGLE: if (down) { e->layer_toggled[o.code] = !e->layer_toggled[o.code]; e->layer_toggle_owner[o.code] = e->layer_toggled[o.code] ? e->current_input : -1; } break;
+    case O_LAYER_HOLD:
+        if (down && e->layer_holds[o.code] == 0 && !e->layer_toggled[o.code]) e->layer_seq[o.code] = ++e->layer_clock;
+        e->layer_holds[o.code] += d; if (e->layer_holds[o.code] < 0) e->layer_holds[o.code] = 0; break;
+    case O_LAYER_TOGGLE:
+        if (down) {
+            e->layer_toggled[o.code] = !e->layer_toggled[o.code]; e->layer_toggle_owner[o.code] = e->layer_toggled[o.code] ? e->current_input : -1;
+            if (e->layer_toggled[o.code]) e->layer_seq[o.code] = ++e->layer_clock;
+        }
+        break;
     case O_LAYER_BASE:
         if (down) for (int l = 1; l < MAX_LAYERS; l++) { e->layer_toggled[l] = false; e->layer_toggle_owner[l] = -1; }
         break;
@@ -706,7 +730,8 @@ static void pulse(pe_engine *e, const outs_t *o, double now) {
 
 static bool layer_active(const pe_engine *e, int l) { return l == 0 || e->layer_holds[l] > 0 || e->layer_toggled[l]; }
 static const binding_t *lookup(const pe_engine *e, int in) {
-    for (int l = MAX_LAYERS - 1; l >= 0; l--) if (layer_active(e, l) && e->bind[l][in].set) return &e->bind[l][in];
+    int st[MAX_LAYERS], n = layer_stack(e, st);
+    for (int i = 0; i < n; i++) if (e->bind[st[i]][in].set) return &e->bind[st[i]][in];
     return NULL;
 }
 static bool trigger_bound(const pe_engine *e, int t) {
@@ -1674,9 +1699,10 @@ static void stick_mode_update(pe_engine *e, int s) {
     if (k->mode == S_KEYS) stick_keys(e, k); else if (k->mode == S_DIRS) stick_dirs(e, s, e->last_tick);
 }
 static void apply_layers(pe_engine *e) {
+    int st[MAX_LAYERS], ns = layer_stack(e, st);
     for (int s = 0; s < 2; s++) {
         int L = 0;
-        for (int l = MAX_LAYERS - 1; l > 0; l--) if (layer_active(e, l) && e->stick_has[l][s]) { L = l; break; }
+        for (int i = 0; i < ns - 1; i++) if (e->stick_has[st[i]][s]) { L = st[i]; break; }
         if (L == e->stick_layer[s]) continue;
         stick_t *k = &e->stick[s];
         double x = k->x, y = k->y;
@@ -1688,7 +1714,7 @@ static void apply_layers(pe_engine *e) {
         stick_mode_update(e, s);
     }
     int R = 0;
-    for (int l = MAX_LAYERS - 1; l > 0; l--) if (layer_active(e, l) && e->route_has[l]) { R = l; break; }
+    for (int i = 0; i < ns - 1; i++) if (e->route_has[st[i]]) { R = st[i]; break; }
     if (R != e->route_layer) {
         // Held buttons keep their press's route (route_press); sticks, triggers and gyro follow the new table now.
         memcpy(e->route, e->route_cfg[R], sizeof e->route);
@@ -1697,7 +1723,7 @@ static void apply_layers(pe_engine *e) {
         update_triggers(e);
     }
     int G = 0;
-    for (int l = MAX_LAYERS - 1; l > 0; l--) if (layer_active(e, l) && e->gyro_has[l]) { G = l; break; }
+    for (int i = 0; i < ns - 1; i++) if (e->gyro_has[st[i]]) { G = st[i]; break; }
     if (G != e->gyro_layer) { load_gyro(e, &e->gyro_cfg[G]); e->gyro_layer = G; e->gyro_stick_x = e->gyro_stick_y = 0; e->eu_init = false; }
     update_pad_sticks(e);
 }

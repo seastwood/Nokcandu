@@ -25,8 +25,8 @@ public enum PadLayerReach {
 
     /// Layers that are turned on with a toggle but have no button that leaves them: nothing in the layer (its own
     /// buttons, or the base layer's where it has none of its own) turns it off, goes back to the base layer, or
-    /// toggles a layer above it (the engine shows the highest layer that's on, so toggling one below changes
-    /// nothing). A layer only ever held is never stuck: letting go of the button leaves it.
+    /// toggles another layer on (the one turned on last is in front). Holding one doesn't count: letting go
+    /// comes back. A layer only ever held is never stuck: letting go of the button leaves it.
     public static func stuck(_ layers: Layers) -> [Int] {
         guard layers.count > 1 else { return [] }
         var toggledOn = Set<Int>()
@@ -38,7 +38,7 @@ public enum PadLayerReach {
                 outputs(b).contains { o in
                     switch o {
                     case .layersOff: return true
-                    case .layerToggle(let n): return (index(n, layers) ?? -1) >= l
+                    case .layerToggle(let n): return index(n, layers) != nil
                     default: return false
                     }
                 }
