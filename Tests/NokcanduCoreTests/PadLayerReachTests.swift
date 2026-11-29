@@ -27,4 +27,17 @@ final class PadLayerReachTests: XCTestCase {
         layers[1].bindings = [.back: b(.key(5)), .start: b(.layersOff)]
         XCTAssertEqual(PadLayerReach.stuck(layers), [])
     }
+
+    func testAWayOutThroughAHeldLayerCounts() {
+        // Base copy is toggled on; nothing in it leaves, but holding layer 2 from it reaches Back to the base layer.
+        var layers: PadLayerReach.Layers = [
+            ("Base", [.back: b(.layerToggle("Base copy"))]),
+            ("layer 2", [.rb: b(.layersOff)]),
+            ("Base copy", [.back: b(.key(5)), .rpc1: b(.layerHold("layer 2"))]),
+        ]
+        XCTAssertEqual(PadLayerReach.stuck(layers), [])
+        // Without that button in layer 2, there's no way out.
+        layers[1].bindings = [.rb: b(.key(3))]
+        XCTAssertEqual(PadLayerReach.stuck(layers), [2])
+    }
 }
