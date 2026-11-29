@@ -28,6 +28,22 @@ struct LayerMapView: View {
         return out
     }
 
+    private struct EndKey: Hashable { let tab: Int, pair: Pair }
+    /// Where each arc meets each tab: spread across the tab, ordered by where the arc goes (arcs to the left on
+    /// the left), so arcs sharing a tab don't meet at one point.
+    private func endpoints(slot: CGFloat) -> [EndKey: CGFloat] {
+        var out: [EndKey: CGFloat] = [:]
+        for t in names.indices {
+            let here = lines.keys.filter { $0.a == t || $0.b == t }
+                .sorted { ($0.a == t ? $0.b : $0.a, lift($0)) < ($1.a == t ? $1.b : $1.a, lift($1)) }
+            let n = here.count, width = slot * 0.7, left = slot * CGFloat(t) + (slot - width) / 2
+            for (k, p) in here.enumerated() {
+                out[EndKey(tab: t, pair: p)] = n == 1 ? slot * (CGFloat(t) + 0.5) : left + width * CGFloat(k) / CGFloat(n - 1)
+            }
+        }
+        return out
+    }
+
     /// Arc height for a pair: further apart, higher, so arcs nest instead of crossing.
     private func lift(_ p: Pair) -> CGFloat { 10 + CGFloat(p.b - p.a - 1) * 9 }
     private var arcSpace: CGFloat { (lines.keys.map(lift).max() ?? 0) + 10 }
@@ -38,11 +54,13 @@ struct LayerMapView: View {
         VStack(alignment: .leading, spacing: 4) {
             GeometryReader { geo in
                 let n = max(1, names.count), slot = geo.size.width / CGFloat(n), space = arcSpace
+                let ends = endpoints(slot: slot)
                 Canvas { ctx, _ in
                     for (p, line) in lines where names.indices.contains(p.a) && names.indices.contains(p.b) {
-                        let a = CGPoint(x: slot * (CGFloat(p.a) + 0.5) + 6, y: space)
-                        let b = CGPoint(x: slot * (CGFloat(p.b) + 0.5) - 6, y: space)
-                        draw(ctx, from: a, to: b, height: lift(p), line: line)
+                        guard let xa = ends[EndKey(tab: p.a, pair: p)], let xb = ends[EndKey(tab: p.b, pair: p)] else { continue }
+                        // One way: the colour of the layer it leads to; both ways: neutral.
+                        let color: Color = line.toA && line.toB ? .secondary : colors[line.toB ? p.b : p.a]
+                        draw(ctx, from: CGPoint(x: xa, y: space), to: CGPoint(x: xb, y: space), height: lift(p), line: line, color: color)
                     }
                 }
             }
@@ -50,8 +68,8 @@ struct LayerMapView: View {
             HStack(spacing: 4) { ForEach(names.indices, id: \.self) { node($0) } }
             HStack(spacing: 12) {
                 legend(dashed: false, text: "Toggle")
-                legend(dashed: true, text: "Hold (letting go comes back)")
-                Text("Arrowheads show where each leads; both ends, both ways.").foregroundStyle(.secondary)
+                legend(dashed: true, text: "Hold")
+                Text("Arrowheads point where it leads (both ends: both ways). Coloured as the layer it goes to.").foregroundStyle(.secondary)
             }
             .font(.caption2)
         }
@@ -84,11 +102,10 @@ struct LayerMapView: View {
     }
 
     /// An arc over the tabs from one layer to another, with an arrowhead at each end it leads to.
-    private func draw(_ ctx: GraphicsContext, from a: CGPoint, to b: CGPoint, height: CGFloat, line: Line) {
+    private func draw(_ ctx: GraphicsContext, from a: CGPoint, to b: CGPoint, height: CGFloat, line: Line, color: Color) {
         let top = min(a.y, b.y) - height
         let c1 = CGPoint(x: a.x, y: top), c2 = CGPoint(x: b.x, y: top)
         var path = Path(); path.move(to: a); path.addCurve(to: b, control1: c1, control2: c2)
-        let color = Color.secondary
         ctx.stroke(path, with: .color(color.opacity(0.85)), style: StrokeStyle(lineWidth: 1.5, dash: line.toggle ? [] : [4, 3]))
         // Arrowheads point down into the tab, the way the curve meets it.
         func head(at p: CGPoint) {
