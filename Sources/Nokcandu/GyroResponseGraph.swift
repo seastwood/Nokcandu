@@ -16,6 +16,10 @@ struct GyroResponseGraph: View {
     /// While dragging, the graph works on this copy and saves it once when the drag ends: saving every step
     /// recompiled the profile and restarted the live test dozens of times a second, which made dragging lag.
     @State private var draft: PadProfiles.Gyro?
+    /// Dragging the line itself (not a dot): the point it's moving (a sensitivity curve), -1 for a stick's bend,
+    /// nil before the drag is known to have started on the line.
+    @State private var lineDrag: Int?
+    @State private var lineDragMissed = false
 
     typealias Point = PadProfiles.GyroCurvePoint
 
@@ -24,9 +28,10 @@ struct GyroResponseGraph: View {
     /// Gyro as a stick: the graph shows how far the stick is pushed (%) at each turning speed, from Least push at
     /// a standstill to all the way at Full push. Two handles: drag the left one up or down, the right one along.
     private var isStick: Bool { shown.output == .leftStick || shown.output == .rightStick }
+    private var stickCurve: Double { min(4, max(0.25, shown.stickCurve ?? 1)) }
     private func stickPush(_ v: Double) -> Double {
         guard v > 0.5 else { return 0 }
-        return shown.stickMinimum + (1 - shown.stickMinimum) * min(1, v / max(1, shown.stickFullSpeed))
+        return shown.stickMinimum + (1 - shown.stickMinimum) * pow(min(1, v / max(1, shown.stickFullSpeed)), stickCurve)
     }
     /// The line drawn: sensitivity (mouse) or push % (stick) at a speed.
     private func curveValue(_ v: Double) -> Double { isStick ? (v <= 0.5 ? shown.stickMinimum : stickPush(v)) * 100 : shown.sensitivity(atSpeed: v) }
@@ -53,6 +58,10 @@ struct GyroResponseGraph: View {
                 let w = geo.size.width, h = geo.size.height
                 ZStack(alignment: .topLeading) {
                     Canvas { ctx, _ in draw(ctx, w, h) }
+                        .contentShape(Rectangle())
+                        .gesture(DragGesture(minimumDistance: 2)
+                            .onChanged { d in dragLine(from: d.startLocation, to: d.location, w, h) }
+                            .onEnded { _ in lineDrag = nil; lineDragMissed = false; dragging = nil; commit() })
                     // Steadiness handles: drag the edge of each zone along the speeds.
                     zoneHandle(value: shown.tightening, label: "Steady below", color: .orange, w: w, h: h) { v in change { $0.tightening = (v * 10).rounded() / 10 } }
                     zoneHandle(value: shown.smoothing, label: "Smoothing below", color: .teal, w: w, h: h) { v in change { $0.smoothing = (v * 10).rounded() / 10 } }
@@ -78,6 +87,9 @@ struct GyroResponseGraph: View {
             .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(0.04)))
             .accessibilityLabel("Gyro response graph")
             legend
+            Text(isStick ? "Drag the line up or down to bend it; drag the dots for least push and full push."
+                         : "Drag the line up or down anywhere to reshape it there (it adds a point), or drag the dots. Double-click to add a point, right-click one to remove it.")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
         .onReceive(tester.$gyroReading) { r in
             guard r.at > 0 else { return }
@@ -253,6 +265,32 @@ struct GyroResponseGraph: View {
         let v = i == 0 && pts.count > 1 && loc.x <= x(0.5, w) ? 0 : min(hi, max(lo, speed(atX: loc.x, w)))
         let s = (sens(atY: loc.y, h) * 10).rounded() / 10
         edit { $0[i] = Point(speed: v.rounded(), sensitivity: max(0.1, s)) }
+    }
+    /// Grabbing the line anywhere and moving it: a stick's curve bends through the pointer; a sensitivity curve
+    /// gets a point where it was grabbed (or uses the one there), which then follows the pointer.
+    private func dragLine(from start: CGPoint, to loc: CGPoint, _ w: CGFloat, _ h: CGFloat) {
+        if lineDrag == nil {
+            guard !lineDragMissed else { return }
+            let v0 = speed(atX: start.x, w)
+            guard abs(start.y - y(curveValue(v0), h)) <= 14 else { lineDragMissed = true; return }
+            if isStick { lineDrag = -1 }
+            else {
+                let vr = v0.rounded()
+                if let near = points.firstIndex(where: { abs(x($0.speed, w) - start.x) < 8 }) { lineDrag = near }
+                else if points.count < Point.maxPoints, !points.contains(where: { abs($0.speed - vr) < 1 }) {
+                    edit { $0.append(Point(speed: vr, sensitivity: max(0.1, (shown.sensitivity(atSpeed: vr) * 10).rounded() / 10))); $0.sort { $0.speed < $1.speed } }
+                    lineDrag = points.firstIndex { abs($0.speed - vr) < 0.5 }
+                } else { lineDragMissed = true; return }
+            }
+        }
+        guard let i = lineDrag else { return }
+        if i >= 0 { dragging = i; move(i, to: CGPoint(x: x(points.indices.contains(i) ? points[i].speed : 0, w), y: loc.y), w, h); return }
+        // The stick's curve through the pointer: least + (1 − least)·m^c = push, at m of the way to Full push.
+        let full = max(1, shown.stickFullSpeed), least = shown.stickMinimum
+        let m = min(0.97, max(0.03, speed(atX: start.x, w) / full))
+        let target = min(0.99, max(least + 0.005, sens(atY: loc.y, h) / 100))
+        let c = min(4, max(0.25, log((target - least) / (1 - least)) / log(m)))
+        change { $0.stickCurve = abs(c - 1) < 0.02 ? nil : (c * 100).rounded() / 100 }
     }
     private func add(_ loc: CGPoint, _ w: CGFloat, _ h: CGFloat) {
         guard points.count < Point.maxPoints else { return }

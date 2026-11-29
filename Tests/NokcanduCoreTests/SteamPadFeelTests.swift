@@ -145,6 +145,11 @@ final class SteamPadFeelTests: XCTestCase {
         XCTAssertEqual(PadSteamTrackpad.accelerationGain(speed: 30, amount: 1, full: 3), 2, accuracy: 1e-9)
         XCTAssertLessThan(PadSteamTrackpad.accelerationGain(speed: 0.2, amount: 1, full: 3), 1.02, "slow aim stays nearly as set")
         XCTAssertEqual(PadSteamTrackpad.accelerationGain(speed: 5, amount: nil ?? 0, full: 3), 1)
+        // Its curve: 1 is the same as none; above 1 builds later, below 1 sooner; full speed is full either way.
+        XCTAssertEqual(PadSteamTrackpad.accelerationGain(speed: 1, amount: 1, full: 3, curve: 1), PadSteamTrackpad.accelerationGain(speed: 1, amount: 1, full: 3), accuracy: 1e-12)
+        XCTAssertLessThan(PadSteamTrackpad.accelerationGain(speed: 1, amount: 1, full: 3, curve: 2), PadSteamTrackpad.accelerationGain(speed: 1, amount: 1, full: 3))
+        XCTAssertGreaterThan(PadSteamTrackpad.accelerationGain(speed: 1, amount: 1, full: 3, curve: 0.5), PadSteamTrackpad.accelerationGain(speed: 1, amount: 1, full: 3))
+        XCTAssertEqual(PadSteamTrackpad.accelerationGain(speed: 3, amount: 1, full: 3, curve: 2.5), 2, accuracy: 1e-9)
         var accel = settings(); accel.acceleration = 1
         // A slow aim (a fifth of the pad a second) barely changes; a fast swipe (five pads a second) doubles.
         let slowOff = run(settings(), seconds: 1) { t in (0.3 + t * 0.2, 0.5) }

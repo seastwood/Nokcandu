@@ -13,6 +13,8 @@ struct TrackpadResponseGraph: View {
     @Binding var settings: PadSteamTrackpadSettings
     @State private var draft: PadSteamTrackpadSettings?
     @State private var dragging: String?
+    /// Grabbing the line itself: true once a drag is known to have started on it, false if it didn't.
+    @State private var lineDrag: Bool?
 
     private var shown: PadSteamTrackpadSettings { draft ?? settings }
     private var isStick: Bool { shown.mode == .velocityStick }
@@ -31,7 +33,7 @@ struct TrackpadResponseGraph: View {
             let m = min(1, v / full)
             return m < 0.02 ? 0 : least + (1 - least) * pow(m, curve)
         }
-        return PadSteamTrackpad.accelerationGain(speed: v, amount: amount, full: full)
+        return PadSteamTrackpad.accelerationGain(speed: v, amount: amount, full: full, curve: shown.accelerationCurve)
     }
     private var maxValue: Double { isStick ? 1.1 : max(2, 1 + amount * 1.25) }
     private var minValue: Double { isStick ? 0 : 1 }
@@ -47,6 +49,13 @@ struct TrackpadResponseGraph: View {
                 let w = geo.size.width, h = geo.size.height
                 ZStack(alignment: .topLeading) {
                     Canvas { ctx, _ in draw(ctx, w, h) }
+                        .contentShape(Rectangle())
+                        .gesture(DragGesture(minimumDistance: 2)
+                            .onChanged { d in
+                                if lineDrag == nil { lineDrag = abs(d.startLocation.y - y(value(speed(atX: d.startLocation.x, w)), h)) <= 14 }
+                                if lineDrag == true { bend(at: speed(atX: d.startLocation.x, w), to: d.location.y, h) }
+                            }
+                            .onEnded { _ in lineDrag = nil; commit() })
                     ForEach(handles(w, h), id: \.id) { hd in
                         Circle().fill(dragging == hd.id ? Color.accentColor : Color.primary.opacity(0.85))
                             .overlay(Circle().stroke(Color.accentColor, lineWidth: 2))
@@ -60,8 +69,8 @@ struct TrackpadResponseGraph: View {
                 }
             }
             .frame(height: 170)
-            Text(isStick ? "The stick's tilt for each finger speed. Drag the dots: least tilt (left), the curve's bend (middle), full tilt (right)."
-                         : "How much faster than your sensitivity the pointer goes, for each finger speed. Drag the dot up for more acceleration, along for where it's all reached.")
+            Text(isStick ? "The stick's tilt for each finger speed. Drag the line up or down to bend it, or the dots: least tilt (left), the bend (middle), full tilt (right)."
+                         : "How much faster than your sensitivity the pointer goes, for each finger speed. Drag the dot up for more acceleration and along for where it's all reached; drag the line up or down to change how it builds.")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -97,6 +106,25 @@ struct TrackpadResponseGraph: View {
             let a = min(3, max(0, value(atY: p.y, h) - 1))
             s.acceleration = a < 0.02 ? nil : (a * 100).rounded() / 100
             s.accelerationSpeed = (min(10, max(0.5, speed(atX: p.x, w))) * 10).rounded() / 10
+        }
+        draft = s
+    }
+    /// The line bent through the pointer at a finger speed: the stick's response curve, or how the acceleration
+    /// builds (its curve), solved so the line passes through where it's dragged.
+    private func bend(at v: Double, to py: CGFloat, _ h: CGFloat) {
+        var s = shown
+        let m = min(0.97, max(0.03, v / full))
+        if isStick {
+            let target = min(0.99, max(least + 0.005, value(atY: py, h)))
+            let c = min(3, max(0.5, log((target - least) / (1 - least)) / log(m)))
+            s.velocityCurve = abs(c - 1) < 0.02 ? nil : (c * 100).rounded() / 100
+        } else {
+            guard amount > 0 else { return }
+            // Undo the smooth rise: the share of the boost wanted here, then the curve that reaches it at m.
+            let share = min(0.99, max(0.01, (value(atY: py, h) - 1) / amount))
+            let u = 0.5 - sin(asin(1 - 2 * share) / 3)
+            let c = min(4, max(0.25, log(u) / log(m)))
+            s.accelerationCurve = abs(c - 1) < 0.02 ? nil : (c * 100).rounded() / 100
         }
         draft = s
     }

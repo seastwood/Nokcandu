@@ -540,6 +540,9 @@ public enum PadProfiles {
         /// Gyro as a stick: the turning speed (°/s) that pushes it all the way, and the least push (games' own dead zones).
         public var stickFullSpeed = 300.0
         public var stickMinimum = 0.1
+        /// As a stick: the push's curve between Least push and Full push (1 or nil straight; above 1 gentler at
+        /// first, below 1 quicker off the centre).
+        public var stickCurve: Double?
         public var autoCalibrate = true
         public var xScale: Double?
         public var yScale: Double?
@@ -966,7 +969,7 @@ public enum PadProfiles {
         var lines = ["nokpad 1"]
         func gyroLine(_ g: Gyro, layer: Int) -> String {
             let gout: String = { switch g.output { case .off: "off"; case .mouse: "mouse"; case .leftStick: "lstick"; case .rightStick: "rstick"; case .scroll: "scroll"; case .wheel: "wheel" } }()
-            return "gyro out=\(gout) on=\(g.startsOn ? 1 : 0) world=\(g.worldSpace == true ? 1 : 0) scrollrate=\(n(g.scrollRate ?? 0.1)) min=\(n(g.effectiveSensitivity.slow)) max=\(n(g.effectiveSensitivity.fast)) lo=\(n(g.slowSpeed)) hi=\(n(g.fastSpeed)) smooth=\(n(g.smoothing)) tight=\(n(g.tightening)) invx=\(g.invertX ? 1 : 0) invy=\(g.invertY ? 1 : 0) yaw=\(g.turn.rawValue) stickfull=\(n(g.stickFullSpeed)) stickmin=\(n(g.stickMinimum)) cal=\(g.autoCalibrate && automaticCalibration ? "auto" : "off") xs=\(n(g.xScale ?? 1)) ys=\(n(g.yScale ?? 1)) yw=\(n(g.yaw)) rw=\(n(g.roll)) euro=\(g.filter == true ? 1 : 0) mincut=\(n(g.filterMinCutoff ?? 5)) beta=\(n(g.filterBeta ?? 0.05))"
+            return "gyro out=\(gout) on=\(g.startsOn ? 1 : 0) world=\(g.worldSpace == true ? 1 : 0) scrollrate=\(n(g.scrollRate ?? 0.1)) min=\(n(g.effectiveSensitivity.slow)) max=\(n(g.effectiveSensitivity.fast)) lo=\(n(g.slowSpeed)) hi=\(n(g.fastSpeed)) smooth=\(n(g.smoothing)) tight=\(n(g.tightening)) invx=\(g.invertX ? 1 : 0) invy=\(g.invertY ? 1 : 0) yaw=\(g.turn.rawValue) stickfull=\(n(g.stickFullSpeed)) stickmin=\(n(g.stickMinimum))\(g.stickCurve.map { abs($0 - 1) > 0.005 ? " stickpow=\(n($0))" : "" } ?? "") cal=\(g.autoCalibrate && automaticCalibration ? "auto" : "off") xs=\(n(g.xScale ?? 1)) ys=\(n(g.yScale ?? 1)) yw=\(n(g.yaw)) rw=\(n(g.roll)) euro=\(g.filter == true ? 1 : 0) mincut=\(n(g.filterMinCutoff ?? 5)) beta=\(n(g.filterBeta ?? 0.05))"
                 + (g.realWorld == nil && (g.curve?.count ?? 0) >= 2 ? " curve=" + GyroCurvePoint.cleaned(g.curve!).map { "\(n($0.speed)):\(n($0.sensitivity))" }.joined(separator: ",") : "")
                 + (g.output == .wheel ? " wheel=\(n(g.wheelAngle ?? 45)) wheeldead=\(n(g.wheelDeadzone ?? 2))" : "") + (layer > 0 ? " layer=\(layer)" : "")
         }

@@ -66,6 +66,9 @@ public struct PadSteamTrackpadSettings: Codable, Hashable, Sendable {
     /// get the same gain, so the direction never changes. See `PadSteamTrackpad.accelerationGain`.
     public var acceleration: Double?
     public var accelerationSpeed: Double?
+    /// How the acceleration builds with speed (1 or nil: the standard smooth rise; above 1 later, leaving more of
+    /// your movement as set; below 1 sooner). See `PadSteamTrackpad.accelerationGain`.
+    public var accelerationCurve: Double?
     public static let defaultAccelerationSpeed = 3.0
     /// Directional sensitivity: with X and Y sensitivities set differently, which of them follows the direction
     /// of movement (nil: from `matchSideways`, else `.higher`, the default for Steam Controller trackpads). See `PadSteamTrackpad.matchedSensitivity`.
@@ -175,9 +178,10 @@ public struct PadSteamTrackpad {
     private var accelSpeed = 0.0
     /// The gain for a finger moving at `speed` pad-widths a second: 1 when still, rising along a smoothstep (gentle
     /// at first, so slow aiming is left alone) to 1 + `amount` at `full` and above.
-    public static func accelerationGain(speed: Double, amount: Double, full: Double) -> Double {
+    public static func accelerationGain(speed: Double, amount: Double, full: Double, curve: Double? = nil) -> Double {
         guard amount.isFinite, amount > 0, speed.isFinite, speed > 0 else { return 1 }
-        let t = min(1, speed / max(0.1, full.isFinite ? full : defaultAccelerationFull))
+        var t = min(1, speed / max(0.1, full.isFinite ? full : defaultAccelerationFull))
+        if let c = curve, c.isFinite, c != 1 { t = pow(t, min(4, max(0.25, c))) }
         return 1 + min(4, amount) * t * t * (3 - 2 * t)
     }
     public static let defaultAccelerationFull = PadSteamTrackpadSettings.defaultAccelerationSpeed
@@ -486,7 +490,7 @@ public struct PadSteamTrackpad {
             // reports so one noisy report doesn't jolt it, and nothing is held back.
             let dt = max(0.0005, now - previous), blend = dt / (dt + 1 / (2 * Double.pi * 15))
             accelSpeed += blend * ((moveX * moveX + moveY * moveY).squareRoot() / dt - accelSpeed)
-            let gain = Self.accelerationGain(speed: accelSpeed, amount: amount, full: settings.accelerationSpeed ?? PadSteamTrackpadSettings.defaultAccelerationSpeed)
+            let gain = Self.accelerationGain(speed: accelSpeed, amount: amount, full: settings.accelerationSpeed ?? PadSteamTrackpadSettings.defaultAccelerationSpeed, curve: settings.accelerationCurve)
             sensitivityX *= gain; sensitivityY *= gain
         }
         let dx = Self.steady(moveX * sensitivityX, amount:steadiness, remainder:&steadyX)

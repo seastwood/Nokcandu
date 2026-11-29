@@ -102,6 +102,7 @@ typedef struct {
     double min, max, lo, hi, smooth, tight, stickfull, stickmin, xs, ys, yw, rw, mincut, beta;
     bool world; double scrollrate, wheel, wheeldead;
     int ncurve; double cs[PE_GYRO_CURVE_MAX], cv[PE_GYRO_CURVE_MAX];   // response curve: speed (°/s) → sensitivity
+    double stickpow;                                                   // as a stick: the push's curve (1 straight)
 } gyro_cfg_t;
 enum { MS_DOWN, MS_UP, MS_WAIT, MS_TEXT };
 typedef struct { unsigned char kind; out_t o; int ms; char *text; } mstep_t;
@@ -158,7 +159,7 @@ struct pe_engine {
     // gyro
     int gyro_out, gyro_yaw; bool gyro_default, gyro_toggled; int gyro_on_holds, gyro_off_holds;
     bool gyro_touch_required, gyro_touched;
-    double g_min, g_max, g_lo, g_hi, g_smooth, g_tight, g_stickfull, g_stickmin;
+    double g_min, g_max, g_lo, g_hi, g_smooth, g_tight, g_stickfull, g_stickmin, g_stickpow;
     // A response curve (two or more points, speeds rising): sensitivity at each turning speed, in place of min/max.
     int g_ncurve; double g_cs[PE_GYRO_CURVE_MAX], g_cv[PE_GYRO_CURVE_MAX];
     // The latest reading, for the editor's graph: turning speed before any filtering, the sensitivity it got, and
@@ -306,6 +307,7 @@ static void save_gyro(const pe_engine *e, gyro_cfg_t *c) {
                        e->g_xs, e->g_ys, e->g_yw, e->g_rw, e->g_mincut, e->g_beta, e->g_world, e->g_scrollrate, e->g_wheel, e->g_wheeldead,
                        e->g_ncurve, {0}, {0} };
     memcpy(c->cs, e->g_cs, sizeof c->cs); memcpy(c->cv, e->g_cv, sizeof c->cv);
+    c->stickpow = e->g_stickpow;
 }
 static void load_gyro(pe_engine *e, const gyro_cfg_t *c) {
     e->gyro_out = c->out; e->gyro_yaw = c->yaw; e->gyro_default = c->def; e->g_invx = c->invx; e->g_invy = c->invy;
@@ -314,6 +316,7 @@ static void load_gyro(pe_engine *e, const gyro_cfg_t *c) {
     e->g_xs = c->xs; e->g_ys = c->ys; e->g_yw = c->yw; e->g_rw = c->rw; e->g_mincut = c->mincut; e->g_beta = c->beta;
     e->g_world = c->world; e->g_scrollrate = c->scrollrate; e->g_wheel = c->wheel; e->g_wheeldead = c->wheeldead;
     e->g_ncurve = c->ncurve; memcpy(e->g_cs, c->cs, sizeof e->g_cs); memcpy(e->g_cv, c->cv, sizeof e->g_cv);
+    e->g_stickpow = c->stickpow;
 }
 /// "0:8,40:10,200:20": speeds (°/s, rising) and the sensitivity at each. Fewer than two valid points: no curve.
 static void parse_curve(pe_engine *e, const char *v) {
@@ -364,7 +367,7 @@ pe_engine *pe_create(const char *text, pe_sink sink) {
         e->trig_soft[s] = 0.3; e->trig_full[s] = 0.95;
     }
     e->gyro_out = G_OFF; e->gyro_default = true; e->g_min = 8; e->g_max = 8; e->g_lo = 0; e->g_hi = 75;
-    e->g_smooth = 0; e->g_tight = 0; e->g_xs = 1; e->g_ys = 1; e->g_yw = 1; e->g_rw = 0; e->g_stickfull = 300; e->g_stickmin = 0.1; e->g_autocal = true; e->g_scrollrate = 0.1; e->g_wheel = 45; e->g_wheeldead = 2;
+    e->g_smooth = 0; e->g_tight = 0; e->g_xs = 1; e->g_ys = 1; e->g_yw = 1; e->g_rw = 0; e->g_stickfull = 300; e->g_stickmin = 0.1; e->g_stickpow = 1; e->g_autocal = true; e->g_scrollrate = 0.1; e->g_wheel = 45; e->g_wheeldead = 2;
     e->g_mincut = 5; e->g_beta = 0.05;
     for (int l = 0; l < MAX_LAYERS; l++) for (int s2 = 0; s2 < 2; s2++) e->stick_cfg[l][s2] = e->stick[s2];
     e->touch_sens = 1500; e->touch_scroll = 12; e->touch_zone = -1; e->touch_click_in = -1;
@@ -439,6 +442,7 @@ pe_engine *pe_create(const char *text, pe_sink sink) {
             parse_curve(e, OPT("curve"));
             e->g_invx = opt_d(OPT("invx"), 0) != 0; e->g_invy = opt_d(OPT("invy"), 0) != 0;
             e->g_stickfull = opt_d(OPT("stickfull"), 300); e->g_stickmin = opt_d(OPT("stickmin"), 0.1);
+            e->g_stickpow = fmin(4, fmax(0.25, opt_d(OPT("stickpow"), 1)));
             const char *c = OPT("cal"); e->g_autocal = !c || strcmp(c, "off");
             e->g_xs = opt_d(OPT("xs"), 1); e->g_ys = opt_d(OPT("ys"), 1);
             double yw = e->gyro_yaw == Y_ROLL ? 0 : 1, rw = e->gyro_yaw == Y_YAW ? 0 : 1;
@@ -1440,6 +1444,7 @@ void pe_gyro(pe_engine *e, float gx, float gy, float gz, double now) {
         double sx = 0, sy = 0;
         if (on && mag > 0) {
             double r = mag / e->g_stickfull; if (r > 1) r = 1;
+            if (e->g_stickpow != 1) r = pow(r, e->g_stickpow);      // the curve: above 1 gentler at first, below 1 quicker
             double out = e->g_stickmin + (1 - e->g_stickmin) * r;
             sx = ox / mag * out * (mag > 0.5) * e->g_xs; sy = -oy / mag * out * (mag > 0.5) * e->g_ys;
         }
@@ -2011,7 +2016,7 @@ static bool same_gyro_config(const gyro_cfg_t *a, const gyro_cfg_t *b) {
         a->invx == b->invx && a->invy == b->invy && a->autocal == b->autocal && a->euro == b->euro &&
         a->min == b->min && a->max == b->max && a->lo == b->lo && a->hi == b->hi &&
         a->smooth == b->smooth && a->tight == b->tight && a->stickfull == b->stickfull &&
-        a->stickmin == b->stickmin && a->xs == b->xs && a->ys == b->ys && a->yw == b->yw &&
+        a->stickmin == b->stickmin && a->stickpow == b->stickpow && a->xs == b->xs && a->ys == b->ys && a->yw == b->yw &&
         a->rw == b->rw && a->mincut == b->mincut && a->beta == b->beta;
 }
 static bool update_tuning(pe_engine *e, const char *text) {
