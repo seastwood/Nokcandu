@@ -486,9 +486,22 @@ struct ControllerProfileEditor: View {
         .help("Anything this profile doesn't set comes from the profiles it builds on (the last one wins).")
     }
 
+    /// Layers turned on with a toggle that nothing in them turns off again (PadLayerReach.stuck).
+    var stuckLayerNames: [String] {
+        let m = merged.layers
+        return PadLayerReach.stuck(m).compactMap { m.indices.contains($0) ? m[$0].name : nil }
+    }
+
     var layerBar: some View {
         VStack(alignment: .leading, spacing: 8) {
             layerTabs
+            if !stuckLayerNames.isEmpty {
+                let names = stuckLayerNames
+                Label {
+                    Text("No way out of \(names.map { "“\($0)”" }.joined(separator: ", ")): \(names.count == 1 ? "it's" : "they're") turned on with a toggle, but no button in \(names.count == 1 ? "it" : "them") turns \(names.count == 1 ? "it" : "them") off, goes back to the base layer or to another layer. Give a button in \(names.count == 1 ? "that layer" : "each") its toggle, or Layer → Back to the base layer.")
+                } icon: { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.yellow) }
+                .font(.caption).fixedSize(horizontal: false, vertical: true)
+            }
             FlowRow(spacing: 8) {
             layerColorPicker
             Button { newLayerName = ""; addingLayer = true } label: { Image(systemName: "plus") }

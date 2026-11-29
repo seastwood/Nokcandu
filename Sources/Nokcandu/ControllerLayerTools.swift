@@ -25,6 +25,7 @@ extension ControllerProfileEditor {
         for o in b.press + b.tap + b.hold + b.double + b.togetherOutputs {
             switch o {
             case .layerHold(let n), .layerToggle(let n): if let i = indexOfLayer(named: n) { return i }
+            case .layersOff: return 0
             default: break
             }
         }

@@ -594,7 +594,8 @@ final class ControllerOverlay: NSObject, ObservableObject, NSWindowDelegate {
         for i in PadProfiles.Input.allCases where !i.isVirtual {
             // Beside a button its own name would only add clutter for a stick click; the Steam/guide button reads as ⌂.
             let own = (model.moved.contains(i) && (i == .ls || i == .rs)) ? "" : Self.ownName(i, fam)
-            m.buttons[i] = .init(text: text(i), own: own, toggled: live.toggled.contains(i))
+            m.buttons[i] = .init(text: text(i), own: own, toggled: live.toggled.contains(i),
+                                 tint: PadLayerReach.target(binding(i), layers: p.layers).map(layerHex))
         }
         // A trigger's full pull has no part of its own: it goes on the trigger, underneath (⇊), and a toggle of
         // either rings the trigger.
@@ -663,6 +664,11 @@ final class ControllerOverlay: NSObject, ObservableObject, NSWindowDelegate {
     /// The layer indicator's colour ("#RRGGBB"): the profile's layer that's on, in its own colour or the editor's
     /// colour for its position. nil when it's off or the profile has only its base layer.
     private var shownLayerHex: String?
+    /// A layer's colour: its own, else its tab's.
+    private func layerHex(_ i: Int) -> String {
+        let palette = ControllerProfileEditor.layerPalette, own = DesktopPad.shared.layerColors
+        return (own.indices.contains(i) ? own[i] : nil) ?? palette[i % palette.count]
+    }
     private func currentLayerColor() -> String? {
         guard settings.layerIndicator, let p = DesktopPad.shared.overlayProfile, p.layers.count > 1 else { return nil }
         let i = min(max(0, DesktopPad.shared.overlayLayer), p.layers.count - 1)

@@ -1,0 +1,30 @@
+import XCTest
+@testable import NokcanduCore
+
+final class PadLayerReachTests: XCTestCase {
+    private func b(_ o: PadProfiles.Output) -> PadProfiles.Binding { .as(o) }
+
+    func testTargetsAndBase() {
+        let layers: PadLayerReach.Layers = [("Base", [:]), ("Drive", [:])]
+        XCTAssertEqual(PadLayerReach.target(b(.layerToggle("drive")), layers: layers), 1)
+        XCTAssertEqual(PadLayerReach.target(b(.layerHold("Drive")), layers: layers), 1)
+        XCTAssertEqual(PadLayerReach.target(b(.layersOff), layers: layers), 0)
+        XCTAssertNil(PadLayerReach.target(b(.key(1)), layers: layers))
+    }
+
+    func testStuckLayers() {
+        // Drive is toggled on from the base layer and nothing in it turns it off (back toggles a layer below).
+        var layers: PadLayerReach.Layers = [
+            ("Base", [.back: b(.layerToggle("Drive")), .lb: b(.layerHold("Menu"))]),
+            ("Drive", [.back: b(.key(5))]),
+            ("Menu", [:]),
+        ]
+        XCTAssertEqual(PadLayerReach.stuck(layers), [1], "Menu is only held, so it's never stuck")
+        // The base layer's Back reaches Drive where Drive has none of its own: that toggles it off again.
+        layers[1].bindings = [:]
+        XCTAssertEqual(PadLayerReach.stuck(layers), [])
+        // Back to the base layer gets out too.
+        layers[1].bindings = [.back: b(.key(5)), .start: b(.layersOff)]
+        XCTAssertEqual(PadLayerReach.stuck(layers), [])
+    }
+}

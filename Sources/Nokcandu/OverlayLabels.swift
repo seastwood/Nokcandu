@@ -4,7 +4,11 @@ import NokcanduCore
 
 /// What the overlay's controller shows on its parts while mappings are on.
 struct OverlayMappings: Equatable {
-    struct Cap: Equatable { var text: PadLabel.Text?; var own: String; var toggled: Bool }
+    struct Cap: Equatable {
+        var text: PadLabel.Text?; var own: String; var toggled: Bool
+        /// A button that switches layers: the colour of the layer it goes to (hex), filling the cap.
+        var tint: String? = nil
+    }
     var buttons: [PadProfiles.Input: Cap] = [:]
     var pads: [Int: OverlayPadFace] = [:]
     var sticks: [Int: Cap] = [:]
@@ -21,11 +25,15 @@ enum OverlayLabelImages {
     /// what it's called shows its own name, dimmed. A hold or double tap goes small underneath; a toggle that's on
     /// gets a ring in the highlight colour.
     static func cap(_ c: OverlayMappings.Cap, aspect: CGFloat, highlight: NSColor) -> CGImage? {
-        let key = "cap|\(c.text?.main ?? "")|\(c.text?.around?.joined(separator: ",") ?? "")|\(c.text?.second ?? "")|\(c.text?.toggles == true)|\(c.own)|\(c.toggled)|\(aspect)|\(highlight.hex)"
+        let key = "cap|\(c.text?.main ?? "")|\(c.text?.around?.joined(separator: ",") ?? "")|\(c.text?.second ?? "")|\(c.text?.toggles == true)|\(c.own)|\(c.toggled)|\(c.tint ?? "")|\(aspect)|\(highlight.hex)"
         if let i = cache[key] { return i }
         let h: CGFloat = 160, w = (h * max(0.5, min(3, aspect))).rounded()
         let img = draw(width: w, height: h) { ctx in
             let r = CGRect(x: 0, y: 0, width: w, height: h)
+            if let tint = c.tint {
+                ctx.setFillColor(ControllerOverlay.color(tint).withAlphaComponent(0.7).cgColor)
+                ctx.fillEllipse(in: r.insetBy(dx: 4, dy: 4))
+            }
             if c.toggled {
                 ctx.setStrokeColor(highlight.cgColor); ctx.setLineWidth(10)
                 ctx.strokeEllipse(in: r.insetBy(dx: 8, dy: 8))
