@@ -58,9 +58,8 @@ struct LayerMapView: View {
                 Canvas { ctx, _ in
                     for (p, line) in lines where names.indices.contains(p.a) && names.indices.contains(p.b) {
                         guard let xa = ends[EndKey(tab: p.a, pair: p)], let xb = ends[EndKey(tab: p.b, pair: p)] else { continue }
-                        // One way: the colour of the layer it leads to; both ways: neutral.
-                        let color: Color = line.toA && line.toB ? .secondary : colors[line.toB ? p.b : p.a]
-                        draw(ctx, from: CGPoint(x: xa, y: space), to: CGPoint(x: xb, y: space), height: lift(p), line: line, color: color)
+                        // Each end in its layer's colour, blending along the arc; arrowheads in the colour of the layer they point at.
+                        draw(ctx, from: CGPoint(x: xa, y: space), to: CGPoint(x: xb, y: space), height: lift(p), line: line, colorA: colors[p.a], colorB: colors[p.b])
                     }
                 }
             }
@@ -69,7 +68,7 @@ struct LayerMapView: View {
             HStack(spacing: 12) {
                 legend(dashed: false, text: "Toggle")
                 legend(dashed: true, text: "Hold")
-                Text("Arrowheads point where it leads (both ends: both ways). Coloured as the layer it goes to.").foregroundStyle(.secondary)
+                Text("Arrowheads point where it leads; both ends, both ways.").foregroundStyle(.secondary)
             }
             .font(.caption2)
         }
@@ -102,13 +101,13 @@ struct LayerMapView: View {
     }
 
     /// An arc over the tabs from one layer to another, with an arrowhead at each end it leads to.
-    private func draw(_ ctx: GraphicsContext, from a: CGPoint, to b: CGPoint, height: CGFloat, line: Line, color: Color) {
+    private func draw(_ ctx: GraphicsContext, from a: CGPoint, to b: CGPoint, height: CGFloat, line: Line, colorA: Color, colorB: Color) {
         let top = min(a.y, b.y) - height
         let c1 = CGPoint(x: a.x, y: top), c2 = CGPoint(x: b.x, y: top)
         var path = Path(); path.move(to: a); path.addCurve(to: b, control1: c1, control2: c2)
-        ctx.stroke(path, with: .color(color.opacity(0.85)), style: StrokeStyle(lineWidth: 1.5, dash: line.toggle ? [] : [4, 3]))
+        ctx.stroke(path, with: .linearGradient(Gradient(colors: [colorA.opacity(0.9), colorB.opacity(0.9)]), startPoint: a, endPoint: b), style: StrokeStyle(lineWidth: 1.5, dash: line.toggle ? [] : [4, 3]))
         // Arrowheads point down into the tab, the way the curve meets it.
-        func head(at p: CGPoint) {
+        func head(at p: CGPoint, _ color: Color) {
             var h = Path()
             h.move(to: CGPoint(x: p.x, y: p.y + 1))
             h.addLine(to: CGPoint(x: p.x - 4, y: p.y - 6))
@@ -116,7 +115,7 @@ struct LayerMapView: View {
             h.closeSubpath()
             ctx.fill(h, with: .color(color))
         }
-        if line.toB { head(at: b) }
-        if line.toA { head(at: a) }
+        if line.toB { head(at: b, colorB) }
+        if line.toA { head(at: a, colorA) }
     }
 }
