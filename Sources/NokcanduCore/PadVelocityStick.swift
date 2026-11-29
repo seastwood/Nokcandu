@@ -90,7 +90,8 @@ public struct PadVelocityStick: Sendable {
     public func vector(_ settings: PadSteamTrackpadSettings) -> (x: Double, y: Double) {
         if onEdge, touching {
             let m = hypot(lastX, lastY)
-            if m > 0.01 { return (lastX / m, settings.invertY ? -lastY / m : lastY / m) }
+            let t = settings.edgeTilt
+            if m > 0.01 { return (lastX / m * t, (settings.invertY ? -lastY : lastY) / m * t) }
         }
         let full = Self.fullSpeed(settings)
         var x = vx / full * (settings.velocityXScale ?? 1), y = vy / full * (settings.velocityYScale ?? 1)

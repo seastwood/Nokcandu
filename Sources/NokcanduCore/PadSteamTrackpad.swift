@@ -35,6 +35,9 @@ public struct PadSteamTrackpadSettings: Codable, Hashable, Sendable {
     /// Mouse-like stick: while the finger is on the pad's edge (Edge size), the stick is held all the way over,
     /// pointing from the pad's centre to the finger, so a camera keeps turning at the rim (nil: off).
     public var velocityEdgeHold: Bool?
+    /// How far the stick is held over at the edge, 0.1…1 (nil: all the way).
+    public var velocityEdgeTilt: Double?
+    public var edgeTilt: Double { velocityEdgeTilt.map { $0.isFinite ? min(1, max(0.1, $0)) : 1 } ?? 1 }
     public var velocityMinimum: Double?
     public var velocityResponseMS: Double?
     public var velocityReturnMS: Double?

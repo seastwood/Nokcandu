@@ -27,4 +27,12 @@ final class PadVelocityStickEdgeTests: XCTestCase {
         v.touch(down: true, x: 0, y: 0.95, at: 1.01, settings: s)
         XCTAssertEqual(v.vector(s).y, 0, accuracy: 0.001)
     }
+
+    func testTiltAtTheEdgeSetsHowFar() {
+        var s = settings(true); s.velocityEdgeTilt = 0.6
+        var v = PadVelocityStick()
+        v.touch(down: true, x: 0, y: -0.95, at: 1.0, settings: s)
+        v.touch(down: true, x: 0, y: -0.95, at: 1.01, settings: s)
+        XCTAssertEqual(v.vector(s).y, -0.6, accuracy: 0.001)
+    }
 }
