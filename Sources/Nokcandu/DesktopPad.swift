@@ -1141,8 +1141,8 @@ final class DesktopPad: ObservableObject {
     func watchRealMouse() {
         guard mouseMonitor == nil else { return }
         mouseMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved, .leftMouseDragged, .rightMouseDragged, .otherMouseDragged]) { e in
-            // Our own posted movement carries no hardware source; real devices do.
-            guard let event = e.cgEvent, !PadEventSource.isOwn(event, processID: getpid()) else { return }
+            // Only a real device's movement (PadEventSource.isHardwareMovement): not ours, not another app's.
+            guard let event = e.cgEvent, PadEventSource.isHardwareMovement(event, processID: getpid()) else { return }
             MainActor.assumeIsolated {
                 let runtime = DesktopPad.shared
                 runtime.lastRealMouse = ProcessInfo.processInfo.systemUptime
