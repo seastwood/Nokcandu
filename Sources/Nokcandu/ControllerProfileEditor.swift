@@ -17,6 +17,8 @@ struct ControllerProfileEditor: View {
     let editingContents: URL?
 
     @State var layerIndex = 0
+    /// The layers shown as a map of how they connect, in place of the tabs (remembered for every profile).
+    @AppStorage("controllerLayerMap") var showLayerMap = false
     @State var selection: Part = .input(.a)
     @State private var undoStack: [PadProfiles.Profile] = []
     @State private var redoStack: [PadProfiles.Profile] = []
@@ -486,6 +488,19 @@ struct ControllerProfileEditor: View {
         .help("Anything this profile doesn't set comes from the profiles it builds on (the last one wins).")
     }
 
+    /// The ways between this profile's layers for the layer map (read from the merged profile, as the controller
+    /// does, then placed on this profile's own layers by name).
+    var mapLinks: [PadLayerReach.Link] {
+        let m = merged.layers
+        let own: [Int?] = m.map { entry in
+            entry.name == "Base" && m.first?.name == entry.name ? 0
+                : profile.layers.indices.first { $0 > 0 && profile.layers[$0].name.caseInsensitiveCompare(entry.name) == .orderedSame }
+        }
+        return PadLayerReach.links(m).compactMap { l in
+            guard let a = own[l.from], let b = own[l.to] else { return nil }
+            return PadLayerReach.Link(from: a, to: b, kind: l.kind, back: l.back)
+        }
+    }
     /// Layers turned on with a toggle that nothing in them turns off again (PadLayerReach.stuck).
     var stuckLayerNames: [String] {
         let m = merged.layers
@@ -494,7 +509,12 @@ struct ControllerProfileEditor: View {
 
     var layerBar: some View {
         VStack(alignment: .leading, spacing: 8) {
-            layerTabs
+            if showLayerMap && profile.layers.count > 1 {
+                LayerMapView(names: profile.layers.indices.map { $0 == 0 ? "Base" : profile.layers[$0].name },
+                             colors: profile.layers.indices.map(layerColor), links: mapLinks, selection: $layerIndex)
+            } else {
+                layerTabs
+            }
             if !stuckLayerNames.isEmpty {
                 let names = stuckLayerNames
                 Label {
@@ -504,6 +524,10 @@ struct ControllerProfileEditor: View {
             }
             FlowRow(spacing: 8) {
             layerColorPicker
+            Toggle(isOn: $showLayerMap) { Label("Layer map", systemImage: "point.3.connected.trianglepath.dotted") }
+                .toggleStyle(.button)
+                .disabled(profile.layers.count < 2)
+                .help("Show the layers as a map of how they connect (which buttons lead where, one way or both), in place of the tabs. Click a layer to edit it.")
             Button { newLayerName = ""; addingLayer = true } label: { Image(systemName: "plus") }
                 .help("Add a layer").disabled(profile.layers.count >= 8)
             Menu("Import Layer") {

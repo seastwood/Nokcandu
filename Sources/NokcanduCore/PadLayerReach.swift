@@ -64,4 +64,64 @@ public enum PadLayerReach {
         }
         return false
     }
+
+    // MARK: The map
+
+    /// One way between two layers on the layer map.
+    public struct Link: Equatable, Hashable, Sendable {
+        public enum Kind: String, Sendable { case hold, toggle }
+        public let from: Int, to: Int, kind: Kind
+        /// Also goes back from `to` to `from`: letting go of a hold, the layer turning itself off, a toggle of
+        /// `from`, or Back to the base layer (when `from` is the base layer).
+        public let back: Bool
+        public init(from: Int, to: Int, kind: Kind, back: Bool) { self.from = from; self.to = to; self.kind = kind; self.back = back }
+    }
+
+    /// What each button does in a layer: its own setting, else the base layer's (as with nothing else held).
+    private static func effective(_ l: Int, _ layers: Layers) -> [PadProfiles.Input: PadProfiles.Binding] {
+        var e = layers[0].bindings
+        if l > 0 { for (k, v) in layers[l].bindings { e[k] = v } }
+        return e
+    }
+
+    /// The ways between layers, one per direction: from each layer, every layer a button in it holds or toggles
+    /// on (a toggle wins over a hold to the same layer), each marked if it also leads back. The map draws a pair
+    /// of layers as one line with an arrow at each end it reaches. Back to the base layer counts as a way
+    /// to the base layer from any layer that has it. A layer's own toggle (turning itself off) isn't a link of
+    /// its own: it's the way back on the link that turned it on.
+    public static func links(_ layers: Layers) -> [Link] {
+        guard layers.count > 1 else { return [] }
+        let eff = layers.indices.map { effective($0, layers) }
+        func outs(_ l: Int) -> [PadProfiles.Output] { eff[l].values.flatMap(outputs) }
+        var ways: [Int: [Int: Link.Kind]] = [:]       // from → to → kind
+        var toBase = Set<Int>()
+        for l in layers.indices {
+            for o in outs(l) {
+                switch o {
+                case .layerToggle(let n):
+                    if let m = index(n, layers), m != l, m > 0 { ways[l, default: [:]][m] = .toggle }
+                case .layerHold(let n):
+                    if let m = index(n, layers), m != l, m > 0, ways[l]?[m] == nil { ways[l, default: [:]][m] = .hold }
+                case .layersOff:
+                    if l > 0 { toBase.insert(l) }
+                default: break
+                }
+            }
+        }
+        func turnsItselfOff(_ l: Int) -> Bool {
+            outs(l).contains { if case .layerToggle(let n) = $0 { return index(n, layers) == l }; return false }
+        }
+        func goes(_ a: Int, _ b: Int) -> Bool { ways[a]?[b] != nil || (b == 0 && toBase.contains(a)) }
+        func returns(_ from: Int, _ to: Int, _ kind: Link.Kind) -> Bool {
+            kind == .hold || turnsItselfOff(to) || goes(to, from)
+        }
+        var out: [Link] = []
+        for a in layers.indices {
+            for (b, kind) in (ways[a] ?? [:]).sorted(by: { $0.key < $1.key }) {
+                out.append(Link(from: a, to: b, kind: kind, back: returns(a, b, kind)))
+            }
+            if a > 0, toBase.contains(a) { out.append(Link(from: a, to: 0, kind: .toggle, back: false)) }
+        }
+        return out
+    }
 }

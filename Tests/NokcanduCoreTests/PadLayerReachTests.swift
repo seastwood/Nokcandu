@@ -40,4 +40,22 @@ final class PadLayerReachTests: XCTestCase {
         layers[1].bindings = [.rb: b(.key(3))]
         XCTAssertEqual(PadLayerReach.stuck(layers), [2])
     }
+
+    func testLinksForTheMap() {
+        let layers: PadLayerReach.Layers = [
+            ("Base", [.back: b(.layerToggle("Base copy")), .lb: b(.layerHold("layer 1"))]),
+            ("layer 1", [:]),
+            ("layer 2", [.rb: b(.layersOff)]),
+            ("Base copy", [.back: b(.key(5)), .rpc1: b(.layerHold("layer 2"))]),
+        ]
+        let links = Set(PadLayerReach.links(layers))
+        // Base → Base copy by toggle, no way back from Base copy itself (its Back is a key).
+        XCTAssertTrue(links.contains(.init(from: 0, to: 3, kind: .toggle, back: false)))
+        // Base → layer 1 by hold: back on release. Base copy inherits the base layer's LB, so it holds layer 1 too.
+        XCTAssertTrue(links.contains(.init(from: 0, to: 1, kind: .hold, back: true)))
+        XCTAssertTrue(links.contains(.init(from: 3, to: 1, kind: .hold, back: true)))
+        // Base copy → layer 2 by hold; layer 2 → Base by Back to the base layer.
+        XCTAssertTrue(links.contains(.init(from: 3, to: 2, kind: .hold, back: true)))
+        XCTAssertTrue(links.contains(.init(from: 2, to: 0, kind: .toggle, back: false)))
+    }
 }
