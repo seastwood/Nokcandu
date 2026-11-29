@@ -527,7 +527,7 @@ struct ControllerProfileEditor: View {
             Toggle(isOn: $showLayerMap) { Label("Layer map", systemImage: "point.3.connected.trianglepath.dotted") }
                 .toggleStyle(.button)
                 .disabled(profile.layers.count < 2)
-                .help("Show the layers as a map of how they connect (which buttons lead where, one way or both), in place of the tabs. Click a layer to edit it.")
+                .help("Draw how the layers connect above the tabs: an arc for every way between two layers, with arrowheads showing one way or both. The tabs work as before.")
             Button { newLayerName = ""; addingLayer = true } label: { Image(systemName: "plus") }
                 .help("Add a layer").disabled(profile.layers.count >= 8)
             Menu("Import Layer") {
