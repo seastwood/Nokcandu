@@ -10,6 +10,8 @@ struct CreditsSettings: View {
         let license: String
         let site: String
         var donate: [(String, String)] = []
+        /// Its license notice, shown in full (for material taken into Nokcandu itself, not just used).
+        var notice: String? = nil
         var id: String { name }
     }
 
@@ -18,6 +20,9 @@ struct CreditsSettings: View {
         let projects: [Project]
         var id: String { title }
     }
+
+    /// The MIT license's permission notice, as it appears under each project's copyright lines.
+    static let mitPermission = "Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the \"Software\"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE."
 
     static let groups: [Group] = [
         Group(title: "Running Windows games", projects: [
@@ -72,7 +77,8 @@ struct CreditsSettings: View {
                     site: "https://areweanticheatyet.com"),
             Project(name: "PadSight", by: "Talaria Software LLC; based on VSCView by John Klein (Nielk1)",
                     what: "The Steam Controller (2015) outline the controller overlay draws.", license: "MIT",
-                    site: "https://github.com/80sFauxstalgia/padsight"),
+                    site: "https://github.com/80sFauxstalgia/padsight",
+                    notice: "Copyright (c) 2018-2021 John Klein\nCopyright (c) 2026 Talaria Software LLC\n\n" + mitPermission),
             Project(name: "VSCView", by: "John Klein (Nielk1)",
                     what: "Controller layouts PadSight's outline is based on.", license: "MIT",
                     site: "https://github.com/Nielk1/VSCView"),
@@ -151,6 +157,13 @@ struct CreditsSettings: View {
                 }
                 Text(p.by).font(.caption).foregroundStyle(.secondary)
                 Text(p.what).font(.callout).fixedSize(horizontal: false, vertical: true)
+                if let notice = p.notice {
+                    DisclosureGroup("License notice") {
+                        Text(notice).font(.caption2).foregroundStyle(.secondary).textSelection(.enabled)
+                            .fixedSize(horizontal: false, vertical: true).padding(.top, 2)
+                    }
+                    .font(.caption)
+                }
             }
             Spacer(minLength: 8)
             VStack(alignment: .trailing, spacing: 6) {

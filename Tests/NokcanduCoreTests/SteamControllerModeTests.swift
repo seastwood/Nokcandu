@@ -44,4 +44,13 @@ final class SteamControllerModeTests: XCTestCase {
         XCTAssertEqual(SteamControllerMode.logoBrightness(500)[3], 100)
         XCTAssertEqual(SteamControllerMode.logoBrightness(-3)[3], 0)
     }
+
+    func testSteamControllerBatteryStatusReport() {
+        var r = [UInt8](repeating: 0, count: 64)
+        r[0] = 1; r[2] = 4; r[3] = 11; r[12] = 0x10; r[13] = 0x0B; r[14] = 37
+        let b = SteamControllerTransport.battery(r)
+        XCTAssertEqual(b?.percent, 37); XCTAssertEqual(b?.millivolts, 0x0B10)
+        r[14] = 200; XCTAssertNil(SteamControllerTransport.battery(r), "out of range")
+        r[14] = 37; r[2] = 1; XCTAssertNil(SteamControllerTransport.battery(r), "an input report isn't a battery report")
+    }
 }

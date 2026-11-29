@@ -25,6 +25,14 @@ public enum SteamControllerTransport: String, Sendable {
         return false
     }
     public enum Event: Equatable { case disconnected, connected }
+    /// The original Steam Controller's battery status (report type 4, sent now and then by the wireless
+    /// controller): its charge in percent (byte 14) and its batteries' voltage in millivolts (bytes 12–13, little
+    /// endian), as Linux's hid-steam reads them. Nil for anything else or a value out of range.
+    public static func battery(_ bytes: [UInt8]) -> (percent: Int, millivolts: Int)? {
+        guard bytes.count >= 15, bytes[0] == 1, bytes[1] == 0, bytes[2] == 4, bytes[14] <= 100 else { return nil }
+        return (Int(bytes[14]), Int(bytes[12]) | Int(bytes[13]) << 8)
+    }
+
     public static func event(_ bytes: [UInt8]) -> Event? {
         guard bytes.count >= 5, bytes[0] == 1, bytes[1] == 0, bytes[2] == 3,
               bytes[3] >= 1, Int(bytes[3]) + 4 <= bytes.count else { return nil }

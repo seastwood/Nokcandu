@@ -291,15 +291,25 @@ final class SteamControllerUSB: ObservableObject {
             // remote-controller identity: recovery is keyed by the queried remote digest.
             outputGate.cancel(); radioFingerprint = nil; modeLease = nil; device = nil; active = nil; session = UUID(); reset()
             status = "Steam Controller disconnected"
+            batteryPercent = nil
         }
         chooseController()
     }
+    /// The wireless original Steam Controller's battery, in percent (nil: not reported yet, or not connected).
+    @Published private(set) var batteryPercent: Int? {
+        didSet { if batteryPercent != oldValue { ControllerDevices.shared.batteriesChanged() } }
+    }
     private func report(_ bytes: [UInt8], from channel: Channel) {
         guard channels[registryID(channel.device)] === channel else { return }
+        if let b = SteamControllerTransport.battery(bytes) {
+            if active === channel { batteryPercent = b.percent }
+            return
+        }
         if channel.transport == .receiver, let event = SteamControllerTransport.event(bytes) {
             if event == .disconnected, active === channel {
                 outputGate.cancel(); radioFingerprint = nil; modeLease = nil; device = nil; active = nil; session = UUID(); feedback.reset(); reset()
                 status = "Wireless controller disconnected — outputs released; receiver still connected"
+                batteryPercent = nil
             } else if event == .connected, device == nil { chooseController() }
             return
         }
@@ -362,6 +372,7 @@ final class SteamControllerUSB: ObservableObject {
         // letting go, and then only let go of held input. Taking the controller over again on every stall
         // (November 15, 2026, the first Bluetooth test) briefly interrupted it twice in a few seconds.
         let bluetooth = active?.transport == .bluetooth
+        let wasAtRest = stream.state?.isAtRest ?? true
         guard stream.expire(at:ProcessInfo.processInfo.systemUptime, after: bluetooth ? 1.0 : 0.3) else { return }
         reset(); feedback.reset()
         if active?.model == .steam2026 {
@@ -378,7 +389,10 @@ final class SteamControllerUSB: ObservableObject {
             // Release stale actions promptly, but retain verified capture through a short radio gap.
             // Reports resume on this channel immediately. Disconnects and settings checks still revoke
             // capture, including a remote that stops answering without a disconnect notification.
-            status = "Wireless input paused — outputs released; waiting for input"
+            // At rest, the wireless controller just stops sending (put down, nothing touched): nothing to let go
+            // of, and nothing worth a log line (thousands a day, November 28, 2026). A pause while something was
+            // held is logged as such: that one interrupts what the player was doing.
+            if !wasAtRest { status = "Wireless input paused while held — outputs released; waiting for input" }
         } else {
             // A cable pulled and plugged back in can come back as the same or a new connection without a
             // removal notice. Let go of the silent one so the controller is taken over again; its recovery

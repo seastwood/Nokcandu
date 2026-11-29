@@ -19,6 +19,12 @@ public struct SteamControllerReport {
         /// The report's own axes (the 2026 controller's gyro y is flipped to match the original's). Use `sdlGyro` and
         /// `sdlAcceleration` for anything that needs to know which way is which.
         public var gyro: [Float], acceleration: [Float]
+        /// Nothing held: no button, no thumb on a pad, triggers and stick at rest. A controller put down sends
+        /// nothing for a while; letting go of such a state changes nothing.
+        public var isAtRest: Bool {
+            buttons.isEmpty && !leftTouch && !rightTouch && leftTrigger < 0.05 && rightTrigger < 0.05
+                && abs(stick.x) < 0.2 && abs(stick.y) < 0.2
+        }
         /// The motion in SDL's axes, which the pad engine and the overlay use: x right, y out of the face, z towards
         /// the player. SDL (SDL_hidapi_steam.c, _steam_triton.c) reports Steam Controllers' gyro as the report's
         /// (x, z, y) and the accelerometer as (x, z, −y): the report's y runs along the controller, its z out of the

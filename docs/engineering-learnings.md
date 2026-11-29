@@ -1076,3 +1076,8 @@ Undo: turn off "Switch Pro Controller Home light" in the Controllers panel; turn
 - App-switch grace (`ControllerTakeover.switchGrace`) covers every taken controller.
 - Open: lights while a controller is taken. macOS sets light bars and player lights through GameController, which has no controller while Nokcandu holds it, so layer colours and player lights stop on a taken DualSense or DualShock 4 (the Switch Pro's are now sent directly). Needs output reports per SDL's PS4/PS5 drivers, tested on the hardware.
 
+
+## Two polish findings (November 28, 2026)
+
+- **"Application performed a reentrant operation in its NSTableView delegate."** Seen in the release check's screen test (12 per run) and in the app's own log (at launch and now and then). A breakpoint on NSLog shows it's raised entirely inside AppKit and SwiftUI: `OutlineListCoordinator.diffRows` → `-[NSTableView endUpdates]` → `NSTableRowHeightData _cacheRowSpansInRange:` re-entering itself while estimating row heights. No Nokcandu code is on the stack, so there is nothing of ours to change; it's SwiftUI's List on macOS (rows of differing heights). Recheck when AppKit turns it into an assertion.
+- **Wireless Steam Controller "pauses".** The receiver sends nothing while the controller sits untouched, so the 0.3 s silence check fired thousands of times a day ("Wireless input paused — outputs released"). At rest there's nothing to let go of: such a pause is no longer logged. A pause while something is held is still released (the safeguard against stuck input when the radio drops) and is logged as "paused while held", so if one ever interrupts play the log shows it. Not changed: the release itself, since dropping it could leave input held when a controller vanishes without a disconnect event.

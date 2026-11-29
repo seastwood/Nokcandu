@@ -376,8 +376,14 @@ final class ControllerDevices: ObservableObject {
     @Published private(set) var batteries: [String: Battery] = [:]
     /// Controllers already warned about a low battery (until it's charged above 25%).
     private var warnedLow: Set<String> = []
+    /// A controller Nokcandu reads itself reported a new battery level.
+    func batteriesChanged() { readBatteries() }
     private func readBatteries() {
         var next: [String: Battery] = [:]
+        // The original Steam Controller (AA batteries, no charging) reports its own, read by Nokcandu.
+        if let p = SteamControllerUSB.shared.batteryPercent, let c = connected.first(where: { $0.sources.contains("steam") }) {
+            next[c.key] = Battery(level: Double(p) / 100, charging: false)
+        }
         for c in connected {
             guard let gc = gameController(for: c.key), let b = gc.battery, b.batteryState != .unknown || b.batteryLevel > 0 else { continue }
             next[c.key] = Battery(level: Double(b.batteryLevel), charging: b.batteryState == .charging || b.batteryState == .full)
