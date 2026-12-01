@@ -37,7 +37,7 @@
 - **Steam Controller (2015 and 2026), read directly:** both trackpads (mouse, trackball, stick, mouse-like stick, scroll wheel, zones), back grips, gyro and haptics. No Steam needed.
 - **Emulated controllers:** present any controller as an Xbox, DualShock 4 or Switch Pro Controller, with your mappings applied.
 - **Streaming client** for Sunshine, Apollo and GameStream hosts: H.264, HEVC and AV1 up to 120 fps, your controller profile, keyboard, mouse and Mac microphone sent to the PC.
-- **Windows games as Mac apps,** built on Wine: install from a disc, installer, folder, Steam, GOG, Epic, Amazon or Battle.net, keep them on an external drive, and fix them with one click.
+- **Windows games as Mac apps (experimental),** built on Wine: install from a disc, installer, folder, Steam, GOG, Epic, Amazon or Battle.net, keep them on an external drive, and fix them with one click.
 
 ## How the remapper works
 
