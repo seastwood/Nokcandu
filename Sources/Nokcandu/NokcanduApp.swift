@@ -639,13 +639,39 @@ struct RunningDot: View {
 struct RunningStrip: View {
     @EnvironmentObject var model: AppModel
     @ObservedObject var streams = StreamsModel.shared
+    @ObservedObject var pad = DesktopPad.shared
     private let limit = 6
 
     var body: some View {
         let running = model.runningApps
-        if !running.isEmpty || streams.running != nil {
+        let profile = model.remappingEnabled ? pad.played : nil
+        if !running.isEmpty || streams.running != nil || profile != nil {
             HStack(spacing: 6) {
-                Text("Running").font(.caption).foregroundStyle(.secondary)
+                if let profile {
+                    // The controller profile in use: one click opens it.
+                    Button { openProfile(profile.id) } label: {
+                        HStack(spacing: 4) {
+                            // The same picture as the profile's row in the sidebar.
+                            Group {
+                                if let family = profile.icon { ControllerIcon(family: family, width: 20) }
+                                else { Image(systemName: "gamecontroller").font(.system(size: 13)).foregroundStyle(Color.accentColor) }
+                            }.frame(width: 20, height: 16)
+                            Text(profile.name).font(.caption.weight(.medium)).lineLimit(1).truncationMode(.tail).frame(maxWidth: 140, alignment: .leading)
+                        }
+                        .padding(.horizontal, 7).frame(height: 22)
+                        .background(Color.accentColor.opacity(0.14), in: RoundedRectangle(cornerRadius: 5))
+                    }
+                    .buttonStyle(.plain)
+                    .help("Controller profile in use: \(profile.name) (\(profile.where)). Click to edit it.")
+                    .accessibilityLabel("Controller profile \(profile.name), in use \(profile.where). Edit")
+                    .contextMenu {
+                        Button("Edit \(profile.name)") { openProfile(profile.id) }
+                        Divider()
+                        Button(pad.enabled ? "Turn Controller Profiles Off" : "Turn Controller Profiles On") { pad.enabled.toggle() }
+                    }
+                    if !running.isEmpty || streams.running != nil { Divider().frame(height: 16) }
+                }
+                if !running.isEmpty || streams.running != nil { Text("Running").font(.caption).foregroundStyle(.secondary) }
                 if streams.running != nil {
                     let name = streams.streamName ?? "Stream"
                     Button { streams.showStream() } label: {
@@ -693,6 +719,12 @@ struct RunningStrip: View {
             .accessibilityElement(children: .contain)
             .accessibilityLabel("Running now")
         }
+    }
+
+    func openProfile(_ id: String) {
+        model.sidebarTab = .profiles
+        model.profileSelection = "pad:" + id
+        NSApp.activate()
     }
 
     func show(_ g: InstalledGame) {

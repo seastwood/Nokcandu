@@ -278,7 +278,9 @@ final class OverlayControllerModel {
     func colors(body: NSColor, buttons: NSColor, highlight: NSColor, bodyFill: CGImage? = nil, buttonFill: CGImage? = nil) {
         bodyMaterial.diffuse.contents = bodyFill ?? body
         panelMaterial.diffuse.contents = bodyFill ?? body.blended(withFraction: 0.12, of: .white) ?? body
-        let inks = (body.labelInk, buttons.labelInk)
+        // Body labels are judged on what they're drawn over: the lighter centre panel where the controller has one.
+        let face = layout.panel == nil ? body : body.blended(withFraction: 0.12, of: .white) ?? body
+        let inks = (face.labelInk, buttons.labelInk)
         let relabel = self.highlight != highlight || inks.0 != bodyInk || inks.1 != buttonInk
         buttonColor = buttons; self.buttonFill = buttonFill; self.highlight = highlight
         (bodyInk, buttonInk) = inks

@@ -129,7 +129,7 @@ struct StreamProfileIcon: View {
     }
 
     private var symbol: String {
-        if size.width <= 40 { return profile.route.isRemote ? "globe" : "play.tv" }
+        if size.width <= 40 { return "play.tv" }
         return profile.appName?.localizedCaseInsensitiveContains("desktop") == true ? "menubar.dock.rectangle" : "gamecontroller"
     }
 }

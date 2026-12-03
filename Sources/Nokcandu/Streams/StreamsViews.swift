@@ -110,19 +110,13 @@ struct StreamsSidebar: View {
         let app = p.appName ?? "No app chosen"
         return HStack(spacing: 10) {
             StreamProfileIcon(profile: p, host: h, size: CGSize(width: 28, height: 28))
-                .overlay(alignment: .topTrailing) {
-                    if p.route.isRemote, StreamIconStore.shared.image(for: p, host: h) != nil {
-                        Image(systemName: "globe").font(.system(size: 9, weight: .semibold)).foregroundStyle(.white)
-                            .padding(1.5).background(Circle().fill(Color.accentColor)).offset(x: 3, y: -3)
-                            .help("Streams over the internet")
-                    }
-                }
                 .overlay(alignment: .bottomTrailing) {
                     if running { Circle().fill(.green).frame(width: 9, height: 9).overlay(Circle().stroke(Color(nsColor: .windowBackgroundColor), lineWidth: 2)).offset(x: 2, y: 2) }
                 }
             VStack(alignment: .leading, spacing: 1) {
                 Text(p.name).font(.headline).lineLimit(1)
-                Text(running ? "Streaming" : app).font(.caption).foregroundStyle(running ? AnyShapeStyle(.green) : AnyShapeStyle(.secondary)).lineLimit(1)
+                // A profile set to connect over the internet says so in words (it used to be a globe on the icon).
+                Text(running ? "Streaming" : p.route.isRemote ? "\(app) · over the internet" : app).font(.caption).foregroundStyle(running ? AnyShapeStyle(.green) : AnyShapeStyle(.secondary)).lineLimit(1)
             }
         }
         .padding(.vertical, 2)

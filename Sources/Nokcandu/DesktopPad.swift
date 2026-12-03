@@ -81,6 +81,9 @@ final class DesktopPad: ObservableObject {
     /// The profile applying right now (nil: none), and where it applies.
     @Published private(set) var activeID: String?
     @Published private(set) var activeWhere = ""
+    /// The profile applying to what's being played (a game, an app, a stream, Everywhere), kept while Nokcandu's own
+    /// window is in front, so the toolbar can show it and open it with one click. nil: none.
+    @Published private(set) var played: (id: String, name: String, where: String, icon: Controllers.Family??)?
     @Published private(set) var trusted = AXIsProcessTrusted()
 
     @Published var diagnosticsEnabled = false { didSet {
@@ -422,6 +425,12 @@ final class DesktopPad: ObservableObject {
         if chosen != nil && !trusted && !streaming { status = "Needs Accessibility permission" }
         let wherePlaying: String = everywhereID != nil && chosen?.id == everywhereID ? "Everywhere" : g?.name ?? (rules[id] != nil ? (front?.localizedName ?? "") : "On the Mac")
         if activeID != chosen?.id { activeID = chosen?.id }
+        let nokcanduInFront = front?.processIdentifier == getpid()
+        if !enabled && !streaming { if played != nil { played = nil } }
+        else if !nokcanduInFront || (chosen != nil && chosen?.id == everywhereID) {
+            let next = chosen.map { (id: $0.id, name: $0.name, where: streaming ? "Stream" : wherePlaying, icon: ControllerIcon.chosen($0)) }
+            if next?.id != played?.id || next?.name != played?.name || next?.where != played?.where || next?.icon != played?.icon { played = next }
+        }
         // A profile that presents its controller as another one to Mac apps too: a virtual controller, while a Mac app
         // (not a Nokcandu Windows game, whose Wine driver presents it) is in front and no stream is.
         let macIdentity = chosen.flatMap { p -> PresentedController? in

@@ -55,7 +55,7 @@ enum OverlayLabelImages {
                     fit(t.main, in: r.insetBy(dx: w * 0.12, dy: h * 0.18), weight: .bold, color: text)
                 }
             } else {
-                fit(c.own, in: r.insetBy(dx: w * 0.2, dy: h * 0.24), weight: .semibold, color: text.withAlphaComponent(0.38))
+                fit(c.own, in: r.insetBy(dx: w * 0.2, dy: h * 0.24), weight: .semibold, color: text.withAlphaComponent(0.5))
             }
         }
         cache[key] = img; trim()
@@ -137,7 +137,7 @@ enum OverlayLabelImages {
         var size = box.height
         var attrs: [NSAttributedString.Key: Any] = [:]
         // A soft halo in the opposite tone, so black text reads on light parts and white on dark ones.
-        let shadow = NSShadow(); shadow.shadowColor = (color.luminance > 0.5 ? NSColor.black : NSColor.white).withAlphaComponent(color.luminance > 0.5 ? 0.7 : 0.55)
+        let shadow = NSShadow(); shadow.shadowColor = (color.luminance > 0.5 ? NSColor.black : NSColor.white).withAlphaComponent(color.luminance > 0.5 ? 0.7 : 0.6)
         shadow.shadowBlurRadius = 4; shadow.shadowOffset = .zero
         var measured = CGSize.zero
         while size > 6 {
@@ -158,8 +158,10 @@ extension NSColor {
         func lin(_ v: CGFloat) -> CGFloat { v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4) }
         return 0.2126 * lin(c.redComponent) + 0.7152 * lin(c.greenComponent) + 0.0722 * lin(c.blueComponent)
     }
-    /// Text that reads on this colour: black on light colours, white on dark ones.
-    var labelInk: NSColor { luminance > 0.36 ? .black : .white }
+    /// Text that reads on this colour: black on light colours, white on dark ones. 0.179 is where black and white
+    /// text have equal contrast (WCAG); above it black reads better. Mid greys, which lighting makes look lighter
+    /// still on the overlay, get black.
+    var labelInk: NSColor { luminance > 0.179 ? .black : .white }
     var hex: String {
         guard let c = usingColorSpace(.sRGB) else { return "?" }
         return String(format: "%02X%02X%02X", Int(c.redComponent * 255), Int(c.greenComponent * 255), Int(c.blueComponent * 255))
