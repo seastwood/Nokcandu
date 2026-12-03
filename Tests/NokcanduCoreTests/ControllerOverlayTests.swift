@@ -8,6 +8,19 @@ final class ControllerOverlayTests: XCTestCase {
 
     private func angle(_ q: simd_quatf) -> Float { 2 * acos(min(1, abs(q.real))) * 180 / .pi }
 
+    func testGradientsAreOptionalAndKeptInRange() throws {
+        let old = try JSONDecoder().decode(ControllerOverlaySettings.self, from: Data(##"{"bodyColor":"#112233"}"##.utf8))
+        XCTAssertNil(old.bodyGradient); XCTAssertNil(old.buttonGradient)
+        var s = ControllerOverlaySettings()
+        s.bodyGradient = .init(colors: ["#FF0000", "#00FF00", "#0000FF"], angle: 45)
+        let back = try JSONDecoder().decode(ControllerOverlaySettings.self, from: JSONEncoder().encode(s))
+        XCTAssertEqual(back.bodyGradient?.colors.count, 3); XCTAssertEqual(back.bodyGradient?.angle, 45)
+        let odd = ControllerOverlaySettings.Gradient(colors: ["#FF0000", "nonsense", "#1", "#2", "#3", "#4", "#5", "#6", "#7"], angle: -90)
+        XCTAssertEqual(odd.colors.count, 2); XCTAssertEqual(odd.angle, 270)
+        let many = ControllerOverlaySettings.Gradient(colors: Array(repeating: "#ABCDEF", count: 9))
+        XCTAssertEqual(many.colors.count, 6)
+    }
+
     func testStartsAtRestFacingTheFront() {
         var m = ControllerOverlayMotion()
         m.update(gyro: [0, 0, 0], acceleration: flat, at: 0)

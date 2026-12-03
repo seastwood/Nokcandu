@@ -1,5 +1,12 @@
 # Engineering learnings
 
+## Overlay parts: SCNBox can't round a thin slab's corners (December 2)
+
+`SCNBox.chamferRadius` is limited to half the smallest dimension, so a 0.03-thick trackpad could never get visibly
+rounded corners. Square pads are now an extruded rounded rectangle (`roundedSlab`), laid flat on a child node so the
+part's own node keeps y up for labels, dots and presses. Overlay labels choose black or white ink from the luminance of
+the surface they sit on (body labels vs part labels), a gradient's average standing in for its colour.
+
 ## Stock Sunshine: no mid-stream bitrate, trigger effects need its Virtual HID Driver (December 2)
 
 Stock LizardByte Sunshine's nvhttp registers serverinfo, pair, applist, appasset, launch, resume and cancel only: there

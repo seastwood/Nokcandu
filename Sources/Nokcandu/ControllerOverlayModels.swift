@@ -30,6 +30,11 @@ final class OverlayControllerModel {
     private var pads: [Pad] = []
     private var triggers: [Trigger] = []
     private var buttonColor = NSColor.darkGray, highlight = NSColor.systemBlue
+    /// The buttons' gradient texture, when they have one (buttonColor is then its average, for lighting up).
+    private var buttonFill: CGImage?
+    /// Labels written on the body rather than on a part, and the text colour that reads on each.
+    private var bodyLabelNodes = Set<ObjectIdentifier>()
+    private var bodyInk = NSColor.white, buttonInk = NSColor.white
 
     private struct Button { let node: SCNNode; let material: SCNMaterial; let rest: SIMD3<Float>; let travel: SIMD3<Float> }
     private struct Stick { let side: Int; let pivot: SCNNode; let material: SCNMaterial; let rest: SIMD3<Float> }
@@ -89,13 +94,22 @@ final class OverlayControllerModel {
         let m = SCNMaterial()
         m.lightingModel = .blinn
         m.specular.contents = NSColor(white: 0.3, alpha: 1)
-        m.diffuse.contents = buttonColor
+        m.diffuse.contents = buttonFill ?? buttonColor
         buttonMaterials.append(m)
         return m
     }
 
     private func node(_ g: SCNGeometry, _ m: SCNMaterial, at p: SIMD3<Float>, turn: Float = 0) -> SCNNode {
         g.materials = [m]
+        if g is SCNShape {
+            // Extruded shapes are drawn in x/y: laid flat on a child, so the returned node keeps y up like the rest.
+            let holder = SCNNode(); holder.simdPosition = p
+            if turn != 0 { holder.simdEulerAngles.y = turn }
+            let flat = SCNNode(geometry: g); flat.simdEulerAngles.x = -.pi / 2
+            holder.addChildNode(flat)
+            root.addChildNode(holder)
+            return holder
+        }
         let n = SCNNode(geometry: g); n.simdPosition = p
         if turn != 0 { n.simdEulerAngles.y = turn }
         root.addChildNode(n)
@@ -148,8 +162,9 @@ final class OverlayControllerModel {
                 well = SCNCylinder(radius: CGFloat(r * 1.1), height: 0.02)
             case .rect(let w, let l):
                 round = false; reach = .init(w / 2 * 0.9, l / 2 * 0.9)
-                g = SCNBox(width: CGFloat(w), height: 0.03, length: CGFloat(l), chamferRadius: CGFloat(min(w, l) * 0.12))
-                well = SCNBox(width: CGFloat(w * 1.08), height: 0.02, length: CGFloat(l + w * 0.08), chamferRadius: CGFloat(min(w, l) * 0.14))
+                // Corners rounded like the real pads (a box can only round them as far as half its thickness).
+                g = Self.roundedSlab(w, l, corner: min(w, l) * layout.padCorner, thickness: 0.03)
+                well = Self.roundedSlab(w * 1.08, l + w * 0.08, corner: min(w, l) * (layout.padCorner + 0.02), thickness: 0.02)
             }
             // Above the centre panel where they overlap it, so a press never sinks the face into it.
             let lift: Float = layout.panel == nil ? 0 : 0.016
@@ -164,7 +179,7 @@ final class OverlayControllerModel {
             pads.append(Pad(side: side, click: click, disc: disc, dot: dn, material: m, rest: p, reach: reach, round: round, turn: turn))
         case let .bumper(input, at, width):
             let g = SCNBox(width: CGFloat(width), height: 0.13, length: 0.2, chamferRadius: 0.06)
-            let p = SIMD3(at.x, 0.08, at.y), m = material()
+            let p = SIMD3(at.x, 0.08 + layout.bumperLift, at.y), m = material()
             let n = node(g, m, at: p)
             buttons[input, default: []].append(Button(node: n, material: m, rest: p, travel: SIMD3(0, 0, 0.03)))
             if !moved.contains(input) { capLabels[input, default: []].append(labelPlane(width * 0.7, 0.17, on: n, y: 0.068)) }
@@ -194,8 +209,20 @@ final class OverlayControllerModel {
         case let .label(input, at, width, length):
             let n = SCNNode(); n.simdPosition = SIMD3(at.x, top + at.y, at.z)
             root.addChildNode(n)
-            capLabels[input, default: []].append(labelPlane(width, length, on: n, y: 0))
+            let label = labelPlane(width, length, on: n, y: 0)
+            bodyLabelNodes.insert(ObjectIdentifier(label.node))
+            capLabels[input, default: []].append(label)
         }
+    }
+
+    /// A flat rounded rectangle lying on the face (width along x, length along z), centred like an SCNBox.
+    private static func roundedSlab(_ w: Float, _ l: Float, corner: Float, thickness: Float) -> SCNGeometry {
+        let r = CGFloat(min(corner, min(w, l) / 2 - 0.001))
+        let path = NSBezierPath(roundedRect: NSRect(x: -CGFloat(w) / 2, y: -CGFloat(l) / 2, width: CGFloat(w), height: CGFloat(l)), xRadius: r, yRadius: r)
+        path.flatness = 0.005
+        let shape = SCNShape(path: path, extrusionDepth: CGFloat(thickness))
+        shape.chamferRadius = CGFloat(thickness * 0.3); shape.chamferMode = .front
+        return shape
     }
 
     /// A flat label lying on a part's top (texture up = away from the player), drawn over it and unlit.
@@ -229,10 +256,13 @@ final class OverlayControllerModel {
         }
         for (input, list) in capLabels {
             let cap = m?.buttons[input]
-            for l in list { set(l.node, cap.flatMap { OverlayLabelImages.cap($0, aspect: l.aspect, highlight: highlight) }) }
+            for l in list {
+                let ink = bodyLabelNodes.contains(ObjectIdentifier(l.node)) ? bodyInk : buttonInk
+                set(l.node, cap.flatMap { OverlayLabelImages.cap($0, aspect: l.aspect, highlight: highlight, ink: ink) })
+            }
         }
-        for (side, n) in padLabels { set(n, m?.pads[side].flatMap { OverlayLabelImages.pad($0, highlight: highlight) }) }
-        for (side, l) in stickLabels { set(l.node, m?.sticks[side].flatMap { OverlayLabelImages.cap($0, aspect: l.aspect, highlight: highlight) }) }
+        for (side, n) in padLabels { set(n, m?.pads[side].flatMap { OverlayLabelImages.pad($0, highlight: highlight, ink: buttonInk) }) }
+        for (side, l) in stickLabels { set(l.node, m?.sticks[side].flatMap { OverlayLabelImages.cap($0, aspect: l.aspect, highlight: highlight, ink: buttonInk) }) }
     }
 
     private func geometry(_ cap: OverlayLayout.Cap) -> (SCNGeometry, Float) {
@@ -243,13 +273,17 @@ final class OverlayControllerModel {
         }
     }
 
-    func colors(body: NSColor, buttons: NSColor, highlight: NSColor) {
-        bodyMaterial.diffuse.contents = body
-        panelMaterial.diffuse.contents = body.blended(withFraction: 0.12, of: .white) ?? body
-        let highlightChanged = self.highlight != highlight
-        buttonColor = buttons; self.highlight = highlight
-        if highlightChanged, let m = shownMappings { shownMappings = nil; showMappings(m) }
-        for m in buttonMaterials { m.diffuse.contents = buttons; m.emission.contents = NSColor.black }
+    /// `body` and `buttons` are their solid colours (a gradient's average); `bodyFill` and `buttonFill` their
+    /// gradient textures, when they have one. Labels turn black on light colours and white on dark ones.
+    func colors(body: NSColor, buttons: NSColor, highlight: NSColor, bodyFill: CGImage? = nil, buttonFill: CGImage? = nil) {
+        bodyMaterial.diffuse.contents = bodyFill ?? body
+        panelMaterial.diffuse.contents = bodyFill ?? body.blended(withFraction: 0.12, of: .white) ?? body
+        let inks = (body.labelInk, buttons.labelInk)
+        let relabel = self.highlight != highlight || inks.0 != bodyInk || inks.1 != buttonInk
+        buttonColor = buttons; self.buttonFill = buttonFill; self.highlight = highlight
+        (bodyInk, buttonInk) = inks
+        if relabel, let m = shownMappings { shownMappings = nil; showMappings(m) }
+        for m in buttonMaterials { m.diffuse.contents = buttonFill ?? buttons; m.emission.contents = NSColor.black }
         for p in pads { p.dot.geometry?.firstMaterial?.diffuse.contents = highlight }
     }
 
@@ -296,7 +330,7 @@ final class OverlayControllerModel {
     /// 0 the button's own colour, 1 the highlight, glowing a little so it shows under any light.
     private func light(_ m: SCNMaterial, _ amount: Float) {
         let a = CGFloat(max(0, min(1, amount)))
-        m.diffuse.contents = a == 0 ? buttonColor : buttonColor.blended(withFraction: a, of: highlight) ?? highlight
+        m.diffuse.contents = a == 0 ? (buttonFill ?? buttonColor) : buttonColor.blended(withFraction: a, of: highlight) ?? highlight
         m.emission.contents = a == 0 ? NSColor.black : highlight.blended(withFraction: 1 - a * 0.6, of: .black) ?? .black
     }
 }
@@ -331,6 +365,10 @@ struct OverlayLayout {
     /// A clear spot on the face for the layer indicator (x, y as the parts), away from every button and label.
     var layerDot: SIMD2<Float> = [0, 0.4]
     var layerDotRadius: Float = 0.05
+    /// A square trackpad's corner radius as a fraction of its smaller side.
+    var padCorner: Float = 0.12
+    /// Raises the bumpers so their tops show above the face and carry their own labels.
+    var bumperLift: Float = 0
 
     static func make(_ model: ControllerOverlaySettings.Model) -> OverlayLayout {
         var l: OverlayLayout
@@ -338,7 +376,7 @@ struct OverlayLayout {
         // d-pad and the right stick, or under the touchpad), clear of every button and label.
         switch model {
         case .automatic, .steam2015: l = steam2015; l.layerDot = [0, 0.12]
-        case .steam2026: l = steam2026; l.layerDot = [0, -0.40]; l.layerDotRadius = 0.07
+        case .steam2026: l = steam2026; l.layerDot = [0, -0.40]; l.layerDotRadius = 0.07; l.padCorner = Float(Steam2026PictureGeometry.padCornerFraction); l.bumperLift = 0.09
         case .xbox: l = xbox; l.layerDot = [0, 0.40]
         case .switchPro: l = switchPro; l.layerDot = [0, 0.42]
         case .dualShock4: l = dualShock4; l.layerDot = [0, -0.055]; l.layerDotRadius = 0.04
@@ -437,31 +475,34 @@ struct OverlayLayout {
         let pad = Float(w) * 0.23, stick = Float(w) * 27 / 420
         func edge(_ p: SIMD2<Float>) -> SIMD3<Float> { [p.x, -0.02, p.y] }
         return OverlayLayout(outline: path, middle: 0, aspect: 0.74, parts: [
-            .dpad(d, size: reach * 2.3),
+            // The D-pad a little larger than the face-button cross, its labels on its own arms like ABXY's.
+            .dpad(d, size: reach * 2.5),
             .button(.y, .round(0.1), f + [0, -reach]), .button(.a, .round(0.1), f + [0, reach]),
             .button(.x, .round(0.1), f + [-reach, 0]), .button(.b, .round(0.1), f + [reach, 0]),
             .stick(0, at(0.35, 0.26), radius: stick), .stick(1, at(0.65, 0.26), radius: stick),
             .pad(0, at(0.305, 0.55), .rect(pad, pad), turn: -10 * .pi / 180, click: .touchpad),
             .pad(1, at(0.695, 0.55), .rect(pad, pad), turn: 10 * .pi / 180, click: .rpclick),
-            .button(.back, .pill(0.18, 0.09), at(0.32, 0.087)), .button(.start, .pill(0.18, 0.09), at(0.68, 0.087)),
+            .button(.back, .pill(0.24, 0.12), at(0.32, 0.087)), .button(.start, .pill(0.24, 0.12), at(0.68, 0.087)),
             .button(.guide, .round(0.13), at(0.5, 0.18)), .button(.misc, .pill(0.2, 0.1), at(0.5, 0.55)),
             .bumper(.lb, at(0.22, -0.02), width: 0.95), .bumper(.rb, at(0.78, -0.02), width: 0.95),
             .trigger(0, at(0.22, -0.08), width: 0.85), .trigger(1, at(0.78, -0.08), width: 0.85),
-            // Back buttons, on the edge where the editor's picture has them: L4/R4 higher, L5/R5 lower.
-            .grip(.paddle2, edge(at(0.055, 0.66)), length: 0.42, turn: -0.2),
-            .grip(.paddle1, edge(at(0.945, 0.66)), length: 0.42, turn: 0.2),
-            .grip(.paddle4, edge(at(0.12, 0.91)), length: 0.38, turn: -0.55),
-            .grip(.paddle3, edge(at(0.88, 0.91)), length: 0.38, turn: 0.55),
-            // Labels beside the small parts: bumpers on the upper corners, View and Menu beside, QAM below.
-            // Out in the corners, clear of the D-pad's top label and the Y button.
-            .label(.lb, [at(0.1, 0.1).x, 0.004, at(0.1, 0.1).y], width: 0.44, length: 0.16),
-            .label(.rb, [at(0.9, 0.1).x, 0.004, at(0.9, 0.1).y], width: 0.44, length: 0.16),
-            .label(.back, [at(0.32, 0.087).x + 0.24, 0.004, at(0.32, 0.087).y], width: 0.26, length: 0.14),
-            .label(.start, [at(0.68, 0.087).x - 0.24, 0.004, at(0.68, 0.087).y], width: 0.26, length: 0.14),
-            .label(.misc, [0, 0.004, at(0.5, 0.55).y + 0.16], width: 0.3, length: 0.14),
-            .label(.paddle2, [at(0.1, 0.66).x + 0.12, 0.004, at(0.1, 0.66).y], width: 0.3, length: 0.14),
-            .label(.paddle1, [at(0.9, 0.66).x - 0.12, 0.004, at(0.9, 0.66).y], width: 0.3, length: 0.14),
-        ] + dpadLabels(d, size: reach * 2.3))
+            // Back buttons on the grips, as in the editor's picture: L4/R4 on the handles' outer edge, L5/R5 lower,
+            // both well away from the trackpads.
+            .grip(.paddle2, edge(at(0.025, 0.80)), length: 0.42, turn: -0.12),
+            .grip(.paddle1, edge(at(0.975, 0.80)), length: 0.42, turn: 0.12),
+            .grip(.paddle4, edge(at(0.075, 0.95)), length: 0.36, turn: -0.5),
+            .grip(.paddle3, edge(at(0.925, 0.95)), length: 0.36, turn: 0.5),
+            // Labels for the small parts (the bumpers, raised above the face, carry their own). View and Menu:
+            // beside their buttons, towards the Steam button, large enough to read. QAM below its button. Back
+            // buttons: on the grips beside them, clear of the trackpads.
+            .label(.back, [at(0.32, 0.087).x + 0.33, 0.004, at(0.32, 0.087).y], width: 0.38, length: 0.17),
+            .label(.start, [at(0.68, 0.087).x - 0.33, 0.004, at(0.68, 0.087).y], width: 0.38, length: 0.17),
+            .label(.misc, [0, 0.004, at(0.5, 0.55).y + 0.17], width: 0.34, length: 0.15),
+            .label(.paddle2, [at(0.11, 0.80).x, 0.004, at(0.11, 0.80).y], width: 0.32, length: 0.15),
+            .label(.paddle1, [at(0.89, 0.80).x, 0.004, at(0.89, 0.80).y], width: 0.32, length: 0.15),
+            .label(.paddle4, [at(0.16, 0.92).x, 0.004, at(0.16, 0.92).y], width: 0.3, length: 0.14),
+            .label(.paddle3, [at(0.84, 0.92).x, 0.004, at(0.84, 0.92).y], width: 0.3, length: 0.14),
+        ])
     }
 
     /// A D-pad's labels just outside its arms (the arms are too narrow to write on).

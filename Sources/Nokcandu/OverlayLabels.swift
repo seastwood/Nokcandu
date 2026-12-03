@@ -24,8 +24,9 @@ enum OverlayLabelImages {
     /// A button cap's label, `aspect` = width ÷ height of the cap. The mapped action is bright; a button that does
     /// what it's called shows its own name, dimmed. A hold or double tap goes small underneath; a toggle that's on
     /// gets a ring in the highlight colour.
-    static func cap(_ c: OverlayMappings.Cap, aspect: CGFloat, highlight: NSColor) -> CGImage? {
-        let key = "cap|\(c.text?.main ?? "")|\(c.text?.around?.joined(separator: ",") ?? "")|\(c.text?.second ?? "")|\(c.text?.toggles == true)|\(c.own)|\(c.toggled)|\(c.tint ?? "")|\(aspect)|\(highlight.hex)"
+    static func cap(_ c: OverlayMappings.Cap, aspect: CGFloat, highlight: NSColor, ink: NSColor = .white) -> CGImage? {
+        let text = ink
+        let key = "\(ink.hex)|cap|\(c.text?.main ?? "")|\(c.text?.around?.joined(separator: ",") ?? "")|\(c.text?.second ?? "")|\(c.text?.toggles == true)|\(c.own)|\(c.toggled)|\(c.tint ?? "")|\(aspect)|\(highlight.hex)"
         if let i = cache[key] { return i }
         let h: CGFloat = 160, w = (h * max(0.5, min(3, aspect))).rounded()
         let img = draw(width: w, height: h) { ctx in
@@ -63,8 +64,9 @@ enum OverlayLabelImages {
 
     /// A trackpad's face: its regions outlined, held ones lit, toggled ones ringed, each with its label; what the
     /// pad does as a whole in the middle; its click at the bottom.
-    static func pad(_ f: OverlayPadFace, highlight: NSColor) -> CGImage? {
-        let key = "pad|\(f.regions.map { "\($0.shape)\($0.text?.main ?? "")\($0.text?.second ?? "")\($0.active)\($0.toggled)\($0.at)" }.joined(separator: ";"))|\(f.centre ?? "")|\(f.click?.main ?? "")|\(f.clickActive)|\(highlight.hex)"
+    static func pad(_ f: OverlayPadFace, highlight: NSColor, ink: NSColor = .white) -> CGImage? {
+        let text = ink
+        let key = "\(ink.hex)|pad|\(f.regions.map { "\($0.shape)\($0.text?.main ?? "")\($0.text?.second ?? "")\($0.active)\($0.toggled)\($0.at)" }.joined(separator: ";"))|\(f.centre ?? "")|\(f.click?.main ?? "")|\(f.clickActive)|\(highlight.hex)"
         if let i = cache[key] { return i }
         let s: CGFloat = 512, c = CGPoint(x: s / 2, y: s / 2), R = s / 2 - 6
         let img = draw(width: s, height: s) { ctx in
@@ -134,7 +136,9 @@ enum OverlayLabelImages {
         guard !s.isEmpty, box.width > 1, box.height > 1 else { return }
         var size = box.height
         var attrs: [NSAttributedString.Key: Any] = [:]
-        let shadow = NSShadow(); shadow.shadowColor = NSColor.black.withAlphaComponent(0.7); shadow.shadowBlurRadius = 4; shadow.shadowOffset = .zero
+        // A soft halo in the opposite tone, so black text reads on light parts and white on dark ones.
+        let shadow = NSShadow(); shadow.shadowColor = (color.luminance > 0.5 ? NSColor.black : NSColor.white).withAlphaComponent(color.luminance > 0.5 ? 0.7 : 0.55)
+        shadow.shadowBlurRadius = 4; shadow.shadowOffset = .zero
         var measured = CGSize.zero
         while size > 6 {
             attrs = [.font: NSFont.systemFont(ofSize: size, weight: weight), .foregroundColor: color, .shadow: shadow]
@@ -148,6 +152,14 @@ enum OverlayLabelImages {
 }
 
 extension NSColor {
+    /// Relative luminance (0 black … 1 white), from sRGB.
+    var luminance: CGFloat {
+        guard let c = usingColorSpace(.sRGB) else { return 0.5 }
+        func lin(_ v: CGFloat) -> CGFloat { v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4) }
+        return 0.2126 * lin(c.redComponent) + 0.7152 * lin(c.greenComponent) + 0.0722 * lin(c.blueComponent)
+    }
+    /// Text that reads on this colour: black on light colours, white on dark ones.
+    var labelInk: NSColor { luminance > 0.36 ? .black : .white }
     var hex: String {
         guard let c = usingColorSpace(.sRGB) else { return "?" }
         return String(format: "%02X%02X%02X", Int(c.redComponent * 255), Int(c.greenComponent * 255), Int(c.blueComponent * 255))
@@ -183,5 +195,31 @@ enum WheelBarImage {
         ctx.setFillColor(NSColor.white.cgColor)
         ctx.fill(CGRect(x: x(angle) - 3, y: height * 0.12, width: 6, height: height * 0.76))
         return ctx.makeImage()
+    }
+}
+
+/// A part's gradient as a texture: the colours evenly spaced along the angle (0 left to right, 90 bottom to top).
+enum OverlayGradientImage {
+    static func make(_ colors: [NSColor], angle: Double, size: CGFloat = 256) -> CGImage? {
+        guard colors.count >= 2, let space = CGColorSpace(name: CGColorSpace.sRGB),
+              let ctx = CGContext(data: nil, width: Int(size), height: Int(size), bitsPerComponent: 8, bytesPerRow: 0, space: space,
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue),
+              let g = CGGradient(colorsSpace: space, colors: colors.compactMap { $0.usingColorSpace(.sRGB)?.cgColor } as CFArray,
+                                 locations: colors.indices.map { CGFloat($0) / CGFloat(colors.count - 1) }) else { return nil }
+        let a = angle * .pi / 180, c = CGPoint(x: size / 2, y: size / 2)
+        // Long enough that the ends reach the square's corners at any angle.
+        let half = size / 2 * (abs(cos(a)) + abs(sin(a)))
+        let d = CGPoint(x: cos(a) * half, y: sin(a) * half)
+        ctx.drawLinearGradient(g, start: CGPoint(x: c.x - d.x, y: c.y - d.y), end: CGPoint(x: c.x + d.x, y: c.y + d.y),
+                               options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
+        return ctx.makeImage()
+    }
+    /// The colours' average: what a lit part blends from, and what its labels are judged against.
+    static func average(_ colors: [NSColor]) -> NSColor {
+        let rgb = colors.compactMap { $0.usingColorSpace(.sRGB) }
+        guard !rgb.isEmpty else { return .gray }
+        let n = CGFloat(rgb.count)
+        return NSColor(srgbRed: rgb.map(\.redComponent).reduce(0, +) / n, green: rgb.map(\.greenComponent).reduce(0, +) / n,
+                       blue: rgb.map(\.blueComponent).reduce(0, +) / n, alpha: 1)
     }
 }

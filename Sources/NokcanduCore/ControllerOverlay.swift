@@ -61,6 +61,28 @@ public struct ControllerOverlaySettings: Codable, Equatable, Sendable {
     public var bodyColor = "#3C4048"
     public var buttonColor = "#7A808C"
     public var highlightColor = "#3FA9FF"
+    /// A colour gradient in place of a solid colour: two to six colours ("#RRGGBB") across the part at an angle.
+    public struct Gradient: Codable, Hashable, Sendable {
+        public var colors: [String]
+        /// Degrees: 0 runs left to right, 90 bottom to top.
+        public var angle: Double
+        public static let colorRange = 2...6
+        public init(colors: [String], angle: Double = 90) { self.colors = colors; self.angle = angle; clamp() }
+        public init(from d: Decoder) throws {
+            let c = try d.container(keyedBy: CodingKeys.self)
+            colors = (try? c.decode([String].self, forKey: .colors)) ?? []
+            angle = (try? c.decode(Double.self, forKey: .angle)) ?? 90
+            clamp()
+        }
+        public mutating func clamp() {
+            colors = Array(colors.filter { ControllerOverlaySettings.rgb($0) != nil }.prefix(Self.colorRange.upperBound))
+            while colors.count < Self.colorRange.lowerBound { colors.append(colors.last ?? "#7A808C") }
+            angle = angle.isFinite ? (angle.truncatingRemainder(dividingBy: 360) + 360).truncatingRemainder(dividingBy: 360) : 90
+        }
+    }
+    /// The body's and the buttons' gradients; nil: their solid colours above.
+    public var bodyGradient: Gradient?
+    public var buttonGradient: Gradient?
     public var background: Background = .transparent
     public var backgroundColor = "#00B140"
     /// Turning the drawn controller with the gyro, and how much of the real movement it shows (0…1.5).
@@ -134,6 +156,8 @@ public struct ControllerOverlaySettings: Codable, Equatable, Sendable {
         bodyColor = (try? c.decode(String.self, forKey: .bodyColor)) ?? base.bodyColor
         buttonColor = (try? c.decode(String.self, forKey: .buttonColor)) ?? base.buttonColor
         highlightColor = (try? c.decode(String.self, forKey: .highlightColor)) ?? base.highlightColor
+        bodyGradient = try? c.decodeIfPresent(Gradient.self, forKey: .bodyGradient)
+        buttonGradient = try? c.decodeIfPresent(Gradient.self, forKey: .buttonGradient)
         background = (try? c.decode(Background.self, forKey: .background)) ?? base.background
         backgroundColor = (try? c.decode(String.self, forKey: .backgroundColor)) ?? base.backgroundColor
         gyro = (try? c.decode(Bool.self, forKey: .gyro)) ?? base.gyro

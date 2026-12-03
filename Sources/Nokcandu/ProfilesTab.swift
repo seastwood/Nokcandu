@@ -15,6 +15,8 @@ struct ProfilesSidebar: View {
     @State private var usage: [String: [String]] = [:]       // profile id → game names
     @State private var renaming: String?                      // "pad:<id>" or "keys:<id>"
     @State private var renameText = ""
+    /// Folders for sorting controller profiles (only how the sidebar shows them).
+    @State private var folders = PadProfileFolders.load()
 
     var body: some View {
         List(selection: $model.profileSelection) {
@@ -39,11 +41,7 @@ struct ProfilesSidebar: View {
                 if pads.isEmpty {
                     Text("None yet").foregroundStyle(.secondary).selectionDisabled()
                 }
-                ForEach(pads) { p in
-                    row(title: p.name, subtitle: padSubtitle(p), symbol: "gamecontroller", active: pad.activeID == p.id && pad.enabled,
-                        icon: ControllerIcon.chosen(p).map { AnyView(ControllerIcon(family: $0)) })
-                        .tag("pad:" + p.id)
-                }
+                folderContents(nil)
             }
             Section("Keyboard Layouts") {
                 if layouts.isEmpty {
@@ -66,7 +64,8 @@ struct ProfilesSidebar: View {
             TextField("Name", text: $renameText)
             Button("Rename") { finishRename() }.disabled(renameText.trimmingCharacters(in: .whitespaces).isEmpty)
             Button("Cancel", role: .cancel) { renaming = nil }
-        } message: { Text("Games using it keep using it.") }
+        } message: { Text(renaming?.hasPrefix("newfolder:") == true || renaming?.hasPrefix("folder:") == true
+                          ? "Folders only sort profiles here; games and sharing aren't affected." : "Games using it keep using it.") }
         .modifier(SidebarFooter {
             VStack(alignment: .leading, spacing: 8) {
                 Menu {
@@ -79,6 +78,8 @@ struct ProfilesSidebar: View {
                     Button("Import Steam Input Layout…") { ProfileActions.importSteamInput(model: model) }
                     Divider()
                     Button("Export All Controller Profiles…") { ProfileActions.exportAll(model: model) }.disabled(pads.isEmpty)
+                    Divider()
+                    Button("New Folder…") { renameText = "New Folder"; renaming = "newfolder:" }
                 } label: { Label("New Controller Profile", systemImage: "plus.circle") }
                 // Both rows are menus of the same style, so they line up exactly.
                 Menu {
@@ -150,6 +151,15 @@ struct ProfilesSidebar: View {
         Button("Edit") { model.profileSelection = "pad:" + p.id }
         Button("Rename…") { renameText = p.name; renaming = "pad:" + p.id }
         Button("Duplicate") { ProfileActions.duplicate(p, model: model) }
+        Menu("Move to Folder") {
+            Button("None (top level)") { updateFolders { $0.place(p.id, in: nil) } }.disabled(folders.placement[p.id] == nil)
+            if !folders.folders.isEmpty { Divider() }
+            ForEach(folders.paths(), id: \.folder.id) { f in
+                Button(f.path) { updateFolders { $0.place(p.id, in: f.folder.id) } }.disabled(folders.placement[p.id] == f.folder.id)
+            }
+            Divider()
+            Button("New Folder…") { renameText = "New Folder"; renaming = "newfolder::" + p.id }
+        }
         Divider()
         Button("Save as File…") { ProfileActions.export(p, model: model) }
         Button("Export All Controller Profiles…") { ProfileActions.exportAll(model: model) }
@@ -184,6 +194,17 @@ struct ProfilesSidebar: View {
         PadProfileEdits.shared.flushAll()
         let n = renameText.trimmingCharacters(in: .whitespaces)
         guard let id = renaming, !n.isEmpty else { return }
+        // "newfolder:<parent>" or "newfolder:<parent>:<profile to put in it>"; "folder:<id>" renames one.
+        if id.hasPrefix("newfolder:") {
+            let rest = id.dropFirst(10).split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false).map(String.init)
+            let parent = rest.first.flatMap { $0.isEmpty ? nil : $0 }, profile = rest.count > 1 && !rest[1].isEmpty ? rest[1] : nil
+            updateFolders { f in
+                let new = f.add(n, in: parent)
+                if let profile { f.place(profile, in: new.id) }
+            }
+            renaming = nil; return
+        }
+        if id.hasPrefix("folder:") { updateFolders { $0.rename(String(id.dropFirst(7)), to: n) }; renaming = nil; return }
         if id.hasPrefix("pad:"), var p = PadProfiles.profiles().first(where: { $0.id == String(id.dropFirst(4)) }) {
             p.name = n
             do { try PadProfiles.store(p, environments: KeyRemap.environments(model.games), shared: KeyRemap.sharedFolders(model.games)) }
@@ -201,8 +222,72 @@ struct ProfilesSidebar: View {
         DispatchQueue.main.async { model.profileSelection = sel }
     }
 
+    // MARK: Folders
+
+    /// A folder's contents: its folders (collapsible, by name), then its profiles.
+    func folderContents(_ parent: String?) -> AnyView {
+        AnyView(Group {
+            ForEach(folders.children(of: parent)) { f in
+                DisclosureGroup(isExpanded: Binding(get: { !(folders.folder(f.id)?.collapsed ?? false) },
+                                                    set: { open in updateFolders { $0.setCollapsed(f.id, !open) } })) {
+                    folderContents(f.id)
+                } label: {
+                    let count = folders.profiles(in: f.id, of: pads).count
+                    Label {
+                        HStack(spacing: 6) {
+                            Text(f.name).font(.headline).lineLimit(1)
+                            if count > 0 { Text(String(count)).font(.caption).foregroundStyle(.secondary) }
+                        }
+                    } icon: { Image(systemName: "folder").foregroundStyle(Color.accentColor) }
+                        .contentShape(Rectangle())
+                        .contextMenu { folderMenu(f) }
+                        .dropDestination(for: String.self) { items, _ in dropProfiles(items, into: f.id) }
+                        .help("Drag profiles here, or right-click a profile → Move to Folder.")
+                }
+            }
+            ForEach(folders.profiles(in: parent, of: pads)) { p in
+                row(title: p.name, subtitle: padSubtitle(p), symbol: "gamecontroller", active: pad.activeID == p.id && pad.enabled,
+                    icon: ControllerIcon.chosen(p).map { AnyView(ControllerIcon(family: $0)) })
+                    .tag("pad:" + p.id)
+                    .draggable("pad:" + p.id)
+            }
+        })
+    }
+
+    @ViewBuilder func folderMenu(_ f: PadProfileFolders.Folder) -> some View {
+        Button("New Folder Inside…") { renameText = "New Folder"; renaming = "newfolder:" + f.id }
+        Button("Rename…") { renameText = f.name; renaming = "folder:" + f.id }
+        Menu("Move Folder To") {
+            Button("Top Level") { updateFolders { $0.move(f.id, into: nil) } }.disabled(f.parent == nil)
+            ForEach(folders.paths().filter { !folders.isInside($0.folder.id, f.id) }, id: \.folder.id) { t in
+                Button(t.path) { updateFolders { $0.move(f.id, into: t.folder.id) } }.disabled(f.parent == t.folder.id)
+            }
+        }
+        Divider()
+        Button("Remove Folder") { updateFolders { $0.remove(f.id) } }
+            .help("Its profiles and folders move up a level; no profile is deleted.")
+    }
+
+    /// Profiles dragged onto a folder.
+    func dropProfiles(_ items: [String], into folder: String) -> Bool {
+        let ids = items.filter { $0.hasPrefix("pad:") }.map { String($0.dropFirst(4)) }.filter { id in pads.contains { $0.id == id } }
+        guard !ids.isEmpty else { return false }
+        updateFolders { f in for id in ids { f.place(id, in: folder) } }
+        return true
+    }
+
+    func updateFolders(_ change: (inout PadProfileFolders) -> Void) {
+        var f = folders
+        change(&f)
+        guard f != folders else { return }
+        folders = f
+        do { try f.save() } catch { model.fail(error) }
+    }
+
     func load() {
         pads = PadProfiles.profiles()
+        var f = PadProfileFolders.load(); f.prune(keeping: Set(pads.map(\.id)))
+        if f != folders { folders = f }
         layouts = KeyRemap.layouts()
         padDefault = PadProfiles.defaultID()
         keysDefault = KeyRemap.defaultLayoutID()

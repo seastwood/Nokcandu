@@ -116,7 +116,13 @@ final class ControllerOverlay: NSObject, ObservableObject, NSWindowDelegate {
             shownInput = nil; shownOrientation = nil
             resize()
         }
-        model?.colors(body: Self.color(settings.bodyColor), buttons: Self.color(settings.buttonColor), highlight: Self.color(settings.highlightColor))
+        func fill(_ solid: String, _ g: ControllerOverlaySettings.Gradient?) -> (NSColor, CGImage?) {
+            guard let g else { return (Self.color(solid), nil) }
+            let cs = g.colors.map(Self.color)
+            return (OverlayGradientImage.average(cs), OverlayGradientImage.make(cs, angle: g.angle))
+        }
+        let body = fill(settings.bodyColor, settings.bodyGradient), buttons = fill(settings.buttonColor, settings.buttonGradient)
+        model?.colors(body: body.0, buttons: buttons.0, highlight: Self.color(settings.highlightColor), bodyFill: body.1, buttonFill: buttons.1)
         shownInput = nil
     }
 
@@ -842,8 +848,8 @@ struct ControllerOverlaySettingsView: View {
                         SettledSlider(value: $overlay.settings.opacity, in: 0.1...1, step: 0.05, display: { "\(Int(($0 * 100).rounded()))%" }, preview: overlay.dragPreview).frame(width: 252)
                     }
                 }
-                ColorPicker("Body", selection: color(\.bodyColor), supportsOpacity: false)
-                ColorPicker("Buttons", selection: color(\.buttonColor), supportsOpacity: false)
+                OverlayFillEditor(title: "Body", solid: $overlay.settings.bodyColor, gradient: $overlay.settings.bodyGradient)
+                OverlayFillEditor(title: "Buttons", solid: $overlay.settings.buttonColor, gradient: $overlay.settings.buttonGradient)
                 ColorPicker("Pressed", selection: color(\.highlightColor), supportsOpacity: false)
                 Picker("Background", selection: $overlay.settings.background) {
                     ForEach(ControllerOverlaySettings.Background.allCases, id: \.self) { Text($0.title).tag($0) }
@@ -1059,3 +1065,60 @@ final class StreamOverlayDrawer: @unchecked Sendable {
     }
 }
 
+
+/// A part's colour: one colour, or a gradient of two to six colours at an angle.
+struct OverlayFillEditor: View {
+    let title: String
+    @Binding var solid: String
+    @Binding var gradient: ControllerOverlaySettings.Gradient?
+
+    var body: some View {
+        LabeledContent(title) {
+            Picker(title, selection: Binding(get: { gradient != nil }, set: { on in
+                gradient = on ? ControllerOverlaySettings.Gradient(colors: [solid, Self.shifted(solid)]) : nil
+            })) {
+                Text("Colour").tag(false); Text("Gradient").tag(true)
+            }.labelsHidden().pickerStyle(.segmented).fixedSize()
+        }
+        if gradient == nil {
+            ColorPicker("\(title) colour", selection: hexColor($solid), supportsOpacity: false)
+        } else if let g = gradient {
+            LabeledContent("\(title) colours") {
+                HStack(spacing: 6) {
+                    ForEach(g.colors.indices, id: \.self) { i in
+                        ColorPicker("", selection: hexColor(Binding(get: { gradient?.colors[safe: i] ?? solid },
+                                                                    set: { v in if i < (gradient?.colors.count ?? 0) { gradient?.colors[i] = v } })), supportsOpacity: false).labelsHidden()
+                    }
+                    Button { gradient?.colors.removeLast() } label: { Image(systemName: "minus") }
+                        .disabled(g.colors.count <= ControllerOverlaySettings.Gradient.colorRange.lowerBound).help("One colour fewer")
+                    Button { gradient?.colors.append(g.colors.last ?? solid) } label: { Image(systemName: "plus") }
+                        .disabled(g.colors.count >= ControllerOverlaySettings.Gradient.colorRange.upperBound).help("Another colour (up to six)")
+                }
+            }
+            LabeledContent("\(title) angle") {
+                SettledSlider(value: Binding(get: { gradient?.angle ?? 90 }, set: { gradient?.angle = $0 }), in: 0...359, step: 1,
+                              display: { "\(Int($0))°" }).frame(width: 252)
+            }
+            Text("0° runs left to right, 90° bottom to top. Labels written on the \(title.lowercased()) turn black or white by its colours' average.")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+    }
+
+    private func hexColor(_ hex: Binding<String>) -> Binding<Color> {
+        Binding(get: { Color(nsColor: ControllerOverlay.color(hex.wrappedValue)) }, set: { c in
+            guard let rgb = NSColor(c).usingColorSpace(.sRGB) else { return }
+            hex.wrappedValue = ControllerOverlaySettings.hex(r: rgb.redComponent, g: rgb.greenComponent, b: rgb.blueComponent)
+        })
+    }
+    /// A second colour to start a gradient from: the first, lighter (or darker if it's already light).
+    private static func shifted(_ hex: String) -> String {
+        let c = ControllerOverlay.color(hex)
+        let o = (c.luminance > 0.5 ? c.blended(withFraction: 0.45, of: .black) : c.blended(withFraction: 0.45, of: .white)) ?? c
+        guard let rgb = o.usingColorSpace(.sRGB) else { return hex }
+        return ControllerOverlaySettings.hex(r: rgb.redComponent, g: rgb.greenComponent, b: rgb.blueComponent)
+    }
+}
+
+fileprivate extension Array {
+    subscript(safe i: Int) -> Element? { indices.contains(i) ? self[i] : nil }
+}
