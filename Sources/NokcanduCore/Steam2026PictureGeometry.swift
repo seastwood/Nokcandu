@@ -48,11 +48,12 @@ public struct Steam2026PictureGeometry {
         case .start: return point(0.68, 0.087)
         case .guide: return point(0.5, 0.18)
         case .misc: return point(0.5, 0.55)
-        // The back buttons sit on the grips, away from the trackpads, with their callouts outside the shell.
-        case .paddle2: return point(0.05, 0.80)
-        case .paddle1: return point(0.95, 0.80)
-        case .paddle4: return point(0.14, 0.965)
-        case .paddle3: return point(0.86, 0.965)
+        // The four back buttons, shown on the sides like the original's grips: L4/R4 above L5/R5 on each
+        // handle's outer edge, well away from the trackpads, with their callouts outside the shell.
+        case .paddle2: return point(0, 0.60)
+        case .paddle1: return point(1, 0.60)
+        case .paddle4: return point(0, 0.80)
+        case .paddle3: return point(1, 0.80)
         case .lt: return point(0.22, -0.35)
         case .rt: return point(0.78, -0.35)
         case .ltfull: return point(0.10, -0.35)
@@ -68,6 +69,7 @@ public struct Steam2026PictureGeometry {
         case .guide: width = 30; height = 30
         case .back, .start: width = 34; height = 18
         case .misc: width = 38; height = 18
+        case .paddle1, .paddle2, .paddle3, .paddle4: width = 14; height = 34
         default: width = 24; height = 24
         }
         return rect(center(c), width * scale, height * scale)
@@ -81,7 +83,7 @@ public struct Steam2026PictureGeometry {
         case .guide: width = body.width * 0.14
         case .misc: width = body.width * 0.115
         case .a, .down: height = body.width * 0.03
-        case .paddle1, .paddle2, .paddle3, .paddle4: width = body.width * 0.17; height = body.width * 0.06
+        case .paddle1, .paddle2, .paddle3, .paddle4: width = body.width * 0.125; height = body.width * 0.06
         default: break
         }
         if c == .right || c == .x {

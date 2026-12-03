@@ -473,7 +473,6 @@ struct OverlayLayout {
         func at(_ fx: Float, _ fy: Float) -> SIMD2<Float> { [(fx - 0.5) * Float(w), (fy - 0.5) * Float(h)] }
         let reach = Float(w) * 0.055, d = at(0.185, 0.18), f = at(0.815, 0.18)
         let pad = Float(w) * 0.23, stick = Float(w) * 27 / 420
-        func edge(_ p: SIMD2<Float>) -> SIMD3<Float> { [p.x, -0.02, p.y] }
         return OverlayLayout(outline: path, middle: 0, aspect: 0.74, parts: [
             // The D-pad a little larger than the face-button cross, its labels on its own arms like ABXY's.
             .dpad(d, size: reach * 2.5),
@@ -486,22 +485,23 @@ struct OverlayLayout {
             .button(.guide, .round(0.13), at(0.5, 0.18)), .button(.misc, .pill(0.2, 0.1), at(0.5, 0.55)),
             .bumper(.lb, at(0.22, -0.02), width: 0.95), .bumper(.rb, at(0.78, -0.02), width: 0.95),
             .trigger(0, at(0.22, -0.08), width: 0.85), .trigger(1, at(0.78, -0.08), width: 0.85),
-            // Back buttons on the grips, as in the editor's picture: L4/R4 on the handles' outer edge, L5/R5 lower,
-            // both well away from the trackpads.
-            .grip(.paddle2, edge(at(0.025, 0.80)), length: 0.42, turn: -0.12),
-            .grip(.paddle1, edge(at(0.975, 0.80)), length: 0.42, turn: 0.12),
-            .grip(.paddle4, edge(at(0.075, 0.95)), length: 0.36, turn: -0.5),
-            .grip(.paddle3, edge(at(0.925, 0.95)), length: 0.36, turn: 0.5),
+            // The four back buttons on the sides, like the original's grips: L4/R4 above L5/R5 on each handle's
+            // outer edge, far from the trackpads.
+            .grip(.paddle2, [-Float(w) / 2 - 0.02, 0.06, at(0, 0.60).y], length: 0.4, turn: 0.03),
+            .grip(.paddle1, [Float(w) / 2 + 0.02, 0.06, at(0, 0.60).y], length: 0.4, turn: -0.03),
+            .grip(.paddle4, [-Float(w) / 2 - 0.02, 0.06, at(0, 0.82).y], length: 0.4, turn: -0.02),
+            .grip(.paddle3, [Float(w) / 2 + 0.02, 0.06, at(0, 0.82).y], length: 0.4, turn: 0.02),
             // Labels for the small parts (the bumpers, raised above the face, carry their own). View and Menu:
             // beside their buttons, towards the Steam button, large enough to read. QAM below its button. Back
             // buttons: on the grips beside them, clear of the trackpads.
             .label(.back, [at(0.32, 0.087).x + 0.33, 0.004, at(0.32, 0.087).y], width: 0.38, length: 0.17),
             .label(.start, [at(0.68, 0.087).x - 0.33, 0.004, at(0.68, 0.087).y], width: 0.38, length: 0.17),
             .label(.misc, [0, 0.004, at(0.5, 0.55).y + 0.17], width: 0.34, length: 0.15),
-            .label(.paddle2, [at(0.11, 0.80).x, 0.004, at(0.11, 0.80).y], width: 0.32, length: 0.15),
-            .label(.paddle1, [at(0.89, 0.80).x, 0.004, at(0.89, 0.80).y], width: 0.32, length: 0.15),
-            .label(.paddle4, [at(0.16, 0.92).x, 0.004, at(0.16, 0.92).y], width: 0.3, length: 0.14),
-            .label(.paddle3, [at(0.84, 0.92).x, 0.004, at(0.84, 0.92).y], width: 0.3, length: 0.14),
+            // Back buttons' labels on the face beside them, as on the original.
+            .label(.paddle2, [at(0.08, 0.60).x, 0.004, at(0.08, 0.60).y], width: 0.3, length: 0.15),
+            .label(.paddle1, [at(0.92, 0.60).x, 0.004, at(0.92, 0.60).y], width: 0.3, length: 0.15),
+            .label(.paddle4, [at(0.08, 0.82).x, 0.004, at(0.08, 0.82).y], width: 0.3, length: 0.15),
+            .label(.paddle3, [at(0.92, 0.82).x, 0.004, at(0.92, 0.82).y], width: 0.3, length: 0.15),
         ])
     }
 

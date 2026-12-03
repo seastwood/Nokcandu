@@ -82,8 +82,14 @@ struct Steam2026ControllerDiagram: View {
     private func button(_ control: G.Control, _ g: G) -> some View {
         let state = buttons[control] ?? ButtonState(), r = g.controlRect(control)
         let color = state.color ?? tint
+        let paddle = [.paddle1, .paddle2, .paddle3, .paddle4].contains(control)
         let shape = [.up, .down, .left, .right].contains(control)
-            ? AnyShape(RoundedRectangle(cornerRadius: 5 * g.scale)) : AnyShape(Capsule())
+            ? AnyShape(RoundedRectangle(cornerRadius: 5 * g.scale))
+            : paddle ? AnyShape(UnevenRoundedRectangle(topLeadingRadius: control == .paddle1 || control == .paddle3 ? 2 * g.scale : 7 * g.scale,
+                                                       bottomLeadingRadius: control == .paddle1 || control == .paddle3 ? 2 * g.scale : 7 * g.scale,
+                                                       bottomTrailingRadius: control == .paddle1 || control == .paddle3 ? 7 * g.scale : 2 * g.scale,
+                                                       topTrailingRadius: control == .paddle1 || control == .paddle3 ? 7 * g.scale : 2 * g.scale))
+            : AnyShape(Capsule())
         return Button { select(.button(control)) } label: {
             label(control, g)
                 .foregroundStyle(state.pressed ? Color.white : Color.primary)
