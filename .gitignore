@@ -22,3 +22,9 @@ __pycache__/
 .swiftpm/
 .quit-for-install
 ui-check.log
+
+# Local scratch from development sessions
+.*.bundle
+.lldb*.txt
+.profile-sc.map
+Claude outputs/

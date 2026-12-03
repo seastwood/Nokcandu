@@ -1020,7 +1020,7 @@ struct Steam2015Outline: Shape {
 }
 
 /// The overlay's layout of a controller as fractions of the editor picture's box (x right, y down).
-struct ControllerPictureLayout {
+struct ControllerPictureLayout: @unchecked Sendable {   // immutable once made (built and cached on the main actor)
     let layout: OverlayLayout
     let bounds: CGRect                 // the outline's own units (y away from the player)
     var dpad: (centre: CGPoint, size: CGSize, arm: CGSize)?

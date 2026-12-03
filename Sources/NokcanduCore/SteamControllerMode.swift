@@ -57,7 +57,7 @@ public enum SteamControllerMode {
         result[48] = original[48]! | 0x18 // raw accelerometer and gyro; retain other IMU bits
         return result
     }
-    public struct Lease: Codable, Equatable {
+    public struct Lease: Codable, Equatable, Sendable {
         public var device: UInt64
         public var original: Settings
         public var applied: Settings

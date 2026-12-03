@@ -48,10 +48,11 @@ public struct Steam2026PictureGeometry {
         case .start: return point(0.68, 0.087)
         case .guide: return point(0.5, 0.18)
         case .misc: return point(0.5, 0.55)
-        case .paddle2: return point(0.055, 0.66)
-        case .paddle1: return point(0.945, 0.66)
-        case .paddle4: return point(0.12, 0.91)
-        case .paddle3: return point(0.88, 0.91)
+        // The back buttons sit on the grips, away from the trackpads, with their callouts outside the shell.
+        case .paddle2: return point(0.05, 0.80)
+        case .paddle1: return point(0.95, 0.80)
+        case .paddle4: return point(0.14, 0.965)
+        case .paddle3: return point(0.86, 0.965)
         case .lt: return point(0.22, -0.35)
         case .rt: return point(0.78, -0.35)
         case .ltfull: return point(0.10, -0.35)
@@ -65,7 +66,7 @@ public struct Steam2026PictureGeometry {
         switch c {
         case .lt, .rt, .ltfull, .rtfull, .lb, .rb: width = 46; height = 28
         case .guide: width = 30; height = 30
-        case .back, .start: width = 30; height = 16
+        case .back, .start: width = 34; height = 18
         case .misc: width = 38; height = 18
         default: width = 24; height = 24
         }
@@ -80,7 +81,7 @@ public struct Steam2026PictureGeometry {
         case .guide: width = body.width * 0.14
         case .misc: width = body.width * 0.115
         case .a, .down: height = body.width * 0.03
-        case .paddle1, .paddle2: width = body.width * 0.20
+        case .paddle1, .paddle2, .paddle3, .paddle4: width = body.width * 0.17; height = body.width * 0.06
         default: break
         }
         if c == .right || c == .x {
@@ -95,6 +96,17 @@ public struct Steam2026PictureGeometry {
                                 y: control.minY - gap - height / 2), width, height)
         }
         switch c {
+        // Bumpers and triggers: callouts towards the middle, where the top of the picture is clear, so they don't
+        // stack up above the D-pad and face buttons.
+        case .lt, .lb:
+            return rect(CGPoint(x: control.maxX + gap + width / 2, y: p.y), width, height)
+        case .rt, .rb:
+            return rect(CGPoint(x: control.minX - gap - width / 2, y: p.y), width, height)
+        // Back buttons: callouts outward, beside the grips.
+        case .paddle2, .paddle4:
+            return rect(CGPoint(x: control.minX - gap - width / 2, y: p.y), width, height)
+        case .paddle1, .paddle3:
+            return rect(CGPoint(x: control.maxX + gap + width / 2, y: p.y), width, height)
         case .up, .y, .back, .start:
             return rect(CGPoint(x: p.x, y: control.minY - gap - height / 2), width, height)
         case .left, .x, .ltfull:
@@ -110,6 +122,8 @@ public struct Steam2026PictureGeometry {
         rect(point(side == 0 ? 0.02 : 0.98, 0.45), body.width * 0.24, body.width * 0.095)
     }
     public static func padAngle(_ side: Int) -> Double { side == 0 ? 10 : -10 }
+    /// The trackpads' corner radius as a fraction of their width, from the front photo (smooth, about a sixth).
+    public static let padCornerFraction: CGFloat = 0.16
     public func padRect(_ side: Int) -> CGRect { rect(point(side == 0 ? 0.305 : 0.695, 0.55), body.width * 0.23, body.width * 0.23) }
     public func padBounds(_ side: Int) -> CGRect {
         let p = padRect(side), a = abs(Self.padAngle(side)) * .pi / 180

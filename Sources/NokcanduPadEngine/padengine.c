@@ -149,6 +149,9 @@ struct pe_engine {
     int ndev;
     // outputs (reference counts)
     int pad_ref[PE_PAD_BUTTONS], trig_ref[2], key_ref[KEYS], mouse_ref[PE_MOUSE_BUTTONS];
+    // Of trig_ref, how many come from pulling a trigger (trig_from[output][which trigger]): those follow how far
+    // it's pulled instead of being all the way, so a trigger set to a trigger stays a throttle.
+    int trig_from[2][2];
     bool key_toggle[KEYS], mouse_toggle[PE_MOUSE_BUTTONS];
     bool pad_toggle[PE_PAD_BUTTONS], trig_toggle[2];
     int pad_toggle_owner[PE_PAD_BUTTONS], trig_toggle_owner[2];
@@ -642,7 +645,12 @@ static void out_set(pe_engine *e, out_t o, bool down) {
         int r = e->pad_ref[o.code] += d; if (r < 0) e->pad_ref[o.code] = r = 0;
         if ((down && r == 1) || (!down && r == 0)) if (e->sink.pad_button) e->sink.pad_button(e->sink.ctx, o.code, down);
         break; }
-    case O_TRIG: { int r = e->trig_ref[o.code] += d; if (r < 0) e->trig_ref[o.code] = 0; update_triggers(e); break; }
+    case O_TRIG: {
+        int r = e->trig_ref[o.code] += d; if (r < 0) e->trig_ref[o.code] = r = 0;
+        int ci = e->current_input, src = ci == PE_LT || ci == PE_LT_FULL ? 0 : ci == PE_RT || ci == PE_RT_FULL ? 1 : -1;
+        if (src >= 0) { int *f = &e->trig_from[o.code][src]; *f += d; if (*f < 0) *f = 0; }
+        if (r == 0) e->trig_from[o.code][0] = e->trig_from[o.code][1] = 0;
+        update_triggers(e); break; }
     case O_KEY: {
         int r = e->key_ref[o.code] += d; if (r < 0) e->key_ref[o.code] = r = 0;
         if ((down && r == 1) || (!down && r == 0)) if (e->sink.key) e->sink.key(e->sink.ctx, o.code, down);
@@ -655,7 +663,8 @@ static void out_set(pe_engine *e, out_t o, bool down) {
         if (down) { e->pad_toggle[o.code] = !e->pad_toggle[o.code]; e->pad_toggle_owner[o.code] = e->pad_toggle[o.code] ? e->current_input : -1; out_set(e, (out_t){ O_PAD, o.code }, e->pad_toggle[o.code]); }
         break;
     case O_TRIG_TOGGLE:
-        if (down) { e->trig_toggle[o.code] = !e->trig_toggle[o.code]; e->trig_toggle_owner[o.code] = e->trig_toggle[o.code] ? e->current_input : -1; out_set(e, (out_t){ O_TRIG, o.code }, e->trig_toggle[o.code]); }
+        if (down) { e->trig_toggle[o.code] = !e->trig_toggle[o.code]; e->trig_toggle_owner[o.code] = e->trig_toggle[o.code] ? e->current_input : -1;
+                    int ci = e->current_input; e->current_input = -1; out_set(e, (out_t){ O_TRIG, o.code }, e->trig_toggle[o.code]); e->current_input = ci; }
         break;
     case O_KEY_TOGGLE:
         if (down) { e->key_toggle[o.code] = !e->key_toggle[o.code]; e->key_toggle_owner[o.code] = e->key_toggle[o.code] ? e->current_input : -1; out_set(e, (out_t){ O_KEY, o.code }, e->key_toggle[o.code]); }
@@ -733,9 +742,6 @@ static const binding_t *lookup(const pe_engine *e, int in) {
     int st[MAX_LAYERS], n = layer_stack(e, st);
     for (int i = 0; i < n; i++) if (e->bind[st[i]][in].set) return &e->bind[st[i]][in];
     return NULL;
-}
-static bool trigger_bound(const pe_engine *e, int t) {
-    return lookup(e, PE_LT + t) || lookup(e, PE_LT_FULL + t);
 }
 
 // MARK: Buttons
@@ -971,13 +977,39 @@ static double dev_pad(const pe_engine *e, int target) {
     }
     return sum;
 }
+// The trigger (0 left, 1 right) a trigger's soft pull is plainly set to (held while pulled, nothing else), or -1.
+// Such a trigger is a remapped trigger, not a button: it follows the whole pull from rest, like one left as itself.
+static int plain_trigger_target(const pe_engine *e, int s) {
+    if (e->control_route[2 + s] == 1 || e->control_route[2 + s] == 3) return -1;
+    const binding_t *b = lookup(e, PE_LT + s);
+    if (!b || b->press.n < 1 || b->tap.n || b->hold.n || b->dbl.n || b->ncyc || b->lhold.n || b->sim_with >= 0 || b->turbo > 0 || b->release.n) return -1;
+    int t = -1;
+    for (int i = 0; i < b->press.n; i++) {
+        const out_t o = b->press.o[i];
+        if (o.kind != O_TRIG || (t >= 0 && o.code != t)) return -1;
+        t = o.code;
+    }
+    return t;
+}
 static void update_triggers(pe_engine *e) {
     for (int t = 0; t < 2; t++) {
         int v = 0;
-        if (e->trig_ref[t] > 0) v = 32767;
+        if (e->trig_ref[t] > 0) {
+            // Held by pulling a trigger only: as far as that trigger is pulled. Anything else holding it: all the way.
+            int analog = e->trig_from[t][0] + e->trig_from[t][1];
+            v = 32767;
+            if (analog >= e->trig_ref[t]) {
+                int a = -1;
+                for (int s = 0; s < 2; s++)
+                    if (e->trig_from[t][s] > 0 && (e->physical[PE_LT + s] || e->physical[PE_LT_FULL + s]) && e->raw_axis[PE_AXIS_LT + s] > a) a = e->raw_axis[PE_AXIS_LT + s];
+                if (a > 0) v = a;
+            }
+        }
+        for (int s = 0; s < 2; s++) if (plain_trigger_target(e, s) == t && e->raw_axis[PE_AXIS_LT + s] > v) v = e->raw_axis[PE_AXIS_LT + s];
         int route = e->control_route[2 + t];
         if (route == 1 || route == 2) { if (e->raw_axis[PE_AXIS_LT + t] > v) v = e->raw_axis[PE_AXIS_LT + t]; }
-        else if (route == 0 && e->trig_mode[t] == 0 && !trigger_bound(e, t) && v == 0) v = e->raw_axis[PE_AXIS_LT + t];
+        // Only the full pull set: the trigger stays itself up to there (a two-stage trigger), as when nothing is set.
+        else if (route == 0 && e->trig_mode[t] == 0 && !lookup(e, PE_LT + t) && v == 0) v = e->raw_axis[PE_AXIS_LT + t];
         if (e->ndev) { int dv = (int)lround(fmin(1, dev_pad(e, 4 + t)) * 32767); if (dv > v) v = dv; }
         emit_axis(e, PE_AXIS_LT + t, v);
     }
@@ -1605,6 +1637,7 @@ static void release_all(pe_engine *e, double now, bool report) {
     for (int k = 0; k < KEYS; k++) if (e->key_ref[k]) { e->key_ref[k] = 1; out_t o = { O_KEY, (short)k }; out_set(e, o, false); }
     for (int m = 0; m < PE_MOUSE_BUTTONS; m++) if (e->mouse_ref[m]) { e->mouse_ref[m] = 1; out_t o = { O_MOUSE, (short)m }; out_set(e, o, false); }
     e->trig_ref[0] = e->trig_ref[1] = 0;
+    memset(e->trig_from, 0, sizeof e->trig_from);
     memset(e->layer_holds, 0, sizeof e->layer_holds);
     memset(e->route_down, 0, sizeof e->route_down);
     memset(e->key_toggle, 0, sizeof e->key_toggle);

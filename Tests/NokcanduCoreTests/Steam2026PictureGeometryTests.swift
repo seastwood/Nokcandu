@@ -34,6 +34,20 @@ final class Steam2026PictureGeometryTests: XCTestCase {
             }
         }
     }
+    func testBackButtonsClearOfTrackpadsAndShoulderCalloutsPointInward() {
+        for width: CGFloat in [320, 400, 560, 800] {
+            let g = G(width: width), clearance = 16 * g.scale
+            for c: G.Control in [.paddle1, .paddle2, .paddle3, .paddle4] {
+                for side in 0..<2 {
+                    XCTAssertFalse(g.controlRect(c).insetBy(dx: -clearance, dy: -clearance).intersects(g.padBounds(side)), "\(width): \(c) too close to pad \(side)")
+                }
+            }
+            for c: G.Control in [.lt, .lb] { XCTAssertGreaterThan(g.captionRect(c).minX, g.controlRect(c).maxX) }
+            for c: G.Control in [.rt, .rb] { XCTAssertLessThan(g.captionRect(c).maxX, g.controlRect(c).minX) }
+            for c: G.Control in [.paddle2, .paddle4] { XCTAssertLessThan(g.captionRect(c).maxX, g.controlRect(c).minX) }
+            for c: G.Control in [.paddle1, .paddle3] { XCTAssertGreaterThan(g.captionRect(c).minX, g.controlRect(c).maxX) }
+        }
+    }
     func testPadAnglesAreMirroredAndGyroIsBetweenTheHandles() {
         let g = G(width: 560)
         XCTAssertEqual(G.padAngle(0), -G.padAngle(1)); XCTAssertGreaterThan(G.padAngle(0), 0)

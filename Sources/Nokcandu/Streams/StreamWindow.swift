@@ -745,7 +745,9 @@ import Metal
                                             .leftMouseDown, .leftMouseUp, .rightMouseDown, .rightMouseUp, .otherMouseDown, .otherMouseUp, .scrollWheel]
         eventMonitor = NSEvent.addLocalMonitorForEvents(matching: types) { [weak self] e in
             nonisolated(unsafe) let event = e      // local monitors run on the main thread
-            return MainActor.assumeIsolated { (self?.handle(event) ?? false) ? nil : event }
+            // Only whether it was handled crosses back (an NSEvent isn't Sendable).
+            let handled = MainActor.assumeIsolated { self?.handle(event) ?? false }
+            return handled ? nil : e
         }
     }
 

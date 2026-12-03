@@ -110,6 +110,34 @@ final class PadEngineTests: XCTestCase {
         XCTAssertEqual(r.take(), ["mouse 0 down", "mouse 1 down", "mouse 1 up", "mouse 0 up"])
     }
 
+    /// A trigger set to a trigger keeps how far it's pulled (a throttle), and one with only its full pull set stays
+    /// itself up to there. Anything else holding a trigger still holds it all the way.
+    func testTriggersStayAnalogWhenSetToATriggerOrOnlyFullPull() {
+        let same = PadRecorder("bind 0 rt press=trig:r")
+        pe_axis(same.engine, Int32(PE_AXIS_RT), 20000, 1); XCTAssertEqual(same.axes[5], 20000)
+        pe_axis(same.engine, Int32(PE_AXIS_RT), 32767, 1.1); XCTAssertEqual(same.axes[5], 32767)
+        pe_axis(same.engine, Int32(PE_AXIS_RT), 0, 1.2); XCTAssertEqual(same.axes[5], 0)
+        // Below "Pressed at" too: the whole pull, from rest.
+        pe_axis(same.engine, Int32(PE_AXIS_RT), 3000, 1.3); XCTAssertEqual(same.axes[5], 3000)
+        pe_axis(same.engine, Int32(PE_AXIS_RT), 0, 1.4); XCTAssertEqual(same.axes[5], 0)
+        let swapped = PadRecorder("bind 0 lt press=trig:r")
+        pe_axis(swapped.engine, Int32(PE_AXIS_LT), 15000, 1); XCTAssertEqual(swapped.axes[5], 15000); XCTAssertEqual(swapped.axes[4], 0)
+        pe_axis(swapped.engine, Int32(PE_AXIS_LT), 2000, 1.1); XCTAssertEqual(swapped.axes[5], 2000)
+        // A tap/hold on the trigger is a button: nothing until it counts as pressed.
+        let tapHold = PadRecorder("bind 0 rt tap=trig:r hold=key:12")
+        pe_axis(tapHold.engine, Int32(PE_AXIS_RT), 3000, 1); XCTAssertEqual(tapHold.axes[5], 0)
+        let fullOnly = PadRecorder("bind 0 rtfull press=mouse:right")
+        pe_axis(fullOnly.engine, Int32(PE_AXIS_RT), 20000, 1); XCTAssertEqual(fullOnly.axes[5], 20000)
+        pe_axis(fullOnly.engine, Int32(PE_AXIS_RT), 32767, 1.1); XCTAssertEqual(fullOnly.axes[5], 32767)
+        XCTAssertEqual(fullOnly.take(), ["mouse 1 down"])
+        let mixed = PadRecorder("bind 0 rt press=trig:r\nbind 0 a press=trig:r")
+        pe_axis(mixed.engine, Int32(PE_AXIS_RT), 15000, 1)
+        mixed.press("a", true, 1.05); XCTAssertEqual(mixed.axes[5], 32767)
+        mixed.press("a", false, 1.1); XCTAssertEqual(mixed.axes[5], 15000)
+        let button = PadRecorder("bind 0 a press=trig:r")
+        button.press("a", true, 1); XCTAssertEqual(button.axes[5], 32767)
+    }
+
     func testStickSwapAndMouseStick() {
         let r = PadRecorder("stick 0 mode=pad to=1\nstick 1 mode=mouse sens=1000 power=1 dz=0 outer=1")
         pe_axis(r.engine, Int32(PE_AXIS_LX), 32767, 1)

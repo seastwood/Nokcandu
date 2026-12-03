@@ -28,6 +28,8 @@ extension StreamProfile {
         next(audio.channels != o.audio.channels, "channels")
         next(audio.playOnHost != o.audio.playOnHost, "also play on the host")
         next(route != o.route, "connect through", "address")
+        // Told to the host as each controller arrives.
+        next(controller.triggerRumbleAsRumble != o.controller.triggerRumbleAsRumble, "trigger rumble as rumble")
         // What this Mac does with the stream.
         live(video.pacing != o.video.pacing, "frame pacing")
         live(video.frameBuffer != o.video.frameBuffer, "frames to buffer")

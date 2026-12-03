@@ -42,6 +42,30 @@ final class StreamCryptoTests: XCTestCase {
         XCTAssertEqual(try StreamClient.aes(enc, key, encrypt: false), plain)
     }
 
+    func testTriggerRumbleAsRumbleIsOffByDefaultAndWaitsForTheNextStream() throws {
+        let old = try JSONDecoder().decode(StreamProfile.Controller.self, from: Data(#"{"motion":false}"#.utf8))
+        XCTAssertFalse(old.triggerRumbleAsRumble)
+        let a = StreamProfile(hostID: "h", name: "Home")
+        var b = a; b.controller.triggerRumbleAsRumble = true
+        XCTAssertTrue(b.settingChanges(from: a).nextStream.contains("trigger rumble as rumble"))
+        XCTAssertTrue(try JSONDecoder().decode(StreamProfile.self, from: JSONEncoder().encode(b)).controller.triggerRumbleAsRumble)
+    }
+
+    func testCustomIconIsKeptAndOptional() throws {
+        var p = StreamProfile(hostID: "h", name: "Home")
+        XCTAssertNil(try JSONDecoder().decode(StreamProfile.self, from: JSONEncoder().encode(p)).customIcon)
+        p.customIcon = true
+        XCTAssertEqual(try JSONDecoder().decode(StreamProfile.self, from: JSONEncoder().encode(p)).customIcon, true)
+    }
+
+    func testTypedBitrateIsKeptInRange() {
+        XCTAssertEqual(StreamProfile.Video.bitrateKbps(mbps: 250), 250_000)
+        XCTAssertEqual(StreamProfile.Video.bitrateKbps(mbps: 12.5), 12_500)
+        XCTAssertEqual(StreamProfile.Video.bitrateKbps(mbps: 5000), 1_000_000)
+        XCTAssertEqual(StreamProfile.Video.bitrateKbps(mbps: 0), 500)
+        XCTAssertEqual(StreamProfile.Video.bitrateKbps(mbps: .nan), 20000)
+    }
+
     func testHex() {
         XCTAssertEqual(Data([0x00, 0xAB, 0x7F]).hex, "00AB7F")
         XCTAssertEqual(Data(hex: "00ab7F"), Data([0x00, 0xAB, 0x7F]))

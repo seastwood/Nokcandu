@@ -9,8 +9,9 @@ final class ExternalEngineIntegrationTests: XCTestCase {
         let env = ProcessInfo.processInfo.environment
         guard let file = env["NOKCANDU_ENGINE_FILE"], let gameApp = env["NOKCANDU_ENGINE_GAME"] else { throw XCTSkip("no engine given") }
         let probe = env["NOKCANDU_ENGINE_PROBE"]
-        var lines: [String] = []
-        let id = try await ExternalEngines.install(file: URL(fileURLWithPath: file), name: "Test Engine") { lines.append($0); print("install:", $0) }
+        let collected = LockedLines()
+        let id = try await ExternalEngines.install(file: URL(fileURLWithPath: file), name: "Test Engine") { collected.append($0); print("install:", $0) }
+        let lines = collected.all
         let m = try XCTUnwrap(RuntimeManager.manifest(for: id))
         XCTAssertEqual(m.selfTest, true, lines.joined(separator: "\n"))
         let layout = EngineLayout(contents: RuntimeManager.folder(for: id).appendingPathComponent("Contents"))
@@ -52,4 +53,12 @@ final class ExternalEngineIntegrationTests: XCTestCase {
         try await EngineUpdate.rollBack(after) { print("rollback:", $0) }
         XCTAssertEqual(GameLibrary.inspect(clone)?.wineVersion, g.wineVersion)
     }
+}
+
+/// Lines gathered from a callback that may run on any thread.
+final class LockedLines: @unchecked Sendable {
+    private let lock = NSLock()
+    private var lines: [String] = []
+    func append(_ s: String) { lock.lock(); lines.append(s); lock.unlock() }
+    var all: [String] { lock.lock(); defer { lock.unlock() }; return lines }
 }

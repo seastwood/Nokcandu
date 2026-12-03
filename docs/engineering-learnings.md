@@ -1,5 +1,26 @@
 # Engineering learnings
 
+## Stock Sunshine: no mid-stream bitrate, trigger effects need its Virtual HID Driver (December 2)
+
+Stock LizardByte Sunshine's nvhttp registers serverinfo, pair, applist, appasset, launch, resume and cancel only: there
+is no `/bitrate`, so Nokcandu keeps bitrate as a next-stream setting and must not probe extra endpoints during a stream
+(the secure port is the one that stopped answering after streams). On Windows, trigger rumble (Xbox One/Series) and
+DualSense effects reach the client only with Sunshine's optional Virtual HID Driver; the ViGEmBus fallback makes an Xbox
+360 or DualShock 4, which have neither.
+
+## Mapped triggers keep their analog pull (December 2)
+
+Before: any binding on a trigger (`rt`, or only `rtfull`) made the pad engine send that trigger as 0 or fully
+pulled, so a trigger set to a trigger (or a two-stage trigger with only the full pull set) stopped working as a
+throttle in streams and Wine games. Now `trig_from` counts which trigger holds an output trigger: held only by a
+trigger pull, the output follows that trigger's raw value (from the "Pressed at" point up); any button or toggle
+holding it still sends it fully pulled. A trigger with only its full pull set stays itself below that point.
+0.15.9 follow-up: a trigger whose soft pull is plainly set to a trigger (held, nothing else) now follows the whole pull
+from rest (`plain_trigger_target`), not only from its "Pressed at" point; tap/hold/double/cycle bindings stay buttons.
+Unchanged: a trigger set to a key, mouse button or controller button sends nothing on that trigger. Covered by
+`PadEngineTests.testTriggersStayAnalogWhenSetToATriggerOrOnlyFullPull`. Adaptive-trigger resistance remains
+DualSense-only (the host sends it only to a PlayStation-type controller); Xbox trigger motors get trigger rumble.
+
 ## Lower display latency needs our own presentation (November 19)
 
 `AVSampleBufferDisplayLayer` always waits for a refresh and can't report when a frame was shown, so its latency can only

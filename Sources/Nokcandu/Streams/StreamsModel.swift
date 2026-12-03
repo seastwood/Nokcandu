@@ -16,7 +16,6 @@ import NokcanduCore
     @Published var showConnect = false
     @Published private(set) var running: Running?
     @Published var lastError: String?
-    @Published private(set) var art: [String: NSImage] = [:]
     /// The last Wake Up per host, shown next to the button until the host answers or a while after.
     @Published private(set) var waking: [String: Wake] = [:]
 
@@ -89,6 +88,7 @@ import NokcanduCore
         guard lib != library else { return }
         library = lib
         do { try lib.save() } catch { lastError = "Couldn't save your streams: \(error.localizedDescription)" }
+        StreamIconStore.shared.prune(lib)
     }
 
     func host(_ id: String?) -> StreamHost? { id.flatMap { i in library.hosts.first { $0.id == i } } }
@@ -230,20 +230,12 @@ import NokcanduCore
         }
     }
 
-    /// The app's box art, fetched once per host and app.
-    func artwork(host h: StreamHost, app: Int) -> NSImage? {
-        let key = "\(h.id)/\(app)"
-        if let a = art[key] { return a }
+    /// A client for asking an online, paired host for an app's artwork (nil while it can't be asked).
+    func artClient(_ h: StreamHost) -> StreamClient? {
         guard h.isPaired, let identity, let address = status[h.id]?.address, status[h.id]?.online == true else { return nil }
-        art[key] = NSImage()       // asked for; a real image replaces it
-        let client = StreamClient(address: address, httpPort: h.httpPort, httpsPort: h.httpsPort, identity: identity,
-                                  serverCertificate: h.serverCertificate.flatMap { Data(base64Encoded: $0) },
-                                  sunshine: h.capabilities.isSunshine)
-        DispatchQueue.global(qos: .utility).async {
-            guard let data = try? client.appArt(app), let image = NSImage(data: data) else { return }
-            DispatchQueue.main.async { MainActor.assumeIsolated { StreamsModel.shared.art[key] = image } }
-        }
-        return nil
+        return StreamClient(address: address, httpPort: h.httpPort, httpsPort: h.httpsPort, identity: identity,
+                            serverCertificate: h.serverCertificate.flatMap { Data(base64Encoded: $0) },
+                            sunshine: h.capabilities.isSunshine)
     }
 
     // MARK: Finding hosts on this network

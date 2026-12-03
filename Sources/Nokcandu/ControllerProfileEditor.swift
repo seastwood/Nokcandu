@@ -1149,6 +1149,17 @@ struct BindingEditor: View {
                 LabeledContent("Hold after") {
                     Stepper("\(Int((b.holdTime ?? 0.2) * 1000)) ms", value: Binding(get: { b.holdTime ?? 0.2 }, set: { binding?.holdTime = $0 }), in: 0.08...1, step: 0.02)
                 }
+                if !b.double.isEmpty {
+                    LabeledContent {
+                        Stepper("\(Int((b.doubleTime ?? 0.22) * 1000)) ms", value: Binding(get: { b.doubleTime ?? 0.22 },
+                                set: { binding?.doubleTime = abs($0 - 0.22) < 0.005 ? nil : $0 }), in: 0.1...0.6, step: 0.02)
+                    } label: {
+                        HStack(spacing: 4) {
+                            Text("Second press within")
+                            InfoButton("How soon the second press must come to count as a double tap. With a double tap set, a single tap waits this long to be sure (unless Tap fires at once is on), so shorter feels quicker.")
+                        }
+                    }
+                }
                 OutputsEditor(title: "Long hold", outputs: optionalField(\.longHold), family: family, layers: layers)
                 if !(b.longHold ?? []).isEmpty {
                     LabeledContent("Long hold after") {

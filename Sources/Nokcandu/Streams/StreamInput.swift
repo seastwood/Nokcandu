@@ -104,7 +104,7 @@ import NokcanduStreamCore
             PadMotionHandlers.set(c,handler:nil)
         }
         rumbleTimer?.invalidate(); rumbleTimer = nil
-        triggerTimer?.invalidate(); triggerTimer = nil; triggerState = [:]
+        triggerTimer?.invalidate(); triggerTimer = nil; triggerState = [:]; triggerFold = [:]
         batteryTimer?.invalidate(); batteryTimer = nil; lastBattery = [:]
         resetTriggers()
         numbers = [:]; pads = [:]
@@ -141,7 +141,7 @@ import NokcanduStreamCore
         if c?.motion != nil || motion { caps |= UInt16(LI_CCAP_GYRO | LI_CCAP_ACCEL) }
         if c?.light != nil { caps |= UInt16(LI_CCAP_RGB_LED) }
         if c?.extendedGamepad is GCDualSenseGamepad || c?.extendedGamepad is GCDualShockGamepad { caps |= UInt16(LI_CCAP_TOUCHPAD) }
-        if PadFeedback.hasTriggerRumble(c) { caps |= UInt16(LI_CCAP_TRIGGER_RUMBLE) }
+        if PadFeedback.hasTriggerRumble(c) || settings.triggerRumbleAsRumble { caps |= UInt16(LI_CCAP_TRIGGER_RUMBLE) }
         if c?.battery != nil { caps |= UInt16(LI_CCAP_BATTERY_STATE) }
         let all: UInt32 = 0x3FFFFF
         LiSendControllerArrivalEvent(UInt8(n), UInt16(bitPattern: activeMask), type(for: c), all, caps)
@@ -390,6 +390,9 @@ import NokcanduStreamCore
         let l = Double(left) / 65535, r = Double(right) / 65535
         triggerState[n] = l == 0 && r == 0 ? nil : (l, r)
         pulseTriggers()
+        // Felt as ordinary rumble on a player whose controller has no trigger motors, when the profile says so.
+        let fold = settings.triggerRumbleAsRumble && !hasTriggerMotors(n) ? max(l, r) : 0
+        if (triggerFold[n] ?? 0) != fold { triggerFold[n] = fold > 0 ? fold : nil; pulseRumble(); keepRumbling() }
         if triggerState.isEmpty { triggerTimer?.invalidate(); triggerTimer = nil }
         else if triggerTimer == nil {
             let t = Timer(timeInterval: 0.2, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.pulseTriggers() } }
@@ -406,11 +409,20 @@ import NokcanduStreamCore
         }
     }
 
+    /// Trigger rumble felt as ordinary rumble (triggerRumbleAsRumble), per player.
+    private var triggerFold: [Int: Double] = [:]
+    private func hasTriggerMotors(_ n: Int) -> Bool {
+        GCController.controllers().contains { numbers[ObjectIdentifier($0)] == n && PadFeedback.hasTriggerRumble($0) }
+    }
+
     func rumble(_ n: Int, low: UInt16, high: UInt16) {
         rumbleState[n] = (Double(low) / 65535, Double(high) / 65535)
         if rumbleState[n]!.low == 0 && rumbleState[n]!.high == 0 { rumbleState[n] = nil }
         pulseRumble()
-        if rumbleState.isEmpty { rumbleTimer?.invalidate(); rumbleTimer = nil }
+        keepRumbling()
+    }
+    private func keepRumbling() {
+        if rumbleState.isEmpty && triggerFold.isEmpty { rumbleTimer?.invalidate(); rumbleTimer = nil }
         else if rumbleTimer == nil {
             // Host rumble is a level that lasts until changed; replay it in short pulses.
             let t = Timer(timeInterval: 0.2, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.pulseRumble() } }
@@ -420,8 +432,9 @@ import NokcanduStreamCore
     }
 
     private func pulseRumble() {
-        for (n, r) in rumbleState {
-            let strength = max(r.low, r.high * 0.8)
+        for n in Set(rumbleState.keys).union(triggerFold.keys) {
+            let r = rumbleState[n] ?? (0, 0)
+            let strength = max(r.low, r.high * 0.8, (triggerFold[n] ?? 0) * 0.6)
             if usesProfile && n == 0 { DesktopPad.shared.rumbleProfileController(strength: strength, seconds: 0.25); continue }
             let cs = GCController.controllers().filter { numbers[ObjectIdentifier($0)] == n }
             PadFeedback.shared.rumble(cs, strength: strength, seconds: 0.25)

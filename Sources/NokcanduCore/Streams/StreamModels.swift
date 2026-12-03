@@ -96,6 +96,8 @@ public struct StreamProfile: Codable, Hashable, Identifiable, Sendable {
     public var window = Window()
     /// Ask the host to change the game's settings for this stream's resolution (GameStream "SOPS").
     public var optimizeGameSettings = true
+    /// A picture you chose for this profile, in place of the app's artwork from the host (kept beside streams.json).
+    public var customIcon: Bool?
 
     public init(id: String = UUID().uuidString, hostID: String, name: String) { self.id = id; self.hostID = hostID; self.name = name }
 
@@ -176,6 +178,13 @@ public struct StreamProfile: Codable, Hashable, Identifiable, Sendable {
 
         /// Moonlight's default bitrate for a resolution and frame rate, in Kbit/s: interpolated between
         /// 360p (1 Mbit/s at 30 fps) and 4K (40 Mbit/s), rising more slowly above 60 fps.
+        /// What can be typed for a bitrate, in Mbit/s. The slider covers 1–150; past that is allowed but rarely sharper.
+        public static let bitrateRangeMbps: ClosedRange<Double> = 0.5...1000
+        /// A typed bitrate in Mbit/s, kept within that range, in Kbit/s.
+        public static func bitrateKbps(mbps: Double) -> Int {
+            guard mbps.isFinite else { return 20000 }
+            return Int((min(bitrateRangeMbps.upperBound, max(bitrateRangeMbps.lowerBound, mbps)) * 1000).rounded())
+        }
         public static func defaultBitrate(width: Int, height: Int, fps: Int, yuv444: Bool = false) -> Int {
             let table: [(pixels: Double, factor: Double)] = [(640 * 360, 1), (854 * 480, 2), (1280 * 720, 5), (1920 * 1080, 10), (2560 * 1440, 20), (3840 * 2160, 40)]
             let px = Double(max(1, width * height))
@@ -226,6 +235,9 @@ public struct StreamProfile: Codable, Hashable, Identifiable, Sendable {
         public var swapFaceButtons = false
         /// Send the controller's gyro and accelerometer when the host asks for them (PlayStation and Switch pads).
         public var motion = true
+        /// Trigger rumble from the host (Xbox impulse triggers) felt as ordinary rumble on controllers without
+        /// trigger motors (Steam Controller, Switch Pro, DualShock 4…). Off: as before, those controllers ignore it.
+        public var triggerRumbleAsRumble = false
         public init() {}
 
         public enum SendAs: String, Codable, CaseIterable, Sendable {
@@ -298,7 +310,7 @@ public struct StreamProfile: Codable, Hashable, Identifiable, Sendable {
     }
 
     // Tolerant decoding: settings added later get their defaults.
-    private enum CodingKeys: String, CodingKey { case id, hostID, name, appID, appName, route, video, audio, controller, input, window, optimizeGameSettings }
+    private enum CodingKeys: String, CodingKey { case id, hostID, name, appID, appName, route, video, audio, controller, input, window, optimizeGameSettings, customIcon }
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
         id = try c.decode(String.self, forKey: .id)
@@ -313,6 +325,7 @@ public struct StreamProfile: Codable, Hashable, Identifiable, Sendable {
         input = (try? c.decodeIfPresent(Input.self, forKey: .input)) ?? Input()
         window = (try? c.decodeIfPresent(Window.self, forKey: .window)) ?? Window()
         optimizeGameSettings = try c.decodeIfPresent(Bool.self, forKey: .optimizeGameSettings) ?? true
+        customIcon = try? c.decodeIfPresent(Bool.self, forKey: .customIcon)
     }
 }
 
@@ -350,7 +363,7 @@ extension StreamProfile.Audio {
     }
 }
 extension StreamProfile.Controller {
-    private enum CodingKeys: String, CodingKey { case profileID, allowEverywhereOverride, sendAs, multipleControllers, swapFaceButtons, motion }
+    private enum CodingKeys: String, CodingKey { case profileID, allowEverywhereOverride, sendAs, multipleControllers, swapFaceButtons, motion, triggerRumbleAsRumble }
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
         profileID = try c.decodeIfPresent(String.self, forKey: .profileID)
@@ -359,6 +372,7 @@ extension StreamProfile.Controller {
         multipleControllers = try c.decodeIfPresent(Bool.self, forKey: .multipleControllers) ?? true
         swapFaceButtons = try c.decodeIfPresent(Bool.self, forKey: .swapFaceButtons) ?? false
         motion = try c.decodeIfPresent(Bool.self, forKey: .motion) ?? true
+        triggerRumbleAsRumble = (try? c.decodeIfPresent(Bool.self, forKey: .triggerRumbleAsRumble)) ?? false
     }
 }
 extension StreamProfile.Input {

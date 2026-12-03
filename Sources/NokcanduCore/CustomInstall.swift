@@ -418,26 +418,9 @@ public enum CustomInstall {
         }
 
         func steamLibrary(_ ctx: InstallContext) async throws {
+            // Retired: Steam games come from Nokcandu's Steam Library, so every Steam game shares one Steam
+            // (the per-game Steam install it did is in the history before 0.15.9).
             throw NokError("Steam games are added from the Steam Library in Nokcandu, so they share one Steam.")
-            guard ctx.input("steamAppID").flatMap(Int.init) != nil else { throw NokError("Enter the game's Steam App ID.") }
-            let steamExe = ctx.prefix.appendingPathComponent("\(CustomInstall.steamDir)/steam.exe")
-            if !FileManager.default.fileExists(atPath: steamExe.path) {
-                guard let setup = ctx.input("steamSetup"), setup.lowercased().hasSuffix(".exe"), FileManager.default.fileExists(atPath: setup) else {
-                    throw NokError("Choose SteamSetup.exe downloaded from Steam's website.")
-                }
-                ctx.log("Running Steam's installer — finish it in its window (untick \"Run Steam\" if you like).")
-                _ = try await ctx.runWine(["start", "/wait", "/unix", setup], timeout: 3600)
-                guard FileManager.default.fileExists(atPath: steamExe.path) else {
-                    throw NokError("Steam didn't install to C:\\Program Files (x86)\\Steam. Run its installer again with the default folder.")
-                }
-            }
-            if ZeroHourInstall.opened(ctx, info.id) { return }
-            try ZeroHourInstall.markOpened(ctx, info.id)
-            ctx.log("Opening Steam. Sign in, install the game, wait for it to finish, then quit Steam (Steam menu → Exit).")
-            // Steam stays open while the user works; Nokcandu waits for it to exit.
-            let r = try await ctx.runWine([CustomGames.steamExe] + CustomGames.steamWineFlags.split(separator: " ").map(String.init),
-                                          timeout: 12 * 3600)
-            ctx.log("Steam closed (exit \(r.status)).")
         }
     }
 

@@ -85,8 +85,7 @@ struct Steam2026ControllerDiagram: View {
         let shape = [.up, .down, .left, .right].contains(control)
             ? AnyShape(RoundedRectangle(cornerRadius: 5 * g.scale)) : AnyShape(Capsule())
         return Button { select(.button(control)) } label: {
-            Text(control.title).font(.system(size: max(7, 11 * g.scale), weight: .semibold))
-                .lineLimit(1).minimumScaleFactor(0.7)
+            label(control, g)
                 .foregroundStyle(state.pressed ? Color.white : Color.primary)
                 .frame(width: r.width, height: r.height)
                 .background(shape.fill(state.pressed ? color : state.mapped ? color.opacity(0.35) : Color(nsColor: .controlBackgroundColor)))
@@ -95,9 +94,25 @@ struct Steam2026ControllerDiagram: View {
         }.buttonStyle(.plain).position(x: r.midX, y: r.midY)
             .accessibilityLabel(control.title + (clean(state.binding).map { ": " + $0 } ?? ""))
     }
+    /// The small centre buttons show their printed symbols, which stay legible at any size; the rest their names.
+    @ViewBuilder private func label(_ control: G.Control, _ g: G) -> some View {
+        let symbol: String? = switch control {
+        case .back: "rectangle.on.rectangle"
+        case .start: "line.3.horizontal"
+        case .misc: "ellipsis"
+        default: nil
+        }
+        if let symbol {
+            Image(systemName: symbol).font(.system(size: max(8, 11 * g.scale), weight: .bold)).help(control.title)
+        } else {
+            Text(control.title).font(.system(size: max(7, 11 * g.scale), weight: .semibold))
+                .lineLimit(1).minimumScaleFactor(0.7)
+        }
+    }
     private func caption(_ control: G.Control, _ text: String, _ g: G) -> some View {
         let r = g.captionRect(control)
-        let align: TextAlignment = [.left, .x, .ltfull].contains(control) ? .trailing : [.right, .b, .rtfull].contains(control) ? .leading : .center
+        let align: TextAlignment = [.left, .x, .ltfull, .rt, .rb, .paddle2, .paddle4].contains(control) ? .trailing
+            : [.right, .b, .rtfull, .lt, .lb, .paddle1, .paddle3].contains(control) ? .leading : .center
         return Button { select(.button(control)) } label: {
             Text(text).font(.system(size: max(6, 10 * g.scale), weight: .medium))
                 .multilineTextAlignment(align).lineLimit(r.height < 18 * g.scale ? 1 : 2).truncationMode(.tail)
@@ -131,9 +146,9 @@ struct Steam2026ControllerDiagram: View {
         let pressed = padPressed.indices.contains(side) && padPressed[side]
         let changed = padChanged.indices.contains(side) && padChanged[side]
         Button { select(.trackpad(side)) } label: {
-            RoundedRectangle(cornerRadius: 12 * g.scale).fill(tint.opacity(pressed ? 0.45 : 0.16))
-                .overlay(padFace(side, r.width).clipShape(RoundedRectangle(cornerRadius: 12 * g.scale)))
-                .overlay(RoundedRectangle(cornerRadius: 12 * g.scale).stroke(selected == .trackpad(side) ? tint : Color.secondary.opacity(0.45), lineWidth: selected == .trackpad(side) ? 2 : 1))
+            RoundedRectangle(cornerRadius: r.width * G.padCornerFraction, style: .continuous).fill(tint.opacity(pressed ? 0.45 : 0.16))
+                .overlay(padFace(side, r.width).clipShape(RoundedRectangle(cornerRadius: r.width * G.padCornerFraction, style: .continuous)))
+                .overlay(RoundedRectangle(cornerRadius: r.width * G.padCornerFraction, style: .continuous).stroke(selected == .trackpad(side) ? tint : Color.secondary.opacity(0.45), lineWidth: selected == .trackpad(side) ? 2 : 1))
                 .overlay(Circle().fill(Color.primary.opacity(0.55)).frame(width: 10 * g.scale, height: 10 * g.scale)
                     .offset(x: p.x * r.width * 0.42, y: -p.y * r.height * 0.42))
                 .overlay(alignment: .topTrailing) { if changed { changeDot(g.scale) } }

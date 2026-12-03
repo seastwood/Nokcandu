@@ -569,7 +569,7 @@ public enum SharedSteam {
             #if canImport(Security)
             if let k = keychainRead(keychainService) { return k }
             if let old = keychainRead(legacyKeychainService) {
-                apiKey = old
+                storeAPIKey(old)
                 SecItemDelete([kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: legacyKeychainService] as CFDictionary)
                 return old
             }
@@ -578,7 +578,10 @@ public enum SharedSteam {
             return nil
             #endif
         }
-        set {
+        set { storeAPIKey(newValue) }
+    }
+    /// Saves (or with nil, removes) the key in the keychain; the setter, and moving a key from the old name.
+    private static func storeAPIKey(_ newValue: String?) {
             #if canImport(Security)
             let base: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: keychainService]
             SecItemDelete(base as CFDictionary)
@@ -587,7 +590,6 @@ public enum SharedSteam {
                 SecItemAdd(add as CFDictionary, nil)
             }
             #endif
-        }
     }
 
     // MARK: Actions

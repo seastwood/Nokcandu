@@ -81,7 +81,7 @@ public struct TemplateVersion: Comparable, Hashable, Codable, CustomStringConver
     public static let tested = TemplateVersion(string: RecipeCatalog.sikarugirWine10.template)!
 }
 
-public struct ReleaseAsset: Codable, Hashable {
+public struct ReleaseAsset: Codable, Hashable, Sendable {
     public var name: String
     public var size: Int64
     public var url: URL

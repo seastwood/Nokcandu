@@ -280,7 +280,7 @@ final class ControllerTakeover {
         if rumbleEnds[id] != nil, pads[id]?.twin == false, var q = pads[id] {
             HIDOutput.send(q.decoder.rumble(low: 0, high: 0), to: q.device); pads[id] = q
         }
-        guard var p = pads.removeValue(forKey: id) else { return }
+        guard let p = pads.removeValue(forKey: id) else { return }
         // Handed back. If macOS's controller support hasn't picked it up again shortly after, it goes back to the
         // simple reports it started in, so whatever reads it by its HID description gets real presses, not the full
         // reports Nokcandu set up read as random ones. One macOS has is left as macOS set it.

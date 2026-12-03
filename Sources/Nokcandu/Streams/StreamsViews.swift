@@ -109,7 +109,14 @@ struct StreamsSidebar: View {
         let running = m.running?.profileID == p.id
         let app = p.appName ?? "No app chosen"
         return HStack(spacing: 10) {
-            Image(systemName: p.route.isRemote ? "globe" : "play.tv").font(.title3).foregroundStyle(Color.accentColor).frame(width: 28, height: 28)
+            StreamProfileIcon(profile: p, host: h, size: CGSize(width: 28, height: 28))
+                .overlay(alignment: .topTrailing) {
+                    if p.route.isRemote, StreamIconStore.shared.image(for: p, host: h) != nil {
+                        Image(systemName: "globe").font(.system(size: 9, weight: .semibold)).foregroundStyle(.white)
+                            .padding(1.5).background(Circle().fill(Color.accentColor)).offset(x: 3, y: -3)
+                            .help("Streams over the internet")
+                    }
+                }
                 .overlay(alignment: .bottomTrailing) {
                     if running { Circle().fill(.green).frame(width: 9, height: 9).overlay(Circle().stroke(Color(nsColor: .windowBackgroundColor), lineWidth: 2)).offset(x: 2, y: 2) }
                 }
@@ -279,7 +286,7 @@ struct StreamProfileEditor: View {
 
     private var header: some View {
         HStack(alignment: .center, spacing: 18) {
-            artwork.frame(width: 96, height: 128).clipShape(RoundedRectangle(cornerRadius: 10))
+            StreamProfileIconEditor(profile: $profile, host: host)
             VStack(alignment: .leading, spacing: 6) {
                 TextField("Name", text: $profile.name).font(.largeTitle.bold()).textFieldStyle(.plain)
                 Text("\(host.name) · \(profile.appName ?? "No app chosen")").foregroundStyle(.secondary)
@@ -319,22 +326,10 @@ struct StreamProfileEditor: View {
         }
     }
 
-    @ViewBuilder private var artwork: some View {
-        if let id = profile.appID, let img = m.artwork(host: host, app: id), img.isValid, img.size.width > 0 {
-            Image(nsImage: img).resizable().aspectRatio(contentMode: .fill)
-        } else {
-            ZStack {
-                RoundedRectangle(cornerRadius: 10).fill(Color.accentColor.opacity(0.15))
-                Image(systemName: profile.appName?.localizedCaseInsensitiveContains("desktop") == true ? "menubar.dock.rectangle" : "gamecontroller")
-                    .font(.system(size: 34)).foregroundStyle(Color.accentColor)
-            }
-        }
-    }
-
     private var summary: String {
         let v = profile.video
         let res = v.width.map { "\($0)×\(v.height ?? 0)" } ?? "This Mac's display"
-        let rate = v.bitrateKbps.map { "\($0 / 1000) Mbit/s" } ?? "automatic bitrate"
+        let rate = v.bitrateKbps.map { "\((Double($0) / 1000).formatted(.number.precision(.fractionLength(0...1)))) Mbit/s" } ?? "automatic bitrate"
         return "\(res) · \(v.fps) fps · \(v.codec.title) · \(rate)"
     }
 
@@ -414,14 +409,20 @@ struct StreamProfileEditor: View {
                     Text("fps").foregroundStyle(.secondary)
                 }
             }
-            SettingRow(title: "Bitrate", info: "How much data the host sends. More is sharper but needs a faster network; streaming over the internet usually needs less (10–30 Mbit/s).") {
+            SettingRow(title: "Bitrate", info: "How much data the host sends. More is sharper but needs a faster network; streaming over the internet usually needs less (10–30 Mbit/s).\n\nThe slider covers 1–150 Mbit/s. Type any amount from \(StreamProfile.Video.bitrateRangeMbps.lowerBound.formatted()) to \(Int(StreamProfile.Video.bitrateRangeMbps.upperBound)) Mbit/s in the box for more. Above about 150 Mbit/s each frame takes longer to cross Wi-Fi, which can add latency and dropped frames rather than visible sharpness; the host's own bitrate limit, if it has one, still applies.") {
                 let auto = StreamProfile.Video.defaultBitrate(width: profile.video.width ?? 2940, height: profile.video.height ?? 1838, fps: profile.video.fps, yuv444: profile.video.yuv444)
                 let kbps = profile.video.bitrateKbps ?? auto
                 Toggle("Automatic", isOn: Binding(get: { profile.video.bitrateKbps == nil }, set: { profile.video.bitrateKbps = $0 ? nil : auto }))
-                // Moving the slider sets your own bitrate; Automatic follows the resolution and frame rate.
-                SettledSlider(value: Binding(get: { Double(kbps) / 1000 }, set: { profile.video.bitrateKbps = Int($0) * 1000 }), in: 1...150, step: 1,
-                              display: { "\(Int($0)) Mbit/s" }).frame(width: 236)
+                // Moving the slider sets your own bitrate; Automatic follows the resolution and frame rate. Typed
+                // amounts can go past the slider's end.
+                SettledSlider(value: Binding(get: { min(150, max(1, Double(kbps) / 1000)) }, set: { profile.video.bitrateKbps = Int($0) * 1000 }), in: 1...150, step: 1).frame(width: 170)
                     .foregroundStyle(profile.video.bitrateKbps == nil ? .secondary : .primary)
+                TextField("Mbit/s", value: Binding(get: { Double(kbps) / 1000 }, set: { profile.video.bitrateKbps = StreamProfile.Video.bitrateKbps(mbps: $0) }),
+                          format: .number.precision(.fractionLength(0...1)))
+                    .multilineTextAlignment(.trailing).frame(width: 56)
+                    .foregroundStyle(profile.video.bitrateKbps == nil ? .secondary : .primary)
+                    .help("Any bitrate from \(StreamProfile.Video.bitrateRangeMbps.lowerBound.formatted()) to \(Int(StreamProfile.Video.bitrateRangeMbps.upperBound)) Mbit/s. Press Return to set it.")
+                Text("Mbit/s").foregroundStyle(.secondary)
             }
             SettingRow(title: "Codec", info: "HEVC and AV1 look better than H.264 at the same bitrate. AV1 needs a Mac with an M3 or later chip and a host GPU that encodes it.") {
                 Picker("Codec", selection: $profile.video.codec) { ForEach(StreamProfile.Video.Codec.allCases, id: \.self) { Text($0.title).tag($0) } }
@@ -524,6 +525,11 @@ struct StreamProfileEditor: View {
                               isOn: $profile.controller.multipleControllers)
             }
             SettingToggle(title: "Swap A/B and X/Y", info: "For Nintendo-style layouts, where the confirm button is on the right.", isOn: $profile.controller.swapFaceButtons)
+            if profile.controller.sendAs != .profileOnly {
+                SettingToggle(title: "Trigger rumble as rumble",
+                              info: "Games can rumble an Xbox controller's triggers (Impulse Triggers). Controllers without trigger motors, like the Steam Controller, Switch Pro and DualShock 4, normally don't feel this. On: they feel it as ordinary rumble. Xbox controllers keep it in their triggers.\n\nThe host only sends trigger rumble when it creates an Xbox One or Series controller, which on Windows needs Sunshine's Virtual HID Driver (the ViGEmBus fallback makes an Xbox 360 controller, which has no trigger motors). Applies from the next stream.",
+                              isOn: $profile.controller.triggerRumbleAsRumble)
+            }
             if controllerRouting.settings.profileID == nil {
                 SettingToggle(title: "Send motion", info: "Passes the controller's gyro and accelerometer to games that ask for them (sent as a PlayStation or Switch controller). With a Nokcandu profile, its own gyro settings apply instead.", isOn: $profile.controller.motion)
             }
