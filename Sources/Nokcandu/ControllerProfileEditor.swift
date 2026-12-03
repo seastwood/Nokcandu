@@ -1072,6 +1072,18 @@ struct ControllerProfileEditor: View {
             if layerIndex > 0 { Text("Trigger pull is set once for the whole profile: changing it here changes it in every layer.").font(.caption).foregroundStyle(.orange) }
             Text("A trigger with nothing set stays a trigger. Set \(PadProfiles.Input.rt.title(family)) and \(PadProfiles.Input.rtfull.title(family)) to different things for a two-stage trigger.").font(.caption).foregroundStyle(.secondary)
         }
+        Section {
+            slider("Dead zone", Binding(get: { t.wrappedValue.analogDeadzone ?? 0 }, set: { t.wrappedValue.analogDeadzone = $0 < 0.005 ? nil : $0 }), 0...0.5, "%.0f%%", scale: 100,
+                   info: "Pulled less than this, the game sees the trigger at rest. Keeps a resting finger from creeping the throttle.")
+            slider("All the way at", Binding(get: { t.wrappedValue.analogFull ?? 1 }, set: { t.wrappedValue.analogFull = $0 > 0.995 ? nil : $0 }), 0.5...1, "%.0f%%", scale: 100,
+                   info: "Pulled this far, the game sees the trigger fully pulled, so full throttle doesn't need the last bit of travel.")
+            slider("Response curve", Binding(get: { t.wrappedValue.analogCurve ?? 1 }, set: { t.wrappedValue.analogCurve = abs($0 - 1) < 0.02 ? nil : $0 }), 0.5...3, "%.2f",
+                   info: "1 is straight. Above 1 the first part of the pull does less, for fine throttle and braking control; below 1 it does more.")
+        } header: {
+            InspectorTitle(title: "Pull as a Trigger", subtitle: "Throttle and brake", symbol: "gauge.with.dots.needle.33percent")
+        } footer: {
+            Text("How far the game sees the trigger pulled, when it stays a trigger (left as itself, or set to a trigger). Keys and buttons set on the trigger aren't affected. No added delay.").font(.caption).foregroundStyle(.secondary)
+        }
     }
 
     /// Left/right and up/down speed as percentages of the main setting.
@@ -1159,6 +1171,10 @@ struct BindingEditor: View {
                             InfoButton("How soon the second press must come to count as a double tap. With a double tap set, a single tap waits this long to be sure (unless Tap fires at once is on), so shorter feels quicker.")
                         }
                     }
+                }
+                if !b.double.isEmpty && !b.tap.isEmpty && b.instantTap != true {
+                    Label("A single tap fires up to \(Int(((b.doubleTime ?? 0.22)) * 1000)) ms after you let go, while it waits to see if a second press comes. Where speed matters, turn on Tap fires at once below.",
+                          systemImage: "timer").font(.caption).foregroundStyle(.orange)
                 }
                 OutputsEditor(title: "Long hold", outputs: optionalField(\.longHold), family: family, layers: layers)
                 if !(b.longHold ?? []).isEmpty {

@@ -35,6 +35,9 @@ final class OverlayControllerModel {
     /// Labels written on the body rather than on a part, and the text colour that reads on each.
     private var bodyLabelNodes = Set<ObjectIdentifier>()
     private var bodyInk = NSColor.white, buttonInk = NSColor.white
+    /// The body's gradient, when it has one: each label on the body is judged by the colour right under it.
+    private var bodyStops: (colors: [NSColor], angle: Double)?
+    private var bodyLabelInks: [ObjectIdentifier: NSColor] = [:]
 
     private struct Button { let node: SCNNode; let material: SCNMaterial; let rest: SIMD3<Float>; let travel: SIMD3<Float> }
     private struct Stick { let side: Int; let pivot: SCNNode; let material: SCNMaterial; let rest: SIMD3<Float> }
@@ -257,7 +260,8 @@ final class OverlayControllerModel {
         for (input, list) in capLabels {
             let cap = m?.buttons[input]
             for l in list {
-                let ink = bodyLabelNodes.contains(ObjectIdentifier(l.node)) ? bodyInk : buttonInk
+                let id = ObjectIdentifier(l.node)
+                let ink = bodyLabelNodes.contains(id) ? (bodyLabelInks[id] ?? bodyInk) : buttonInk
                 set(l.node, cap.flatMap { OverlayLabelImages.cap($0, aspect: l.aspect, highlight: highlight, ink: ink) })
             }
         }
@@ -275,13 +279,29 @@ final class OverlayControllerModel {
 
     /// `body` and `buttons` are their solid colours (a gradient's average); `bodyFill` and `buttonFill` their
     /// gradient textures, when they have one. Labels turn black on light colours and white on dark ones.
-    func colors(body: NSColor, buttons: NSColor, highlight: NSColor, bodyFill: CGImage? = nil, buttonFill: CGImage? = nil) {
+    func colors(body: NSColor, buttons: NSColor, highlight: NSColor, bodyFill: CGImage? = nil, buttonFill: CGImage? = nil,
+                bodyGradient: (colors: [NSColor], angle: Double)? = nil) {
         bodyMaterial.diffuse.contents = bodyFill ?? body
         panelMaterial.diffuse.contents = bodyFill ?? body.blended(withFraction: 0.12, of: .white) ?? body
         // Body labels are judged on what they're drawn over: the lighter centre panel where the controller has one.
         let face = layout.panel == nil ? body : body.blended(withFraction: 0.12, of: .white) ?? body
         let inks = (face.labelInk, buttons.labelInk)
-        let relabel = self.highlight != highlight || inks.0 != bodyInk || inks.1 != buttonInk
+        // With a gradient on the body, each body label by the colour under it: its place on the outline's bounds,
+        // as the body's face maps the texture (y away from the player up).
+        var labelInks: [ObjectIdentifier: NSColor] = [:]
+        if let g = bodyGradient {
+            let b = layout.outline.bounds
+            for (_, list) in capLabels {
+                for l in list where bodyLabelNodes.contains(ObjectIdentifier(l.node)) {
+                    // Body labels hang off a node placed directly on the root (x, height, z).
+                    let at = l.node.parent?.simdPosition ?? .zero
+                    let u = (CGFloat(at.x) - b.minX) / max(0.001, b.width), v = (-CGFloat(at.z) - b.minY) / max(0.001, b.height)
+                    labelInks[ObjectIdentifier(l.node)] = OverlayGradientImage.color(g.colors, angle: g.angle, at: CGPoint(x: u, y: v)).labelInk
+                }
+            }
+        }
+        let relabel = self.highlight != highlight || inks.0 != bodyInk || inks.1 != buttonInk || labelInks != bodyLabelInks
+        bodyLabelInks = labelInks
         buttonColor = buttons; self.buttonFill = buttonFill; self.highlight = highlight
         (bodyInk, buttonInk) = inks
         if relabel, let m = shownMappings { shownMappings = nil; showMappings(m) }
@@ -507,12 +527,6 @@ struct OverlayLayout {
         ])
     }
 
-    /// A D-pad's labels just outside its arms (the arms are too narrow to write on).
-    static func dpadLabels(_ c: SIMD2<Float>, size: Float) -> [Part] {
-        let d = size * 0.86, w = size * 0.5, l = size * 0.32
-        return [.label(.up, [c.x, 0.02, c.y - d], width: w, length: l), .label(.down, [c.x, 0.02, c.y + d], width: w, length: l),
-                .label(.left, [c.x - d, 0.02, c.y], width: w, length: l), .label(.right, [c.x + d, 0.02, c.y], width: w, length: l)]
-    }
 
     // MARK: Xbox
 

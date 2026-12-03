@@ -216,6 +216,18 @@ enum OverlayGradientImage {
                                options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
         return ctx.makeImage()
     }
+    /// The gradient's colour at a point of its square (0…1 each way, y up, as `make` draws it).
+    static func color(_ colors: [NSColor], angle: Double, at p: CGPoint) -> NSColor {
+        let rgb = colors.compactMap { $0.usingColorSpace(.sRGB) }
+        guard rgb.count >= 2 else { return rgb.first ?? .gray }
+        let a = angle * .pi / 180, half = 0.5 * (abs(cos(a)) + abs(sin(a)))
+        let t = ((p.x - 0.5) * cos(a) + (p.y - 0.5) * sin(a)) / max(0.0001, half)
+        let f = max(0, min(1, (t + 1) / 2)) * CGFloat(rgb.count - 1)
+        let i = min(rgb.count - 2, Int(f)), u = f - CGFloat(i)
+        let c0 = rgb[i], c1 = rgb[i + 1]
+        return NSColor(srgbRed: c0.redComponent + (c1.redComponent - c0.redComponent) * u, green: c0.greenComponent + (c1.greenComponent - c0.greenComponent) * u,
+                       blue: c0.blueComponent + (c1.blueComponent - c0.blueComponent) * u, alpha: 1)
+    }
     /// The colours' average: what a lit part blends from, and what its labels are judged against.
     static func average(_ colors: [NSColor]) -> NSColor {
         let rgb = colors.compactMap { $0.usingColorSpace(.sRGB) }

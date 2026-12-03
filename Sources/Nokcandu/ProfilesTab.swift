@@ -37,11 +37,16 @@ struct ProfilesSidebar: View {
                 row(title: "Controller Settings", subtitle: "Gyro, notes, capture, headphones", symbol: "slider.horizontal.3")
                     .tag("settings")
             }
-            Section("Controller Profiles") {
+            Section {
                 if pads.isEmpty {
                     Text("None yet").foregroundStyle(.secondary).selectionDisabled()
                 }
                 folderContents(nil)
+            } header: {
+                // Dropping a profile or folder on the heading takes it out of its folder.
+                Text("Controller Profiles")
+                    .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                    .dropDestination(for: String.self) { items, _ in drop(items, into: nil) }
             }
             Section("Keyboard Layouts") {
                 if layouts.isEmpty {
@@ -241,8 +246,9 @@ struct ProfilesSidebar: View {
                     } icon: { Image(systemName: "folder").foregroundStyle(Color.accentColor) }
                         .contentShape(Rectangle())
                         .contextMenu { folderMenu(f) }
-                        .dropDestination(for: String.self) { items, _ in dropProfiles(items, into: f.id) }
-                        .help("Drag profiles here, or right-click a profile → Move to Folder.")
+                        .draggable("folder:" + f.id)
+                        .dropDestination(for: String.self) { items, _ in drop(items, into: f.id) }
+                        .help("Drag profiles or folders here, or onto the Controller Profiles heading to take them out.")
                 }
             }
             ForEach(folders.profiles(in: parent, of: pads)) { p in
@@ -268,12 +274,17 @@ struct ProfilesSidebar: View {
             .help("Its profiles and folders move up a level; no profile is deleted.")
     }
 
-    /// Profiles dragged onto a folder.
-    func dropProfiles(_ items: [String], into folder: String) -> Bool {
+    /// Profiles or folders dropped on a folder (nil: the top level). A folder can't go inside itself.
+    func drop(_ items: [String], into folder: String?) -> Bool {
         let ids = items.filter { $0.hasPrefix("pad:") }.map { String($0.dropFirst(4)) }.filter { id in pads.contains { $0.id == id } }
-        guard !ids.isEmpty else { return false }
-        updateFolders { f in for id in ids { f.place(id, in: folder) } }
-        return true
+        let dirs = items.filter { $0.hasPrefix("folder:") }.map { String($0.dropFirst(7)) }.filter { $0 != folder }
+        guard !ids.isEmpty || !dirs.isEmpty else { return false }
+        var moved = false
+        updateFolders { f in
+            for id in ids { f.place(id, in: folder); moved = true }
+            for d in dirs where f.move(d, into: folder) { moved = true }
+        }
+        return moved
     }
 
     func updateFolders(_ change: (inout PadProfileFolders) -> Void) {

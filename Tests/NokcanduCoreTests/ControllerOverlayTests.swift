@@ -21,6 +21,16 @@ final class ControllerOverlayTests: XCTestCase {
         XCTAssertEqual(many.colors.count, 6)
     }
 
+    func testStyleCopiesAndPastesAsText() {
+        var a = ControllerOverlaySettings()
+        a.bodyColor = "#112233"; a.opacity = 0.7; a.buttonGradient = .init(colors: ["#FF0000", "#0000FF"], angle: 30); a.positionX = 0.2
+        var b = ControllerOverlaySettings()
+        b.style = ControllerOverlaySettings.style(from: a.styleText)!
+        XCTAssertEqual(b.bodyColor, "#112233"); XCTAssertEqual(b.opacity, 0.7); XCTAssertEqual(b.buttonGradient, a.buttonGradient)
+        XCTAssertEqual(b.positionX, ControllerOverlaySettings().positionX)
+        XCTAssertNil(ControllerOverlaySettings.style(from: "hello"))
+    }
+
     func testStartsAtRestFacingTheFront() {
         var m = ControllerOverlayMotion()
         m.update(gyro: [0, 0, 0], acceleration: flat, at: 0)

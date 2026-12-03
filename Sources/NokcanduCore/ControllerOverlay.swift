@@ -188,6 +188,39 @@ public struct ControllerOverlaySettings: Codable, Equatable, Sendable {
         headMotion.clamp()
     }
 
+    /// How the overlay looks (not where it is or what it shows): to copy, share and paste as text.
+    public struct Style: Codable, Equatable, Sendable {
+        public var size: Double?, opacity: Double?, viewAngle: Double?
+        public var bodyColor: String?, buttonColor: String?, highlightColor: String?
+        public var bodyGradient: Gradient?, buttonGradient: Gradient?
+        public var background: Background?, backgroundColor: String?
+    }
+    public var style: Style {
+        get { Style(size: size, opacity: opacity, viewAngle: viewAngle, bodyColor: bodyColor, buttonColor: buttonColor, highlightColor: highlightColor,
+                    bodyGradient: bodyGradient, buttonGradient: buttonGradient, background: background, backgroundColor: backgroundColor) }
+        set {
+            if let v = newValue.size, v.isFinite { size = min(Self.sizes.upperBound, max(Self.sizes.lowerBound, v)) }
+            if let v = newValue.opacity, v.isFinite { opacity = min(1, max(0.1, v)) }
+            if let v = newValue.viewAngle, v.isFinite { viewAngle = min(Self.viewAngles.upperBound, max(Self.viewAngles.lowerBound, v)) }
+            for (k, v) in [(\Self.bodyColor, newValue.bodyColor), (\.buttonColor, newValue.buttonColor), (\.highlightColor, newValue.highlightColor), (\.backgroundColor, newValue.backgroundColor)] as [(WritableKeyPath<Self, String>, String?)] {
+                if let v, Self.rgb(v) != nil { self[keyPath: k] = v }
+            }
+            bodyGradient = newValue.bodyGradient; buttonGradient = newValue.buttonGradient
+            if let b = newValue.background { background = b }
+        }
+    }
+    /// The style as one line of text ("nokcandu-overlay-style …").
+    public var styleText: String {
+        let enc = JSONEncoder(); enc.outputFormatting = [.sortedKeys]
+        return "nokcandu-overlay-style " + (String(data: (try? enc.encode(style)) ?? Data(), encoding: .utf8) ?? "{}")
+    }
+    /// Reads a copied style; nil if the text isn't one.
+    public static func style(from text: String) -> Style? {
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard t.hasPrefix("nokcandu-overlay-style ") else { return nil }
+        return try? JSONDecoder().decode(Style.self, from: Data(t.dropFirst("nokcandu-overlay-style ".count).utf8))
+    }
+
     public static let key = "controllerOverlay"
     public static func load(_ defaults: UserDefaults = .standard) -> ControllerOverlaySettings {
         guard let data = defaults.data(forKey: key), let s = try? JSONDecoder().decode(Self.self, from: data) else { return .init() }

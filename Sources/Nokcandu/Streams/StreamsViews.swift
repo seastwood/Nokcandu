@@ -136,6 +136,12 @@ struct StreamsSidebar: View {
     @ViewBuilder private func profileMenu(_ p: StreamProfile) -> some View {
         Button("Stream") { m.stream(p) }.disabled(m.running != nil)
         Button("Duplicate") { m.addProfile(to: p.hostID, copying: p) }
+        // To compare frame rates side by side: a copy that differs only in frame rate (and the automatic bitrate).
+        Menu("Duplicate at Another Frame Rate") {
+            ForEach([120, 180, 240].filter { $0 != p.video.fps }, id: \.self) { fps in
+                Button("\(fps) fps") { m.addProfile(to: p.hostID, copying: p, fps: fps) }
+            }
+        }
         Divider()
         Button("Remove Stream Profile", role: .destructive) { m.removeProfile(p.id) }
     }

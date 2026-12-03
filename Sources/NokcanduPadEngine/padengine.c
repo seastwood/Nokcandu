@@ -160,6 +160,8 @@ struct pe_engine {
     int raw_axis[PE_AXES];
     stick_t stick[2];
     int trig_mode[2], trig_behavior[2]; double trig_soft[2], trig_full[2], trig_delay[2], trig_distance[2];
+    // How a trigger's pull is sent on as a trigger: nothing below adz, all the way from aout, curved by acurve.
+    double trig_adz[2], trig_aout[2], trig_acurve[2];
     bool trig_started[2], trig_fast[2], trig_hair[2], trig_hair_seen[2];
     double trig_at[2], trig_peak[2], trig_bottom[2];
     bool menu_consumed[PE_PAD_BUTTONS];
@@ -484,6 +486,9 @@ pe_engine *pe_create(const char *text, pe_sink sink) {
             e->trig_behavior[t] = (int)fmax(0, fmin(3, opt_d(OPT("behavior"), 0)));
             e->trig_delay[t] = fmax(0.01, fmin(0.5, opt_d(OPT("delay"), 0.15)));
             e->trig_distance[t] = fmax(0.01, fmin(0.5, opt_d(OPT("distance"), 0.08)));
+            e->trig_adz[t] = fmax(0, fmin(0.9, opt_d(OPT("adz"), 0)));
+            e->trig_aout[t] = fmax(e->trig_adz[t] + 0.05, fmin(1, opt_d(OPT("aout"), 1)));
+            e->trig_acurve[t] = fmax(0.25, fmin(4, opt_d(OPT("acurve"), 1)));
         } else if (!strcmp(words[0], "touch")) {
             const char *m = OPT("mode");
             e->touch_mode = !m ? TM_OFF : !strcmp(m, "mouse") ? TM_MOUSE : !strcmp(m, "scroll") ? TM_SCROLL : !strcmp(m, "zones") ? TM_ZONES : TM_OFF;
@@ -979,6 +984,17 @@ static double dev_pad(const pe_engine *e, int target) {
 }
 // The trigger (0 left, 1 right) a trigger's soft pull is plainly set to (held while pulled, nothing else), or -1.
 // Such a trigger is a remapped trigger, not a button: it follows the whole pull from rest, like one left as itself.
+// Trigger s's pull (0…32767) as it's sent on as a trigger: its dead zone, full point and curve applied. With the
+// defaults (0, 1, 1) it's the raw value, untouched.
+static int shaped_trigger(const pe_engine *e, int s) {
+    int raw = e->raw_axis[PE_AXIS_LT + s];
+    double dz = e->trig_adz[s], out = e->trig_aout[s] > 0 ? e->trig_aout[s] : 1, curve = e->trig_acurve[s] > 0 ? e->trig_acurve[s] : 1;
+    if (dz <= 0 && out >= 1 && curve == 1) return raw;
+    double v = (raw / 32767.0 - dz) / fmax(0.01, out - dz);
+    if (v <= 0) return 0;
+    if (v >= 1) return 32767;
+    return (int)lround(pow(v, curve) * 32767);
+}
 static int plain_trigger_target(const pe_engine *e, int s) {
     if (e->control_route[2 + s] == 1 || e->control_route[2 + s] == 3) return -1;
     const binding_t *b = lookup(e, PE_LT + s);
@@ -1001,15 +1017,15 @@ static void update_triggers(pe_engine *e) {
             if (analog >= e->trig_ref[t]) {
                 int a = -1;
                 for (int s = 0; s < 2; s++)
-                    if (e->trig_from[t][s] > 0 && (e->physical[PE_LT + s] || e->physical[PE_LT_FULL + s]) && e->raw_axis[PE_AXIS_LT + s] > a) a = e->raw_axis[PE_AXIS_LT + s];
+                    if (e->trig_from[t][s] > 0 && (e->physical[PE_LT + s] || e->physical[PE_LT_FULL + s]) && shaped_trigger(e, s) > a) a = shaped_trigger(e, s);
                 if (a > 0) v = a;
             }
         }
-        for (int s = 0; s < 2; s++) if (plain_trigger_target(e, s) == t && e->raw_axis[PE_AXIS_LT + s] > v) v = e->raw_axis[PE_AXIS_LT + s];
+        for (int s = 0; s < 2; s++) if (plain_trigger_target(e, s) == t && shaped_trigger(e, s) > v) v = shaped_trigger(e, s);
         int route = e->control_route[2 + t];
         if (route == 1 || route == 2) { if (e->raw_axis[PE_AXIS_LT + t] > v) v = e->raw_axis[PE_AXIS_LT + t]; }
         // Only the full pull set: the trigger stays itself up to there (a two-stage trigger), as when nothing is set.
-        else if (route == 0 && e->trig_mode[t] == 0 && !lookup(e, PE_LT + t) && v == 0) v = e->raw_axis[PE_AXIS_LT + t];
+        else if (route == 0 && e->trig_mode[t] == 0 && !lookup(e, PE_LT + t) && v == 0) v = shaped_trigger(e, t);
         if (e->ndev) { int dv = (int)lround(fmin(1, dev_pad(e, 4 + t)) * 32767); if (dv > v) v = dv; }
         emit_axis(e, PE_AXIS_LT + t, v);
     }

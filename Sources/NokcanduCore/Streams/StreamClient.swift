@@ -376,11 +376,6 @@ public final class StreamClient: @unchecked Sendable {
         }
     }
 
-    /// Some hosts can change the bitrate during a stream.
-    public func changeBitrate(kbps: Int) throws {
-        _ = try get("/bitrate?\(q)&clientname=\(deviceName.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "Mac")&bitrate=\(kbps)", https: true)
-    }
-
     public func unpair() { _ = try? get("/unpair?\(q)", https: false, timeout: 5) }
 
     // MARK: Pairing

@@ -102,13 +102,14 @@ import NokcanduCore
         if running?.profileID == p.id { window?.apply(p) }
     }
 
-    func addProfile(to hostID: String, copying source: StreamProfile? = nil) {
+    func addProfile(to hostID: String, copying source: StreamProfile? = nil, fps: Int? = nil) {
         var p = source ?? StreamProfile(hostID: hostID, name: "Stream")
         p.id = UUID().uuidString; p.hostID = hostID
         // A new profile starts with the recommended picture (a copy keeps its source's).
         if source == nil { p.applyRecommendedPicture(hostCodecModes: host(hostID)?.capabilities.codecModes ?? 0, displayFPS: NSScreen.main?.maximumFramesPerSecond) }
         let names = Set(library.profiles(for: hostID).map(\.name))
-        if source != nil { p.name = source!.name + " copy" }
+        if let fps { p.video.fps = fps }
+        if source != nil { p.name = source!.name + (fps.map { " \($0) fps" } ?? " copy") }
         else if library.profiles(for: hostID).isEmpty { p.name = "Home" }
         else if !names.contains("Away") { p.name = "Away"; p.route = .remote; p.video.bitrateKbps = 20000 }
         var n = 2, base = p.name

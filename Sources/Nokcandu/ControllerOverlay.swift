@@ -122,7 +122,8 @@ final class ControllerOverlay: NSObject, ObservableObject, NSWindowDelegate {
             return (OverlayGradientImage.average(cs), OverlayGradientImage.make(cs, angle: g.angle))
         }
         let body = fill(settings.bodyColor, settings.bodyGradient), buttons = fill(settings.buttonColor, settings.buttonGradient)
-        model?.colors(body: body.0, buttons: buttons.0, highlight: Self.color(settings.highlightColor), bodyFill: body.1, buttonFill: buttons.1)
+        model?.colors(body: body.0, buttons: buttons.0, highlight: Self.color(settings.highlightColor), bodyFill: body.1, buttonFill: buttons.1,
+                      bodyGradient: settings.bodyGradient.map { (colors: $0.colors.map(Self.color), angle: $0.angle) })
         shownInput = nil
     }
 
@@ -851,6 +852,15 @@ struct ControllerOverlaySettingsView: View {
                 OverlayFillEditor(title: "Body", solid: $overlay.settings.bodyColor, gradient: $overlay.settings.bodyGradient)
                 OverlayFillEditor(title: "Buttons", solid: $overlay.settings.buttonColor, gradient: $overlay.settings.buttonGradient)
                 ColorPicker("Pressed", selection: color(\.highlightColor), supportsOpacity: false)
+                HStack {
+                    Button("Copy Style") {
+                        NSPasteboard.general.clearContents(); NSPasteboard.general.setString(overlay.settings.styleText, forType: .string)
+                    }.help("Copies the size, opacity, view angle, colours, gradients and background as text, to share or keep.")
+                    Button("Paste Style") {
+                        if let st = ControllerOverlaySettings.style(from: NSPasteboard.general.string(forType: .string) ?? "") { overlay.settings.style = st }
+                        else { NSSound.beep() }
+                    }.help("Uses a style copied with Copy Style. Position, model and what it shows stay as they are.")
+                }
                 Picker("Background", selection: $overlay.settings.background) {
                     ForEach(ControllerOverlaySettings.Background.allCases, id: \.self) { Text($0.title).tag($0) }
                 }

@@ -83,7 +83,13 @@ final class DesktopPad: ObservableObject {
     @Published private(set) var activeWhere = ""
     /// The profile applying to what's being played (a game, an app, a stream, Everywhere), kept while Nokcandu's own
     /// window is in front, so the toolbar can show it and open it with one click. nil: none.
-    @Published private(set) var played: (id: String, name: String, where: String, icon: Controllers.Family??)?
+    @Published private(set) var played: (id: String, name: String, where: String, icon: Controllers.Family??, kind: PlayedKind)?
+    /// Where the profile in use comes from, so the toolbar can switch it there.
+    enum PlayedKind: Equatable {
+        case stream(hostID: String, profileID: String), everywhere, game(String), app(String), mac
+        /// Chosen for one particular controller (its own setting decides): the toolbar only opens it.
+        case other
+    }
     @Published private(set) var trusted = AXIsProcessTrusted()
 
     @Published var diagnosticsEnabled = false { didSet {
@@ -378,6 +384,7 @@ final class DesktopPad: ObservableObject {
         runtimePID = nextPID
         let id = front?.bundleIdentifier ?? ""
         var chosen: PadProfiles.Profile?
+        var kind = PlayedKind.other
         // Profiles particular controllers get here (the game's choices, or elsewhere the controllers' own); the
         // controller in use decides which, and pressing another switches (controllerUsed).
         var nextControllerProfiles: [String: String] = [:]
@@ -399,10 +406,11 @@ final class DesktopPad: ObservableObject {
             status = "Remapping hidden"
         } else if let s = stream, s.isFront {
             chosen = s.profileID.flatMap { pid in all.first { $0.id == pid } }
+            if let r = StreamsModel.shared.running { kind = .stream(hostID: r.hostID, profileID: r.profileID) }
             status = chosen.map { "Stream: \($0.name)" } ?? "Stream: controller as it is"
         } else if !enabled { status = "All profiles off" }
         else if let id = everywhereID, let p = all.first(where: { $0.id == id }) {
-            chosen = p; status = "Everywhere: \(p.name)"
+            chosen = p; kind = .everywhere; status = "Everywhere: \(p.name)"
         } else if let g {
             // The game's choice for the controller in use comes first, then the game's profile.
             let choices = KeyRemap.gameContents(for: g).map { PadProfiles.controllerChoices(contents: $0) } ?? [:]
@@ -410,16 +418,16 @@ final class DesktopPad: ObservableObject {
             if let k = controllerInUse(choices), let pid = choices[k], let p = all.first(where: { $0.id == pid }) {
                 chosen = p; status = "\(g.name): \(p.name) (for \(ControllerDevices.shared.remembered(k)?.name ?? "this controller"))"
             } else {
-                chosen = Self.profile(for: g, all: all)
+                chosen = Self.profile(for: g, all: all); kind = .game(g.id)
                 status = chosen.map { "\(g.name): \($0.name)" } ?? "\(g.name): controller as it is"
             }
         } else if let rule = rules[id] {
             if rule == "off" { status = "Off for \(front?.localizedName ?? "this app")" }
-            else if let p = all.first(where: { $0.id == rule }) { chosen = p; status = "\(front?.localizedName ?? "This app"): \(p.name)" }
+            else if let p = all.first(where: { $0.id == rule }) { chosen = p; kind = .app(id); status = "\(front?.localizedName ?? "This app"): \(p.name)" }
         } else if on, let linked = linkedProfile(all, profiles: &nextControllerProfiles) {
             chosen = linked.1; status = "\(linked.0): \(linked.1.name)"
         } else if on, let p = profileID.flatMap({ pid in all.first { $0.id == pid } }) {
-            chosen = p; status = "Mac: \(p.name)"
+            chosen = p; kind = .mac; status = "Mac: \(p.name)"
         } else { status = on ? "Mac: no profile chosen" : "Waiting for a game" }
         controllerProfiles = nextControllerProfiles
         if chosen != nil && !trusted && !streaming { status = "Needs Accessibility permission" }
@@ -428,8 +436,8 @@ final class DesktopPad: ObservableObject {
         let nokcanduInFront = front?.processIdentifier == getpid()
         if !enabled && !streaming { if played != nil { played = nil } }
         else if !nokcanduInFront || (chosen != nil && chosen?.id == everywhereID) {
-            let next = chosen.map { (id: $0.id, name: $0.name, where: streaming ? "Stream" : wherePlaying, icon: ControllerIcon.chosen($0)) }
-            if next?.id != played?.id || next?.name != played?.name || next?.where != played?.where || next?.icon != played?.icon { played = next }
+            let next = chosen.map { (id: $0.id, name: $0.name, where: streaming ? "Stream" : wherePlaying, icon: ControllerIcon.chosen($0), kind: kind) }
+            if next?.id != played?.id || next?.name != played?.name || next?.where != played?.where || next?.icon != played?.icon || next?.kind != played?.kind { played = next }
         }
         // A profile that presents its controller as another one to Mac apps too: a virtual controller, while a Mac app
         // (not a Nokcandu Windows game, whose Wine driver presents it) is in front and no stream is.
@@ -778,6 +786,31 @@ final class DesktopPad: ObservableObject {
     /// The controller last pressed (a remembered controller's key).
     private var currentController: String?
     /// Where the controllers were last used (not Nokcandu itself): the Controllers panel says what each gets there.
+    /// Uses another profile where the one in use comes from (`played`): the stream, Everywhere, the game, the app
+    /// or the Mac. Returns false where it can't (a profile chosen for one controller).
+    @discardableResult
+    func switchPlayed(to profileID: String, games: [InstalledGame]) -> Bool {
+        guard let played else { return false }
+        switch played.kind {
+        case .stream(_, let sid):
+            guard var p = StreamsModel.shared.profile(sid) else { return false }
+            p.controller.profileID = profileID
+            StreamsModel.shared.setProfile(p)
+        case .everywhere: everywhereID = profileID
+        case .mac: self.profileID = profileID
+        case .app(let bundle): rules[bundle] = profileID
+        case .game(let gid):
+            guard let g = games.first(where: { $0.id == gid }), let c = KeyRemap.gameContents(for: g) else { return false }
+            do { try PadProfiles.set(.profile(profileID), contents: c) } catch { return false }
+            ChangeHistory.note(g, "Controller profile: \(PadProfiles.profiles().first { $0.id == profileID }?.name ?? "a profile")", undo: .setting(GameDetailView.Tab.controls.rawValue))
+            NotificationCenter.default.post(name: .padProfilesChanged, object: nil)
+            Task.detached(priority: .utility) { PadProfiles.refreshRoutes(games) }
+        case .other: return false
+        }
+        evaluate(force: true)
+        return true
+    }
+
     struct PadContext {
         var game: (name: String, contents: URL?, profileID: String?)?
         var appName: String?, appRule: String?, everywhere: String?, macDefault: String?

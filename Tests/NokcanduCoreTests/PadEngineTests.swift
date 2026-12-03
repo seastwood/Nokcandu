@@ -138,6 +138,20 @@ final class PadEngineTests: XCTestCase {
         button.press("a", true, 1); XCTAssertEqual(button.axes[5], 32767)
     }
 
+    func testTriggerPullShaping() {
+        // Dead zone 10%, all the way at 90%, straight: halfway between is half.
+        let r = PadRecorder("trigger 1 soft=0.3 full=0.95 adz=0.1 aout=0.9 acurve=1")
+        pe_axis(r.engine, Int32(PE_AXIS_RT), 2000, 1); XCTAssertEqual(r.axes[5], 0)
+        pe_axis(r.engine, Int32(PE_AXIS_RT), 16384, 1.1); XCTAssertEqual(Double(r.axes[5]), 16384, accuracy: 60)
+        pe_axis(r.engine, Int32(PE_AXIS_RT), 30000, 1.2); XCTAssertEqual(r.axes[5], 32767)
+        // A curve of 2: a quarter of the way along gives a sixteenth.
+        let c = PadRecorder("trigger 0 soft=0.3 full=0.95 acurve=2\nbind 0 lt press=trig:l")
+        pe_axis(c.engine, Int32(PE_AXIS_LT), 8192, 1); XCTAssertEqual(Double(c.axes[4]), 32767.0 / 16, accuracy: 40)
+        // Without the options: untouched.
+        let plain = PadRecorder("trigger 1 soft=0.3 full=0.95")
+        pe_axis(plain.engine, Int32(PE_AXIS_RT), 12345, 1); XCTAssertEqual(plain.axes[5], 12345)
+    }
+
     func testStickSwapAndMouseStick() {
         let r = PadRecorder("stick 0 mode=pad to=1\nstick 1 mode=mouse sens=1000 power=1 dz=0 outer=1")
         pe_axis(r.engine, Int32(PE_AXIS_LX), 32767, 1)

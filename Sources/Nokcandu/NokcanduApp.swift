@@ -640,7 +640,12 @@ struct RunningStrip: View {
     @EnvironmentObject var model: AppModel
     @ObservedObject var streams = StreamsModel.shared
     @ObservedObject var pad = DesktopPad.shared
+    @State private var profileChoices: [PadProfiles.Profile] = []
     private let limit = 6
+
+    private func loadChoices() {
+        profileChoices = PadProfiles.profiles().sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
 
     var body: some View {
         let running = model.runningApps
@@ -648,8 +653,23 @@ struct RunningStrip: View {
         if !running.isEmpty || streams.running != nil || profile != nil {
             HStack(spacing: 6) {
                 if let profile {
-                    // The controller profile in use: one click opens it.
-                    Button { openProfile(profile.id) } label: {
+                    // The controller profile in use: one click opens it; its menu switches to another profile there.
+                    Menu {
+                        Button("Edit \(profile.name)") { openProfile(profile.id) }
+                        if profile.kind != .other {
+                            Divider()
+                            Section("Use for \(profile.where)") {
+                                ForEach(profileChoices) { p in
+                                    Button { if !pad.switchPlayed(to: p.id, games: model.games) { openProfile(profile.id) } } label: {
+                                        if p.id == profile.id { Label(p.name, systemImage: "checkmark") } else { Text(p.name) }
+                                    }
+                                    .disabled(p.id == profile.id)
+                                }
+                            }
+                        }
+                        Divider()
+                        Button(pad.enabled ? "Turn Controller Profiles Off" : "Turn Controller Profiles On") { pad.enabled.toggle() }
+                    } label: {
                         HStack(spacing: 4) {
                             // The same picture as the profile's row in the sidebar.
                             Group {
@@ -660,15 +680,12 @@ struct RunningStrip: View {
                         }
                         .padding(.horizontal, 7).frame(height: 22)
                         .background(Color.accentColor.opacity(0.14), in: RoundedRectangle(cornerRadius: 5))
-                    }
-                    .buttonStyle(.plain)
-                    .help("Controller profile in use: \(profile.name) (\(profile.where)). Click to edit it.")
-                    .accessibilityLabel("Controller profile \(profile.name), in use \(profile.where). Edit")
-                    .contextMenu {
-                        Button("Edit \(profile.name)") { openProfile(profile.id) }
-                        Divider()
-                        Button(pad.enabled ? "Turn Controller Profiles Off" : "Turn Controller Profiles On") { pad.enabled.toggle() }
-                    }
+                    } primaryAction: { openProfile(profile.id) }
+                    .menuStyle(.button).buttonStyle(.plain).menuIndicator(.visible).fixedSize()
+                    .help("Controller profile in use: \(profile.name) (\(profile.where)). Click to edit it; the arrow switches to another.")
+                    .accessibilityLabel("Controller profile \(profile.name), in use \(profile.where)")
+                    .onAppear { loadChoices() }
+                    .onReceive(NotificationCenter.default.publisher(for: .padProfilesChanged)) { _ in loadChoices() }
                     if !running.isEmpty || streams.running != nil { Divider().frame(height: 16) }
                 }
                 if !running.isEmpty || streams.running != nil { Text("Running").font(.caption).foregroundStyle(.secondary) }

@@ -707,6 +707,13 @@ public enum PadProfiles {
         public var behavior: Behavior?
         public var decisionTime: Double?
         public var releaseDistance: Double?
+        /// How the pull is sent on when the trigger stays a trigger (as itself, or set to a trigger): nothing below
+        /// `analogDeadzone`, all the way from `analogFull`, and `analogCurve` (1 straight, above 1 gentler at first).
+        /// nil: the pull as it is.
+        public var analogDeadzone: Double?
+        public var analogFull: Double?
+        public var analogCurve: Double?
+        public var shapesPull: Bool { (analogDeadzone ?? 0) > 0.001 || (analogFull ?? 1) < 0.999 || abs((analogCurve ?? 1) - 1) > 0.001 }
         public init() {}
     }
 
@@ -1040,6 +1047,9 @@ public enum PadProfiles {
             var line = "trigger \(t) soft=\(n(m.triggers.soft)) full=\(n(m.triggers.full))"
             if let behavior = m.triggers.behavior, behavior != .standard {
                 line += " behavior=\(behavior.engine) delay=\(n(m.triggers.decisionTime ?? 0.15)) distance=\(n(m.triggers.releaseDistance ?? 0.08))"
+            }
+            if m.triggers.shapesPull {
+                line += " adz=\(n(m.triggers.analogDeadzone ?? 0)) aout=\(n(m.triggers.analogFull ?? 1)) acurve=\(n(m.triggers.analogCurve ?? 1))"
             }
             lines.append(line)
         }
