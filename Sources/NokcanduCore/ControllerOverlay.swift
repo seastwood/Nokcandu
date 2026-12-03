@@ -55,12 +55,14 @@ public struct ControllerOverlaySettings: Codable, Equatable, Sendable {
     public var model: Model = .automatic
     public var follow: Follow = .playerOne
     /// Width in points; the height follows the controller's shape.
-    public var size: Double = 320
-    public var opacity: Double = 1
+    // The default look (December 2026): slate-blue body fading lighter towards the top, deep navy buttons, cyan
+    // when pressed, a little see-through.
+    public var size: Double = 370
+    public var opacity: Double = 0.6
     /// Colours as "#RRGGBB".
-    public var bodyColor = "#3C4048"
-    public var buttonColor = "#7A808C"
-    public var highlightColor = "#3FA9FF"
+    public var bodyColor = "#4F6C80"
+    public var buttonColor = "#323357"
+    public var highlightColor = "#00FDF8"
     /// A colour gradient in place of a solid colour: two to six colours ("#RRGGBB") across the part at an angle.
     public struct Gradient: Codable, Hashable, Sendable {
         public var colors: [String]
@@ -81,7 +83,7 @@ public struct ControllerOverlaySettings: Codable, Equatable, Sendable {
         }
     }
     /// The body's and the buttons' gradients; nil: their solid colours above.
-    public var bodyGradient: Gradient?
+    public var bodyGradient: Gradient? = Gradient(colors: ["#4F6C80", "#A6B3BC"], angle: 90)
     public var buttonGradient: Gradient?
     public var background: Background = .transparent
     public var backgroundColor = "#00B140"
@@ -89,7 +91,7 @@ public struct ControllerOverlaySettings: Codable, Equatable, Sendable {
     public var gyro = true
     public var gyroStrength: Double = 1
     /// How high above the controller it's seen from, in degrees above level (30 in front … 85 from above).
-    public var viewAngle: Double = 54
+    public var viewAngle: Double = 51
     public static let viewAngles: ClosedRange<Double> = 30...85
     /// Where it sits over the screen: its centre as a fraction of the screen (0…1, from the bottom left).
     public var positionX: Double = 0.85
@@ -156,7 +158,9 @@ public struct ControllerOverlaySettings: Codable, Equatable, Sendable {
         bodyColor = (try? c.decode(String.self, forKey: .bodyColor)) ?? base.bodyColor
         buttonColor = (try? c.decode(String.self, forKey: .buttonColor)) ?? base.buttonColor
         highlightColor = (try? c.decode(String.self, forKey: .highlightColor)) ?? base.highlightColor
-        bodyGradient = try? c.decodeIfPresent(Gradient.self, forKey: .bodyGradient)
+        // No gradient saved: none, if a body colour was saved (an older version, or switched off), else the default.
+        bodyGradient = c.contains(.bodyColor) ? (try? c.decodeIfPresent(Gradient.self, forKey: .bodyGradient)) ?? nil
+            : (try? c.decodeIfPresent(Gradient.self, forKey: .bodyGradient)) ?? base.bodyGradient
         buttonGradient = try? c.decodeIfPresent(Gradient.self, forKey: .buttonGradient)
         background = (try? c.decode(Background.self, forKey: .background)) ?? base.background
         backgroundColor = (try? c.decode(String.self, forKey: .backgroundColor)) ?? base.backgroundColor

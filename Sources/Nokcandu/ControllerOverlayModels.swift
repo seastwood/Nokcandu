@@ -209,6 +209,20 @@ final class OverlayControllerModel {
             let n = node(g, m, at: at, turn: turn)
             buttons[input, default: []].append(Button(node: n, material: m, rest: at, travel: SIMD3(at.x < 0 ? 0.03 : -0.03, 0, 0)))
             if !moved.contains(input) { capLabels[input, default: []].append(labelPlane(0.34, max(0.2, length * 0.8), on: n, y: 0.074)) }
+        case let .touchRing(input, at, radius):
+            // A thin flat ring round a stick that feels the thumb: lit while it's touched.
+            let ring = SCNTorus(ringRadius: CGFloat(radius), pipeRadius: CGFloat(max(0.012, radius * 0.06)))
+            ring.ringSegmentCount = 48; ring.pipeSegmentCount = 8
+            let p = SIMD3(at.x, top + 0.012, at.y), m = material()
+            let n = node(ring, m, at: p)
+            n.simdScale = SIMD3(1, 0.4, 1)
+            buttons[input, default: []].append(Button(node: n, material: m, rest: p, travel: .zero))
+        case let .sensorStrip(input, at, width, length, turn):
+            // A sensor under the skin (Grip Sense): a flat strip on the face, lit while it's held.
+            let g = Self.roundedSlab(width, length, corner: min(width, length) * 0.5, thickness: 0.012)
+            let p = SIMD3(at.x, top + 0.008, at.y), m = material()
+            let n = node(g, m, at: p, turn: turn)
+            buttons[input, default: []].append(Button(node: n, material: m, rest: p, travel: .zero))
         case let .label(input, at, width, length):
             let n = SCNNode(); n.simdPosition = SIMD3(at.x, top + at.y, at.z)
             root.addChildNode(n)
@@ -370,6 +384,10 @@ struct OverlayLayout {
         case trigger(Int, SIMD2<Float>, width: Float)
         /// x, y, z: on the body's edge.
         case grip(PadProfiles.Input, SIMD3<Float>, length: Float, turn: Float)
+        /// A stick's touch sensor: a ring round it on the face (x, z), lit while the thumb rests on the stick.
+        case touchRing(PadProfiles.Input, SIMD2<Float>, radius: Float)
+        /// A sensor with no button of its own (a grip that feels the hand): a flat strip on the face.
+        case sensorStrip(PadProfiles.Input, SIMD2<Float>, width: Float, length: Float, turn: Float)
         /// Where an input's mapping is written when its button is too small or hidden to hold it: on the body
         /// (x, height above the face, z), width by length. The button itself then carries no label.
         case label(PadProfiles.Input, SIMD3<Float>, width: Float, length: Float)
@@ -501,6 +519,11 @@ struct OverlayLayout {
             .button(.y, .round(0.1), f + [0, -reach]), .button(.a, .round(0.1), f + [0, reach]),
             .button(.x, .round(0.1), f + [-reach, 0]), .button(.b, .round(0.1), f + [reach, 0]),
             .stick(0, at(0.35, 0.26), radius: stick), .stick(1, at(0.65, 0.26), radius: stick),
+            // Capacitive sticks: a ring round each lights while a thumb rests on it. Grip Sense: a strip on each
+            // handle lights while it's held.
+            .touchRing(.lstouch, at(0.35, 0.26), radius: stick * 1.32), .touchRing(.rstouch, at(0.65, 0.26), radius: stick * 1.32),
+            .sensorStrip(.lgrip, at(0.16, 0.93), width: 0.13, length: 0.42, turn: 0.45),
+            .sensorStrip(.rgrip, at(0.84, 0.93), width: 0.13, length: 0.42, turn: -0.45),
             .pad(0, at(0.305, 0.55), .rect(pad, pad), turn: -10 * .pi / 180, click: .touchpad),
             .pad(1, at(0.695, 0.55), .rect(pad, pad), turn: 10 * .pi / 180, click: .rpclick),
             .button(.back, .pill(0.24, 0.12), at(0.32, 0.087)), .button(.start, .pill(0.24, 0.12), at(0.68, 0.087)),

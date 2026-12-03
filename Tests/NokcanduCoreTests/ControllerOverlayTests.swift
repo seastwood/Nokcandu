@@ -11,6 +11,8 @@ final class ControllerOverlayTests: XCTestCase {
     func testGradientsAreOptionalAndKeptInRange() throws {
         let old = try JSONDecoder().decode(ControllerOverlaySettings.self, from: Data(##"{"bodyColor":"#112233"}"##.utf8))
         XCTAssertNil(old.bodyGradient); XCTAssertNil(old.buttonGradient)
+        // A fresh overlay starts with the default look, gradient included; one saved without a gradient keeps none.
+        XCTAssertEqual(ControllerOverlaySettings().bodyGradient?.colors, ["#4F6C80", "#A6B3BC"])
         var s = ControllerOverlaySettings()
         s.bodyGradient = .init(colors: ["#FF0000", "#00FF00", "#0000FF"], angle: 45)
         let back = try JSONDecoder().decode(ControllerOverlaySettings.self, from: JSONEncoder().encode(s))
