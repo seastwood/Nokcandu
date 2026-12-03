@@ -132,4 +132,4 @@ Keep credentials, account identifiers, raw session logs, copyrighted game/runtim
 - [Gyro quiet calibration](investigations/gyro-quiet-calibration-2026-11-13.md) — hand-held gyro recording, why the quick automatic measurement replaced good calibrations, the 5-second quiet rule and its trials, silent corrections, carry-over across engine rebuilds; awaiting confirmation.
 
 - [Online play, priorities and shader stutter](investigations/online-play-and-shader-stutter-2026-11-12.md) — msync confirmed, a game's own store client no longer backgrounded, wineserver priority, what DXMT's shader cache can and can't do for Overwatch.
-
+- [Hands-on checks, December 3, 2026](testing/hands-on-2026-12-03.md) — what 0.15.9–0.15.11 added that still needs trying by hand.

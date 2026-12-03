@@ -1266,10 +1266,37 @@ public enum PadProfiles {
     static func ownFile(_ contents: URL) -> URL { folder(contents).appendingPathComponent("pad-own.json") }
 
     public static func profiles(file: URL = profilesFile) -> [Profile] {
+        // Read many times a second at worst (every app switch, every editor refresh): decoded once and kept until
+        // the file itself changes (its size, modification time or identity), so nothing stale is ever returned.
+        let stamp = LibraryCache.stamp(file)
+        if let stamp, let hit = LibraryCache.shared.get(file.path, stamp) { return hit }
         guard let data = try? Data(contentsOf: file) else { return [] }
-        if let list = try? JSONDecoder().decode([Profile].self, from: data) { return list }
-        guard let (list, _) = try? decodeLeniently([Profile].self, from: data, file: file) else { return [] }
+        let list: [Profile]
+        if let l = try? JSONDecoder().decode([Profile].self, from: data) { list = l }
+        else if let (l, _) = try? decodeLeniently([Profile].self, from: data, file: file) { list = l }
+        else { return [] }
+        if let stamp { LibraryCache.shared.put(file.path, stamp, list) }
         return list
+    }
+    /// The last decoded library per file, with the file's stamp when it was read.
+    final class LibraryCache: @unchecked Sendable {
+        static let shared = LibraryCache()
+        struct Stamp: Equatable { var size: UInt64; var modified: Date; var inode: UInt64 }
+        private let lock = NSLock()
+        private var entries: [String: (Stamp, [Profile])] = [:]
+        static func stamp(_ file: URL) -> Stamp? {
+            guard let a = try? FileManager.default.attributesOfItem(atPath: file.path), let m = a[.modificationDate] as? Date else { return nil }
+            return Stamp(size: (a[.size] as? NSNumber)?.uint64Value ?? 0, modified: m, inode: (a[.systemFileNumber] as? NSNumber)?.uint64Value ?? 0)
+        }
+        func get(_ path: String, _ stamp: Stamp) -> [Profile]? {
+            lock.lock(); defer { lock.unlock() }
+            guard let e = entries[path], e.0 == stamp else { return nil }
+            return e.1
+        }
+        func put(_ path: String, _ stamp: Stamp, _ list: [Profile]) {
+            lock.lock(); entries[path] = (stamp, list); lock.unlock()
+        }
+        func forget(_ path: String) { lock.lock(); entries[path] = nil; lock.unlock() }
     }
 
     static let lenientOutputs = CodingUserInfoKey(rawValue: "nokcandu.lenientOutputs")!
@@ -1315,6 +1342,7 @@ public enum PadProfiles {
         let encoded = try enc.encode(p.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending })
         try preserveBeforeV2(encoded, file: file)
         try encoded.write(to: file, options: .atomic)
+        LibraryCache.shared.forget(file.path)
     }
     private static func saveOwn(_ p: Profile, contents: URL) throws {
         let file = ownFile(contents)

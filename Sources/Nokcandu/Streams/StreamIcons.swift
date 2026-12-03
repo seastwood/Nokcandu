@@ -55,6 +55,15 @@ import UniformTypeIdentifiers
         }
     }
 
+    /// Asks the host for the app's artwork again now (it changed in Sunshine's Applications page).
+    func refresh(_ p: StreamProfile, host: StreamHost) {
+        guard let app = p.appID else { return }
+        let key = "h:\(host.id)/\(app)"
+        asked.remove(key)
+        fetch(host, app, key: key, name: Self.hostFileName(host.id, app))
+    }
+    func canRefresh(_ host: StreamHost) -> Bool { StreamsModel.shared.artClient(host) != nil }
+
     /// Your own picture for a profile (any image file macOS reads). Returns false if it isn't a picture.
     func setCustom(_ profileID: String, from file: URL) -> Bool {
         guard let data = try? Data(contentsOf: file), let png = Self.iconPNG(data) else { return false }
@@ -157,6 +166,10 @@ struct StreamProfileIconEditor: View {
                 if profile.customIcon == true {
                     Button("Use the Host's Artwork") { StreamIconStore.shared.clearCustom(profile.id); profile.customIcon = nil }
                 }
+                Divider()
+                Button("Refresh Artwork from \(host.name)") { StreamIconStore.shared.refresh(profile, host: host) }
+                    .disabled(profile.appID == nil || !StreamIconStore.shared.canRefresh(host))
+                    .help("Fetches the app's picture again, after you change it in Sunshine's Applications page.")
             } label: { Label("Edit Icon", systemImage: "pencil") }
             .menuStyle(.borderlessButton).fixedSize().font(.caption)
             .help("The icon shown for this profile in the list. Normally the app's artwork from \(host.name).")

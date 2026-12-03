@@ -293,6 +293,7 @@ struct ProfilesSidebar: View {
         guard f != folders else { return }
         folders = f
         do { try f.save() } catch { model.fail(error) }
+        NotificationCenter.default.post(name: .padProfileFoldersChanged, object: nil)
     }
 
     func load() {

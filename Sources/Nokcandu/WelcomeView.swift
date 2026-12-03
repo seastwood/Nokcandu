@@ -69,7 +69,10 @@ struct WelcomeView: View {
         step("Game engine", ok: engine,
              detail: "The tested Wine engine and graphics translators from the open-source Sikarugir project (about 260 MB download, 1.1 GB on disk), checked file by file against the versions Nokcandu was tested with.") {
             if !engine {
-                Button("Download") { run("engine") { try await Setup.downloadTestedEngine(log: logger) } }
+                Button("Download") {
+                    let lines = $log       // a Binding is Sendable; the view itself isn't
+                    run("engine") { try await Setup.downloadTestedEngine(log: { line in Task { @MainActor in lines.wrappedValue.append(line) } }) }
+                }
                     .disabled(working != nil || !rosetta)
             }
         }

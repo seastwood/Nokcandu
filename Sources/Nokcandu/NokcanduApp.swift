@@ -104,7 +104,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
     /// With the menu bar menu on, Nokcandu keeps running after its window closes (the menu brings it back).
-    func applicationWillTerminate(_ notification: Notification) { MainActor.assumeIsolated { StreamsModel.shared.endStreamForQuit(); PadDSUBridge.shared.stop(); PadProfileEdits.shared.flushAll(); MacGameKeys.shared.stop(); DesktopPad.shared.stop() } }
+    func applicationWillTerminate(_ notification: Notification) { MainActor.assumeIsolated { StreamsModel.shared.endStreamForQuit(); PadDSUBridge.shared.stop(); PadProfileEdits.shared.flushAll(); ControllerOverlay.shared.flushSave(); MacGameKeys.shared.stop(); DesktopPad.shared.stop() } }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { !MenuBarSetting.on }
 }
 
@@ -641,10 +641,26 @@ struct RunningStrip: View {
     @ObservedObject var streams = StreamsModel.shared
     @ObservedObject var pad = DesktopPad.shared
     @State private var profileChoices: [PadProfiles.Profile] = []
+    @State private var profileFolders = PadProfileFolders()
     private let limit = 6
 
     private func loadChoices() {
         profileChoices = PadProfiles.profiles().sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        profileFolders = PadProfileFolders.load()
+    }
+    /// The profiles to switch to, in the same folders as the sidebar (each folder a submenu).
+    private func choices(in folder: String?, current: String) -> AnyView {
+        AnyView(Group {
+            ForEach(profileFolders.children(of: folder)) { f in
+                Menu(f.name) { choices(in: f.id, current: current) }
+            }
+            ForEach(profileFolders.profiles(in: folder, of: profileChoices)) { p in
+                Button { if !pad.switchPlayed(to: p.id, games: model.games) { openProfile(current) } } label: {
+                    if p.id == current { Label(p.name, systemImage: "checkmark") } else { Text(p.name) }
+                }
+                .disabled(p.id == current)
+            }
+        })
     }
 
     var body: some View {
@@ -658,14 +674,7 @@ struct RunningStrip: View {
                         Button("Edit \(profile.name)") { openProfile(profile.id) }
                         if profile.kind != .other {
                             Divider()
-                            Section("Use for \(profile.where)") {
-                                ForEach(profileChoices) { p in
-                                    Button { if !pad.switchPlayed(to: p.id, games: model.games) { openProfile(profile.id) } } label: {
-                                        if p.id == profile.id { Label(p.name, systemImage: "checkmark") } else { Text(p.name) }
-                                    }
-                                    .disabled(p.id == profile.id)
-                                }
-                            }
+                            Section("Use for \(profile.where)") { choices(in: nil, current: profile.id) }
                         }
                         Divider()
                         Button(pad.enabled ? "Turn Controller Profiles Off" : "Turn Controller Profiles On") { pad.enabled.toggle() }
@@ -686,6 +695,7 @@ struct RunningStrip: View {
                     .accessibilityLabel("Controller profile \(profile.name), in use \(profile.where)")
                     .onAppear { loadChoices() }
                     .onReceive(NotificationCenter.default.publisher(for: .padProfilesChanged)) { _ in loadChoices() }
+                    .onReceive(NotificationCenter.default.publisher(for: .padProfileFoldersChanged)) { _ in loadChoices() }
                     if !running.isEmpty || streams.running != nil { Divider().frame(height: 16) }
                 }
                 if !running.isEmpty || streams.running != nil { Text("Running").font(.caption).foregroundStyle(.secondary) }

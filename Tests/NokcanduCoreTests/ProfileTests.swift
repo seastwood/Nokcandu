@@ -2,6 +2,20 @@ import XCTest
 @testable import NokcanduCore
 
 final class ProfileTests: XCTestCase {
+    func testLibraryReadsFollowTheFile() throws {
+        let f = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".json")
+        defer { try? FileManager.default.removeItem(at: f) }
+        try PadProfiles.saveProfiles([PadProfiles.Profile(name: "One")], file: f)
+        XCTAssertEqual(PadProfiles.profiles(file: f).map(\.name), ["One"])
+        XCTAssertEqual(PadProfiles.profiles(file: f).map(\.name), ["One"], "the cached read")
+        try PadProfiles.saveProfiles([PadProfiles.Profile(name: "One"), PadProfiles.Profile(name: "Two")], file: f)
+        XCTAssertEqual(PadProfiles.profiles(file: f).map(\.name), ["One", "Two"], "a save is seen at once")
+        // Written by something else (another copy of Nokcandu, a sync): seen too.
+        let other = try JSONEncoder().encode([PadProfiles.Profile(name: "Three")])
+        try other.write(to: f, options: .atomic)
+        XCTAssertEqual(PadProfiles.profiles(file: f).map(\.name), ["Three"])
+    }
+
     func sample() -> GameProfile {
         GameProfile(title: "Counter-Strike: Source", match: .init(steamAppID: 240), source: "steam", install: nil, graphics: .classic3D,
                     arguments: "-novid -fullscreen +m_rawinput 1", environment: ["DXVK_HUD": "fps"], rawMouse: 1, performance: nil,

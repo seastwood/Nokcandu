@@ -524,7 +524,8 @@ struct GameResolutionSection: View {
     }
     func undoGameDisplay() {
         working = true; status = ""
-        do { try BF1942DisplayFix.undo(for: game, log: logger); model.refresh(); model.say("Restored BF1942's previous display settings.") }
+        let shown = $status       // a Binding is Sendable; the view itself isn't
+        do { try BF1942DisplayFix.undo(for: game, log: { line in Task { @MainActor in shown.wrappedValue = line } }); model.refresh(); model.say("Restored BF1942's previous display settings.") }
         catch { model.fail(error) }
         working = false
     }

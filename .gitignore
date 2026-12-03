@@ -28,3 +28,4 @@ ui-check.log
 .lldb*.txt
 .profile-sc.map
 Claude outputs/
+.old-session-bundles/

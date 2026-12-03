@@ -21,10 +21,21 @@ final class ControllerOverlay: NSObject, ObservableObject, NSWindowDelegate {
             var s = settings; s.clamp()
             if s != settings { settings = s; return }
             guard settings != oldValue else { return }
-            if !previewingDrag { settings.save() }
+            if !previewingDrag { saveSoon() }
             apply(from: oldValue)
         }
     }
+    /// Colour pickers change the settings many times a second while dragged: the overlay follows at once, and
+    /// they're saved once things settle.
+    private var pendingSave: DispatchWorkItem?
+    private func saveSoon() {
+        pendingSave?.cancel()
+        let w = DispatchWorkItem { [weak self] in MainActor.assumeIsolated { self?.settings.save(); self?.pendingSave = nil } }
+        pendingSave = w
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4, execute: w)
+    }
+    /// Saves anything still waiting (on quit).
+    func flushSave() { if pendingSave != nil { pendingSave?.cancel(); pendingSave = nil; settings.save() } }
     /// A slider is being dragged: the overlay follows it on screen, and the settings are saved once when it's let go.
     var previewingDrag = false {
         didSet { if oldValue && !previewingDrag { settings.save() } }
@@ -849,8 +860,8 @@ struct ControllerOverlaySettingsView: View {
                         SettledSlider(value: $overlay.settings.opacity, in: 0.1...1, step: 0.05, display: { "\(Int(($0 * 100).rounded()))%" }, preview: overlay.dragPreview).frame(width: 252)
                     }
                 }
-                OverlayFillEditor(title: "Body", solid: $overlay.settings.bodyColor, gradient: $overlay.settings.bodyGradient)
-                OverlayFillEditor(title: "Buttons", solid: $overlay.settings.buttonColor, gradient: $overlay.settings.buttonGradient)
+                OverlayFillEditor(title: "Body", solid: $overlay.settings.bodyColor, gradient: $overlay.settings.bodyGradient, preview: overlay.dragPreview)
+                OverlayFillEditor(title: "Buttons", solid: $overlay.settings.buttonColor, gradient: $overlay.settings.buttonGradient, preview: overlay.dragPreview)
                 ColorPicker("Pressed", selection: color(\.highlightColor), supportsOpacity: false)
                 HStack {
                     Button("Copy Style") {
@@ -1081,6 +1092,8 @@ struct OverlayFillEditor: View {
     let title: String
     @Binding var solid: String
     @Binding var gradient: ControllerOverlaySettings.Gradient?
+    /// The overlay follows the angle slider while it's dragged.
+    var preview: ((Bool) -> Void)? = nil
 
     var body: some View {
         LabeledContent(title) {
@@ -1107,7 +1120,7 @@ struct OverlayFillEditor: View {
             }
             LabeledContent("\(title) angle") {
                 SettledSlider(value: Binding(get: { gradient?.angle ?? 90 }, set: { gradient?.angle = $0 }), in: 0...359, step: 1,
-                              display: { "\(Int($0))°" }).frame(width: 252)
+                              display: { "\(Int($0))°" }, preview: preview).frame(width: 252)
             }
             Text("0° runs left to right, 90° bottom to top. Labels written on the \(title.lowercased()) turn black or white by its colours' average.")
                 .font(.caption).foregroundStyle(.secondary)

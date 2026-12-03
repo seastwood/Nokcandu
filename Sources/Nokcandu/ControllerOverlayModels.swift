@@ -522,8 +522,9 @@ struct OverlayLayout {
             // Capacitive sticks: a ring round each lights while a thumb rests on it. Grip Sense: a strip on each
             // handle lights while it's held.
             .touchRing(.lstouch, at(0.35, 0.26), radius: stick * 1.32), .touchRing(.rstouch, at(0.65, 0.26), radius: stick * 1.32),
-            .sensorStrip(.lgrip, at(0.16, 0.93), width: 0.13, length: 0.42, turn: 0.45),
-            .sensorStrip(.rgrip, at(0.84, 0.93), width: 0.13, length: 0.42, turn: -0.45),
+            // Along each handle's inner edge (the shell's curve there leans about 25° outward towards the bottom).
+            .sensorStrip(.lgrip, at(0.17, 0.895), width: 0.12, length: 0.44, turn: -0.43),
+            .sensorStrip(.rgrip, at(0.83, 0.895), width: 0.12, length: 0.44, turn: 0.43),
             .pad(0, at(0.305, 0.55), .rect(pad, pad), turn: -10 * .pi / 180, click: .touchpad),
             .pad(1, at(0.695, 0.55), .rect(pad, pad), turn: 10 * .pi / 180, click: .rpclick),
             .button(.back, .pill(0.24, 0.12), at(0.32, 0.087)), .button(.start, .pill(0.24, 0.12), at(0.68, 0.087)),
