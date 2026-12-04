@@ -51,6 +51,7 @@
 #endif
 
 #include <curl/curl.h>
+#include <nk_curl_hook.h>   // Nokcandu: every curl handle trusts the Mac's root certificates
 
 #include "../aia.h"
 #if !defined(__SWITCH__) && !defined(__ANDROID__)
@@ -1897,6 +1898,7 @@ CHIAKI_EXPORT void chiaki_holepunch_session_fini(Session* session)
         chiaki_mutex_lock(&session->notif_mutex);
         notification_queue_free(session->ws_notification_queue);
         chiaki_mutex_unlock(&session->notif_mutex);
+        free(session->ws_notification_queue);   // Nokcandu: the queue itself was never freed
     }
     for(int i=0; i < session->num_stun_servers; i++)
     {
@@ -1912,6 +1914,8 @@ CHIAKI_EXPORT void chiaki_holepunch_session_fini(Session* session)
     chiaki_cond_fini(&session->notif_cond);
     chiaki_mutex_fini(&session->state_mutex);
     chiaki_cond_fini(&session->state_cond);
+    chiaki_mutex_fini(&session->stop_mutex);   // Nokcandu: nor this mutex,
+    free(session);                             // Nokcandu: nor the session (about 1 KB each internet stream)
 }
 
 CHIAKI_EXPORT void chiaki_holepunch_main_thread_cancel(Session *session, bool stop_thread)
@@ -3894,9 +3898,16 @@ static bool upnp_add_udp_port_mapping(ChiakiLog* log, UPNPGatewayInfo *gw_info, 
     char port_external_str[6];
     snprintf(port_external_str, sizeof(port_external_str), "%d", port_external);
 
+    // Nokcandu: a lease of a day (not permanent), so a mapping left by a crash or a forced quit expires on its own
+    // (it's deleted when the stream ends otherwise); routers that only take permanent mappings (error 725) get one.
+    // Named so it's recognisable in the router's list.
     int res = UPNP_AddPortMapping(
         gw_info->urls->controlURL, gw_info->data->first.servicetype,
-        port_external_str, port_internal_str, gw_info->lan_ip, "Chiaki Streaming", "UDP", NULL, "0");
+        port_external_str, port_internal_str, gw_info->lan_ip, "Nokcandu Remote Play", "UDP", NULL, "86400");
+    if(res == 725)
+        res = UPNP_AddPortMapping(
+            gw_info->urls->controlURL, gw_info->data->first.servicetype,
+            port_external_str, port_internal_str, gw_info->lan_ip, "Nokcandu Remote Play", "UDP", NULL, "0");
 
     bool success = (res == UPNPCOMMAND_SUCCESS);
     if(!success)
@@ -6345,4 +6356,10 @@ static void remove_substring(char *str, char *substring)
         return;
     char *end = start + strlen(substring);
     memmove(start, start + strlen(substring), strlen(end) + 1);
+}
+
+// Nokcandu: whether UPnP found the router (after chiaki_holepunch_upnp_discover), for Nokcandu's network check.
+CHIAKI_EXPORT bool nk_holepunch_session_upnp_found(Session *session)
+{
+    return session && session->gw_status == GATEWAY_STATUS_FOUND;
 }

@@ -38,6 +38,11 @@ final class StreamConnection: @unchecked Sendable {
 
     /// A PlayStation stream's session (Remote Play), in place of Moonlight's core.
     private(set) var playstation: PlayStationSession?
+    /// Over the internet: the PSN connection while it's being made (so closing the window can stop it).
+    private var psnLink: PlayStationPSNLink?
+    private let psnLock = NSLock()
+    /// Whether this PlayStation stream goes over the internet (through PSN).
+    private(set) var playStationOverInternet = false
     var isPlayStation: Bool { host.isPlayStation }
 
     /// Quit and start the app again if it's already running, so it takes this profile's settings (set before `start`).
@@ -225,9 +230,8 @@ final class StreamConnection: @unchecked Sendable {
     // MARK: PlayStation (Remote Play)
 
     private func startPlayStation() throws {
-        guard let console = host.playstation, let keys = PlayStationKeys.load()[host.id] else {
-            throw StreamError.host("Register this Mac with \(host.name) first: on the console, Settings › System › Remote Play › Link Device.")
-        }
+        guard let console = host.playstation else { throw StreamError.host("\(host.name) isn't a PlayStation.") }
+        let keys = PlayStationKeys.load()[host.id]
         let v = profile.video
         let size = PlayStationVideo.size(for: v, ps5: console.ps5)
         let fps = PlayStationVideo.fps(for: v)
@@ -235,11 +239,46 @@ final class StreamConnection: @unchecked Sendable {
         let codec = PlayStationVideo.codec(for: v, ps5: console.ps5, hevcDecodes: VTIsHardwareDecodeSupported(kCMVideoCodecType_HEVC))
         width = size.width; height = size.height
         negotiatedFormat = codec == 0 ? Int32(VIDEO_FORMAT_H264) : codec == 2 ? Int32(VIDEO_FORMAT_H265_MAIN10) : Int32(VIDEO_FORMAT_H265)
-        StreamLog.shared.add("Remote Play: \(console.modelName) at \(address), \(size.name) \(fps) fps, \(bitrate) Kbit/s, \(Self.formatName(negotiatedFormat)); \(nk_ps_library_version().map { String(cString: $0) } ?? "")")
 
+        // Which way: over the internet when the profile says so, or (Automatic) when the console isn't on this
+        // network but is linked through PSN; otherwise on this network, as before.
+        let internetReady = host.isPlayStationInternetReady
+        var overInternet = profile.route.isRemote
+        if overInternet, !internetReady {
+            throw StreamError.host("Set up Remote Play over the internet for \(host.name) first: on its page in Streams, Set Up Over the Internet… (signs in to PlayStation Network and links the console).")
+        }
+        var state: Int32 = 0
+        if !overInternet {
+            if address.isEmpty {
+                guard internetReady, profile.route == .automatic else {
+                    throw StreamError.host("\(host.name) has no address on this network. Add it again from this network, or use a stream profile that connects over the internet.")
+                }
+                overInternet = true
+            } else {
+                report("Looking for \(host.name)…")
+                state = PlayStationProbe.state(address: address, timeout: 3)
+                if state == 0, internetReady, profile.route == .automatic {
+                    StreamLog.shared.add("Remote Play: \(host.name) didn't answer at \(address); connecting over the internet (PSN)")
+                    overInternet = true
+                }
+            }
+        }
+        if stopping { return }
+        playStationOverInternet = overInternet
+        let route = overInternet ? "over the internet (PSN)" : "at \(address)"
+        StreamLog.shared.add("Remote Play: \(console.modelName) \(route), \(size.name) \(fps) fps, \(bitrate) Kbit/s, \(Self.formatName(negotiatedFormat)); \(nk_ps_library_version().map { String(cString: $0) } ?? "")")
+
+        if overInternet {
+            try startPlayStationOverInternet(console: console, keys: keys, size: size, fps: fps, bitrate: bitrate, codec: codec)
+            return
+        }
+
+        guard let keys else {
+            throw StreamError.host(console.internetReady
+                ? "\(host.name) is linked for Remote Play over the internet only. Choose Over the internet (or Automatic) under Connection, or register this Mac with it at home: on the console, Settings › System › Remote Play › Link Device."
+                : "Register this Mac with \(host.name) first: on the console, Settings › System › Remote Play › Link Device.")
+        }
         // A resting console is woken first; the stream starts once it's awake (it takes a while from rest).
-        report("Looking for \(host.name)…")
-        var state = PlayStationProbe.state(address: address, timeout: 3)
         if state != 1, let regist = keys.registKeyBytes {
             report(state == 2 ? "Waking \(host.name)…" : "Waking \(host.name) (it didn't answer)…")
             let deadline = Date().addingTimeInterval(45)
@@ -260,10 +299,92 @@ final class StreamConnection: @unchecked Sendable {
         }
         report("Connecting to \(host.name)…")
         let s = PlayStationSession(connection: self, ps5: console.ps5, codec: codec)
-        playstation = s
+        guard adopt(s) else { return }
         try s.start(address: address, keys: keys, width: size.width, height: size.height, fps: fps, bitrate: bitrate, codec: codec, dualSenseFeatures: true)
+        stopIfStopped(s)
         if codec == 2 { DispatchQueue.main.async { [weak self] in self?.delegate?.streamHDR(true) } }
     }
+
+    /// Remote Play over the internet: a fresh PSN token, PSN introduces this Mac and the console, both open a path
+    /// through their routers, and the session (which registers this Mac through PSN) starts on it. Blocking.
+    private func startPlayStationOverInternet(console: PlayStationConsole, keys: PlayStationKeys?, size: PlayStationVideo.Size,
+                                              fps: Int, bitrate: Int, codec: Int32) throws {
+        report("Signing in to PlayStation Network…")
+        let token = try Self.waitFor { try await PlayStationAccount.freshAccessToken() }
+        if stopping { return }
+        let account = PlayStationPSN.load().accountIDBytes ?? keys?.accountIDBytes
+        let deviceID = console.ps5 ? console.psnDeviceID : (console.psnDeviceID == PlayStationConsole.ps4PSNDeviceID ? nil : console.psnDeviceID)
+        // First as chiaki-ng does by default; if PSN and the console answered but no path through the routers
+        // opened, once more offering the console many ports (port guessing), which gets through routers that change
+        // the outside port for every connection (double NAT, many mobile hotspots).
+        var link: PlayStationPSNLink?
+        for attempt in 0..<2 {
+            report(attempt == 0 ? "Asking PlayStation Network for \(host.name)…" : "No direct path through the routers. Trying again with port guessing…")
+            let l = try PlayStationPSNLink(token: token, portGuessing: attempt == 1)
+            psnLock.lock()
+            let stoppedAlready = stopping
+            if !stoppedAlready { psnLink = l }
+            psnLock.unlock()
+            if stoppedAlready { l.close(); return }
+            do {
+                // PSN wakes a resting console for the session itself (with Stay Connected to the Internet on).
+                report("Reaching \(host.name) over the internet…")
+                try l.connect(deviceID: deviceID, ps5: console.ps5)
+                link = l
+                break
+            } catch let e as PlayStationPSNLink.NoPath where attempt == 0 {
+                StreamLog.shared.add("Remote Play (PSN): no path on the first try (\(e.errorDescription ?? "")); trying port guessing")
+                psnLock.lock(); psnLink = nil; psnLock.unlock()
+                l.close()
+                if stopping { return }
+            } catch {
+                psnLock.lock(); psnLink = nil; psnLock.unlock()
+                l.close()
+                if stopping || (error as? StreamError) == .cancelled { return }
+                if let e = error as? PlayStationPSNLink.NoPath { throw StreamError.host(e.errorDescription ?? "Couldn't connect to the console over the internet.") }
+                throw error
+            }
+        }
+        psnLock.lock(); psnLink = nil; psnLock.unlock()
+        guard let link else { return }
+        report("Connecting to \(host.name) over the internet…")
+        let s = PlayStationSession(connection: self, ps5: console.ps5, codec: codec)
+        guard adopt(s) else { link.close(); return }
+        try s.start(address: "", keys: keys, internet: link, accountID: account, width: size.width, height: size.height, fps: fps,
+                    bitrate: bitrate, codec: codec, dualSenseFeatures: true)
+        stopIfStopped(s)
+        if codec == 2 { DispatchQueue.main.async { [weak self] in self?.delegate?.streamHDR(true) } }
+    }
+
+    /// Makes `s` this stream's session unless the stream is already being stopped (then false: don't start it).
+    /// Under the same lock as `stop()`, so a session never starts after the window has closed.
+    private func adopt(_ s: PlayStationSession) -> Bool {
+        psnLock.lock(); defer { psnLock.unlock() }
+        guard !stopping else { return false }
+        playstation = s
+        return true
+    }
+
+    /// `stop()` may have come while the session was starting (it saw it, but before it had begun): end it now.
+    private func stopIfStopped(_ s: PlayStationSession) {
+        psnLock.lock(); let stopped = stopping; psnLock.unlock()
+        if stopped { s.stop() }
+    }
+
+    /// Runs async work from this (blocking) connecting thread and waits for it.
+    private static func waitFor<T: Sendable>(_ work: @escaping @Sendable () async throws -> T) throws -> T {
+        let done = DispatchSemaphore(value: 0)
+        let box = WaitBox<T>()
+        Task.detached {
+            do { box.result = .success(try await work()) } catch { box.result = .failure(error) }
+            done.signal()
+        }
+        done.wait()
+        return try box.result.get()
+    }
+
+    /// A step of connecting, shown in the stream window (from the session's threads).
+    func playStationStage(_ s: String) { report(s) }
 
     func playStationConnected() { connected() }
 
@@ -326,9 +447,15 @@ final class StreamConnection: @unchecked Sendable {
 
     /// Ends the stream (the app keeps running on the host). Blocking.
     func stop() {
-        guard !stopping else { return }
+        psnLock.lock()
+        if stopping { psnLock.unlock(); return }
         stopping = true
-        if host.isPlayStation { playstation?.stop() } else { LiStopConnection() }
+        let link = psnLink
+        let session = playstation
+        psnLock.unlock()
+        // Over the internet, while PSN is still connecting: stop that first (the connecting thread then returns).
+        link?.cancel()
+        if host.isPlayStation { session?.stop() } else { LiStopConnection() }
     }
 
     /// Ends the stream and quits the app on the host.
@@ -373,3 +500,6 @@ enum PlayStationProbe {
         return box.state
     }
 }
+
+/// The result of async work a blocking thread waits for (written once, before the semaphore it waits on).
+private final class WaitBox<T>: @unchecked Sendable { var result: Result<T, Error> = .failure(StreamError.cancelled) }

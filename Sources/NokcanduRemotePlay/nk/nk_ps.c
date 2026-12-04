@@ -1,6 +1,6 @@
 // Nokcandu Streams: the wrapper Swift uses for PlayStation Remote Play. Everything Chiaki-specific stays here.
 // SPDX-License-Identifier: GPL-3.0-only
-#include "../include/NokcanduRemotePlay.h"
+#include "nk_ps_internal.h"
 
 #include <chiaki/common.h>
 #include <chiaki/controller.h>
@@ -15,6 +15,8 @@
 #include <chiaki/session.h>
 #include <chiaki/thread.h>
 
+#include <curl/curl.h>
+
 #include <arpa/inet.h>
 #include <ifaddrs.h>
 #include <net/if.h>
@@ -27,23 +29,18 @@
 
 // MARK: Logging
 
-typedef struct {
-    nk_ps_log_fn fn;
-    void *ctx;
-} nk_log_target;
-
 static void nk_log_forward(ChiakiLogLevel level, const char *msg, void *user) {
     nk_log_target *t = user;
     if (t && t->fn && msg) t->fn(t->ctx, (int)level, msg);
 }
 
-static void nk_log_setup(ChiakiLog *log, nk_log_target *target, nk_ps_log_fn fn, void *ctx) {
+void nk_log_setup(ChiakiLog *log, nk_log_target *target, nk_ps_log_fn fn, void *ctx) {
     target->fn = fn; target->ctx = ctx;
     // Errors, warnings and information; verbose and debug only flood the stream log.
     chiaki_log_init(log, CHIAKI_LOG_ERROR | CHIAKI_LOG_WARNING | CHIAKI_LOG_INFO, nk_log_forward, target);
 }
 
-static void nk_copy(char *dst, size_t size, const char *src) {
+void nk_copy(char *dst, size_t size, const char *src) {
     if (!size) return;
     if (!src) { dst[0] = 0; return; }
     strncpy(dst, src, size - 1);
@@ -52,7 +49,11 @@ static void nk_copy(char *dst, size_t size, const char *src) {
 
 static pthread_once_t nk_init_once = PTHREAD_ONCE_INIT;
 static int nk_init_result = -1;
-static void nk_init_run(void) { nk_init_result = chiaki_lib_init() == CHIAKI_ERR_SUCCESS ? 0 : -1; }
+static void nk_init_run(void) {
+    // curl once, before any thread uses it (internet sessions), then Chiaki.
+    if (curl_global_init(CURL_GLOBAL_DEFAULT) != CURLE_OK) { nk_init_result = -1; return; }
+    nk_init_result = chiaki_lib_init() == CHIAKI_ERR_SUCCESS ? 0 : -1;
+}
 int nk_ps_init(void) { pthread_once(&nk_init_once, nk_init_run); return nk_init_result; }
 
 const char *nk_ps_library_version(void) { return "chiaki-ng 43728af (2026-11-03, after v1.10.1)"; }
@@ -268,6 +269,8 @@ struct nk_ps_session {
     pthread_mutex_t motion_lock;
     ChiakiOrientationTracker orientation;
     ChiakiAccelNewZero accel_zero;
+    /// Over the internet: the PSN connection (its log is the hole punching's until the session is freed).
+    nk_ps_psn *psn;
 };
 
 static void nk_event_send(nk_ps_session *s, nk_ps_event *e) { if (s->cb.event) s->cb.event(s->cb.ctx, e); }
@@ -309,7 +312,8 @@ static void nk_session_event(ChiakiEvent *ev, void *user) {
     case CHIAKI_EVENT_HAPTIC_INTENSITY: e.type = NK_PS_EVENT_HAPTIC_INTENSITY; e.intensity = (int)ev->intensity; break;
     case CHIAKI_EVENT_TRIGGER_INTENSITY: e.type = NK_PS_EVENT_TRIGGER_INTENSITY; e.intensity = (int)ev->intensity; break;
     case CHIAKI_EVENT_VIDEO_FEC_FAILURE: e.type = NK_PS_EVENT_FEC_FAILURE; e.fec_frame = ev->video_fec_failure.frame_index; break;
-    default: return;     // hole punching and PSN registration events belong to internet sessions
+    case CHIAKI_EVENT_HOLEPUNCH: e.type = NK_PS_EVENT_HOLEPUNCH; e.finished = ev->data_holepunch.finished; break;
+    default: return;     // PSN registration (each internet session's own) needs nothing from Nokcandu
     }
     nk_event_send(s, &e);
 }
@@ -349,12 +353,15 @@ static void nk_session_cant_display(void *user, bool cant) {
 
 nk_ps_session *nk_ps_session_start(const nk_ps_connect *c, const nk_ps_callbacks *cb, char *error, size_t error_size) {
     if (error && error_size) error[0] = 0;
-    if (!c || !cb || !c->address) { if (error) nk_copy(error, error_size, "Missing connection details."); return NULL; }
-    if (nk_ps_init() != 0) { if (error) nk_copy(error, error_size, "The Remote Play library couldn't start."); return NULL; }
+    // An internet connection is the session's from here on, whatever happens.
+    nk_ps_psn *psn = c ? c->psn : NULL;
+    if (!c || !cb || (!c->address && !psn)) { if (error) nk_copy(error, error_size, "Missing connection details."); nk_ps_psn_free(psn); return NULL; }
+    if (nk_ps_init() != 0) { if (error) nk_copy(error, error_size, "The Remote Play library couldn't start."); nk_ps_psn_free(psn); return NULL; }
     nk_ps_session *s = calloc(1, sizeof *s);
-    if (!s) { if (error) nk_copy(error, error_size, "Out of memory."); return NULL; }
+    if (!s) { if (error) nk_copy(error, error_size, "Out of memory."); nk_ps_psn_free(psn); return NULL; }
     s->cb = *cb;
-    s->address = strdup(c->address);
+    s->address = strdup(c->address ? c->address : "");
+    s->psn = psn;
     pthread_mutex_init(&s->mic_lock, NULL);
     pthread_mutex_init(&s->motion_lock, NULL);
     chiaki_orientation_tracker_init(&s->orientation);
@@ -379,7 +386,16 @@ nk_ps_session *nk_ps_session_start(const nk_ps_connect *c, const nk_ps_callbacks
     ci.enable_dualsense = c->dualsense;
     ci.audio_video_disabled = 0;
     ci.auto_regist = false;
-    ci.holepunch_session = NULL;
+    // Over the internet: Chiaki's session takes the hole-punching session (and ends it, also if init fails).
+    ci.holepunch_session = psn ? nk_ps_psn_take(psn) : NULL;
+    if (psn && !ci.holepunch_session) {
+        if (error) nk_copy(error, error_size, "The connection through PlayStation Network isn't open.");
+        pthread_mutex_destroy(&s->mic_lock);
+        pthread_mutex_destroy(&s->motion_lock);
+        nk_ps_psn_free(psn);
+        free(s->address); free(s);
+        return NULL;
+    }
     ci.rudp_sock = NULL;
     memcpy(ci.psn_account_id, c->account_id, CHIAKI_PSN_ACCOUNT_ID_SIZE);
     ci.packet_loss_max = c->packet_loss_max > 0 && c->packet_loss_max < 1 ? c->packet_loss_max : 0.05;
@@ -390,6 +406,7 @@ nk_ps_session *nk_ps_session_start(const nk_ps_connect *c, const nk_ps_callbacks
         if (error) snprintf(error, error_size, "Couldn't prepare the session: %s.", chiaki_error_string(err));
         pthread_mutex_destroy(&s->mic_lock);
         pthread_mutex_destroy(&s->motion_lock);
+        nk_ps_psn_release(s->psn);
         free(s->address); free(s);
         return NULL;
     }
@@ -417,6 +434,7 @@ nk_ps_session *nk_ps_session_start(const nk_ps_connect *c, const nk_ps_callbacks
         chiaki_opus_encoder_fini(&s->encoder);
         pthread_mutex_destroy(&s->mic_lock);
         pthread_mutex_destroy(&s->motion_lock);
+        nk_ps_psn_release(s->psn);
         free(s->address); free(s);
         return NULL;
     }
@@ -438,10 +456,11 @@ void nk_ps_session_free(nk_ps_session *s) {
     pthread_mutex_lock(&s->mic_lock);
     s->encoder_ready = false;
     pthread_mutex_unlock(&s->mic_lock);
-    chiaki_session_fini(&s->session);
+    chiaki_session_fini(&s->session);       // ends the PSN session too, over the internet
     chiaki_opus_encoder_fini(&s->encoder);
     pthread_mutex_destroy(&s->mic_lock);
     pthread_mutex_destroy(&s->motion_lock);
+    nk_ps_psn_release(s->psn);
     free(s->address);
     free(s);
 }

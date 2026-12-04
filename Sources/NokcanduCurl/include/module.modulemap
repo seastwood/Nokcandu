@@ -1,0 +1,4 @@
+module NokcanduCurl {
+    header "nk_curl.h"
+    export *
+}

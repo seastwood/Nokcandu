@@ -1,0 +1,4 @@
+module NokcanduJSONC {
+    header "nk_jsonc.h"
+    export *
+}

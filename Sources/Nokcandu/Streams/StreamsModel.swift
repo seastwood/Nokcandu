@@ -502,8 +502,10 @@ import NokcanduCore
         guard let identity = try? loadIdentity() else { lastError = "Couldn't load this Mac's certificate."; return }
         var address: String
         if case .manual(let a) = p.route { address = a }
+        else if h.isPlayStation, p.route.isRemote { address = "" }      // over the internet: PSN finds the console
         else if let a = status[h.id]?.address, status[h.id]?.online == true, p.route == .automatic || (p.route == .local) == StreamAddress.isPrivate(a) { address = a }
         else if let a = h.candidates(p.route).first { address = a }
+        else if h.isPlayStation, h.playstation?.internetReady == true { address = "" }   // known only through PSN
         else { lastError = "\(h.name) has no address to stream from. Connect to it again."; return }
         if h.isPlayStation, case .automatic = p.route, let found = PlayStationConsoles.shared.console(for: h) { address = found.address }
         // The app is still running from an earlier stream with other start-time settings: resuming would keep those.

@@ -17,10 +17,14 @@ Not endorsed or certified by Sony Interactive Entertainment.
    chiaki-ng's own library tests (106) pass with these changes (built with Mbed TLS 3.6.2 and run on Linux, December 4, 2026).
 2. `nk/opus/opus.h` points Chiaki's `<opus/opus.h>` at Nokcandu's Opus.
 3. `chiaki/include/chiaki/config.h` is written by hand (Opus on; FFmpeg and Raspberry Pi decoders off); `ffmpegdecoder`, `pidecoder` and `aia_openssl` aren't included.
+4. Internet sessions (PSN): `src/remote/holepunch.c` and `src/aia.c` include `nk_curl_hook.h` after `<curl/curl.h>`, so every curl handle they make trusts the Mac's root certificates (Nokcandu's curl uses Mbed TLS, which has no store of its own; see `Sources/NokcanduCurl`). curl, json-c and miniupnpc are Nokcandu's own copies (`Sources/NokcanduCurl`, `NokcanduJSONC`, `NokcanduMiniUPnPc`). libevent isn't: `nk/event2/event.h` and `nk/nk_event.c` provide the seven calls `holepunch.c` makes (waiting for the first of several UDP sockets to be readable) on `poll(2)`.
+5. `src/remote/holepunch.c`, `chiaki_holepunch_session_fini`: frees the session, its notification queue and its stop mutex, which upstream never did (about 1 KB per internet session; found with AddressSanitizer).
+6. `src/remote/holepunch.c`, `upnp_add_udp_port_mapping`: the router's UPnP port mapping has a one-day lease instead of a permanent one (upstream's "0"), so a mapping left by a crash or a forced quit expires on its own; routers that only accept permanent mappings (error 725) still get one. Named "Nokcandu Remote Play" so it's recognisable in the router's list.
+7. `src/remote/holepunch.c`: `nk_holepunch_session_upnp_found` added at the end (whether UPnP found the router), for Nokcandu's network check.
 
-## Not built yet
+## Nokcandu's wrapper
 
-Internet sessions through PSN (`src/remote/holepunch.c`, `src/aia.c`, which need libcurl with WebSockets, json-c, miniupnpc and libevent). `nk/nk_ps_offline.c` stands in for the few hole-punching functions local sessions reference but never call.
+`nk/nk_ps.c` (consoles, registration, sessions), `nk/nk_ps_psn.c` (over the internet: the account's consoles, PSN connection, cancelling, self tests) and `nk/nk_ps_internal.h`; Swift sees only `include/NokcanduRemotePlay.h`.
 
 ## Updating
 

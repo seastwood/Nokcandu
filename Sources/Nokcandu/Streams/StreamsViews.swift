@@ -119,7 +119,11 @@ struct StreamsSidebar: View {
             }
             Spacer()
             if s?.checking == true { ProgressView().controlSize(.mini) }
-            else if s?.online != true { Text(s?.resting == true ? "Resting" : "Offline").font(.caption2).foregroundStyle(.secondary) }
+            else if s?.online != true {
+                // A console not on this network but linked through PSN can still be streamed from.
+                Text(s?.resting == true ? "Resting" : h.playstation?.internetReady == true ? "Via PSN" : "Offline").font(.caption2).foregroundStyle(.secondary)
+                    .help(s?.resting != true && h.playstation?.internetReady == true ? "Not on this network; streams over the internet through PlayStation Network." : "")
+            }
         }
     }
 
@@ -142,8 +146,20 @@ struct StreamsSidebar: View {
 
     @ViewBuilder private func hostMenu(_ h: StreamHost) -> some View {
         if h.isPaired { Button("Add Stream Profile") { m.addProfile(to: h.id) } }
-        Button(h.isPaired ? "Pair Again…" : "Pair…") { m.pairAgain(h) }
-        if h.macAddress != nil { Button("Wake Up") { m.wake(h) } }
+        if h.isPlayStation {
+            // A console registers (Remote Play's Link Device) and wakes through Remote Play, not Sunshine's pairing
+            // or Wake-on-LAN.
+            Button(h.playstation?.registered == nil ? "Register at Home…" : "Register Again…") {
+                let c = PlayStationConsoles.shared
+                let f = c.console(for: h) ?? .init(address: h.candidates().first ?? "", name: h.name, ps5: h.playstation?.ps5 ?? true, state: 0,
+                                                   consoleID: h.playstation?.consoleID ?? "", systemVersion: h.playstation?.systemVersion ?? "", runningApp: nil)
+                c.beginRegistration(f); c.showAdd = true
+            }
+            if h.isPlayStationRegistered { Button("Wake Up") { PlayStationConsoles.shared.wake(h) } }
+        } else {
+            Button(h.isPaired ? "Pair Again…" : "Pair…") { m.pairAgain(h) }
+            if h.macAddress != nil { Button("Wake Up") { m.wake(h) } }
+        }
         if (m.status[h.id]?.currentGame ?? 0) != 0 { Button("End App on Host") { m.quitApp(on: h) } }
         Button("Check Again") { m.refresh() }
         Divider()
@@ -259,6 +275,7 @@ struct StreamProfileEditor: View {
                     controllerSection
                     audioSection
                     playStationMicrophoneSection
+                    playStationConnectionSection
                 } else {
                     appSection
                     videoSection

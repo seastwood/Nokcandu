@@ -11,6 +11,7 @@
 #endif
 
 #include <curl/curl.h>
+#include <nk_curl_hook.h>   // Nokcandu: every curl handle trusts the Mac's root certificates
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

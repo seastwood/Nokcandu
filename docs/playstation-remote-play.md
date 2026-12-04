@@ -1,6 +1,6 @@
 # PlayStation Remote Play in Streams (PS5 and PS4) — plan
 
-Started December 4, 2026, for after 0.15.10 (first pre-release: 0.16.0-beta.1). Status: **stages 1–4 built; not yet verified with a console** (see Verification).
+Started December 4, 2026, for after 0.15.10 (first pre-release: 0.16.0-beta.1). Status: **stages 1–5 built (stage 5, Remote Play over the internet, on December 4); not yet verified with a console** (see Verification).
 
 ## Goal
 
@@ -33,7 +33,7 @@ Only the library is used, not chiaki-ng's app (Qt, SDL, FFmpeg, libplacebo). Vid
 | Lights | Lightbar colour, player number | Lightbar and player LEDs on the DualSense/DS4 |
 | On-screen keyboard | Console keyboard open/close, text, accept/reject | Type and paste with the Mac keyboard while it's open |
 | Console buttons | PS (home), Create/Share, Options | Mapped like any button; PS also from a shortcut |
-| Internet | Through PSN (hole punching, no port forwarding) | Stage 5 |
+| Internet | Through PSN (hole punching, no port forwarding) | Built: a profile's Connection "Over the internet (PSN)", or Automatic when the console isn't on this network; consoles linked from the account's list or added from PSN only |
 | Multiplayer | Online play and voice chat work over Remote Play; **one controller per Remote Play session** (the protocol and Sony's own app carry one) | Online and party chat fully; local co-op needs the other players' controllers connected to the console itself. Said in the app, not hidden |
 
 Limits that come from Sony, not Nokcandu: at most 1080p and 60 fps; one controller; Remote Play availability per game is up to the game (a few block it).
@@ -72,23 +72,47 @@ Each stage is tested on the real PS5 with a DualSense, USB and Bluetooth, before
 - chiaki-ng's own 106 library tests pass with Nokcandu's Mbed TLS 3.6 changes (Linux, December 4); the rewritten key exchange matches an independent secp256k1 implementation (`RemotePlayLibraryTests`, run on the Mac in every test run).
 - Discovery start/stop, a session to an address with no console (fails cleanly, frees everything), and the wrapper's lifecycle ran under AddressSanitizer and UndefinedBehaviorSanitizer with no errors or leaks (Linux).
 - `PlayStationStreamsTests`: keys owner-only and round-tripped, account ID conversion, the sign-in redirect, Sony's sizes/rates/bitrates/codecs, adding a console once with a low-latency profile, old streams.json files still reading.
-- **Not verified yet (needs a PS5/PS4)**: registration, waking, the stream itself (picture, sound, HDR), controller input (buttons, sticks, touchpad, motion), rumble, adaptive triggers, USB DualSense haptics, microphone, the on-screen keyboard, the login passcode prompt, latency. These are the pre-release's checklist.
+- Internet sessions (December 4): `RemotePlayLibraryTests` on the Mac: curl reports `ws`/`wss` and Mbed TLS, the Mac's roots load, json-c pointers and the poll event loop work (`nk_ps_selftest_psn`); a real HTTPS request to Sony's sign-in server (`auth.api.sonyentertainmentnetwork.com`) is trusted through the Mac's roots and a self-signed server is refused (`nk_ps_selftest_https`); a bad token fails cleanly; a cancelled connection and a session given an unopened connection free everything. On Linux (VM): the whole PSN path built with `-Werror=implicit-function-declaration`, 24 concurrent HTTPS requests through the Mbed TLS curl from 8 threads, and the cancel/refuse paths under AddressSanitizer with no leaks (after fixing upstream's `chiaki_holepunch_session_fini` leak). `PlayStationStreamsTests`: the PSN sign-in kept owner-only with this Mac's device ID (kept across sign-out), token expiry, the sign-in URL's `duid`, linking adds one Away profile, consoles added from PSN only.
+- **Not verified yet (needs a PS5/PS4 and a PSN account)**: the PSN sign-in's token working for internet sessions (it now asks with `duid`), the account's console list, hole punching through real routers, the PSN registration each internet session makes, latency over the internet. Also: registration, waking, the stream itself (picture, sound, HDR), controller input (buttons, sticks, touchpad, motion), rumble, adaptive triggers, USB DualSense haptics, microphone, the on-screen keyboard, the login passcode prompt, latency. These are the pre-release's checklist.
 
 ## Not built yet
 
-- Internet sessions through PSN (needs libcurl with WebSockets, json-c, miniupnpc and libevent built in, and PSN token refresh).
 - DualSense haptics over Bluetooth (played as rumble for now).
 - Adaptive-trigger effects on a DualSense that Nokcandu reads itself (Controller takeover): they go through Apple's GameController framework, as for Sunshine streams.
 - Sound and Controller sections still show a few Sunshine-only choices (surround, play on host, send as) that a console ignores.
 
-## Next: Remote Play over the internet (findings, December 4)
+## Remote Play over the internet (built December 4)
 
-- **curl**: chiaki-ng's PSN code (`src/remote/holepunch.c`) talks to PSN over WebSockets with libcurl (`curl_ws_send`/`curl_ws_recv`; its CMake requires the WS and WSS protocols). macOS's own libcurl is 8.7.1 (SecureTransport) on this Mac: it exports the WebSocket functions, but in 8.7.1 WebSockets were still experimental and a build without them keeps the functions as stubs that only report "not built in", so it can't be relied on. Plan: vendor curl (chiaki-ng pins `75a2079`, 8.11.1-DEV) as a C target, HTTP only, WebSockets on, TLS through Nokcandu's Mbed TLS (curl supports Mbed TLS 3.x; checked: chiaki-ng's tree configures with `CURL_USE_MBEDTLS=ON` and reports `ws wss` and `Enabled SSL backends: mbedTLS`). Trust: Mbed TLS has no system roots, so give curl the Mac's roots (`SecTrustCopyAnchorCertificates` → PEM → `CURLOPT_CAINFO_BLOB`). chiaki-ng's certificate-chain repair (`aia.c`) is OpenSSL-only and off with Mbed TLS.
-- **json-c, miniupnpc**: vendor (MIT, BSD-3) with hand-written macOS config headers. **libevent**: `holepunch.c` uses only `event_base_new/free`, `event_new/free`, `event_add`, `event_base_dispatch`, `event_base_loopexit` and `evutil_socket_t`; a small poll-based shim with those calls is enough.
-- **PSN tokens**: the sign-in already gets an access and a refresh token (only the account ID is kept today). Keep both in `playstation.json` (owner-only) and refresh before expiry (`grant_type=refresh_token` to the same token URL).
-- **Flow** (from chiaki-ng's `gui/src/streamsession.cpp` and `qmlbackend.cpp`): list the account's consoles (`chiaki_holepunch_list_devices`), `chiaki_holepunch_session_init` with the token, `session_create`, `session_start` with the console's DUID, then hand the session to `ChiakiConnectInfo.holepunch_session` and the session does the hole punching (control, then data). A console registered at home keeps its keys; one never seen locally can register over PSN (`ChiakiRegistInfo.holepunch_info`).
-- **UI**: a stream profile's Route "Over the internet" for a console (today only Automatic/This network apply), and the console's DUID from the device list saved with it.
-- **Testing without a console**: Linux build of the vendored tree with chiaki-ng's `holepunch-test` program against PSN's device list (needs a PSN account); everything after that needs a console reachable from outside its network.
+How it works: PlayStation Network introduces this Mac and the console (its push-notification WebSocket and Remote Play session service), each side gathers its addresses (local, public through STUN, and a UPnP port mapping where the router allows), and both open a UDP path through their routers (hole punching) — first for control, then for the stream. The console registers this Mac through PSN in every internet session, so no home registration or keys are needed; only the PSN sign-in, the account ID and the console's PSN device ID. No port forwarding.
+
+| Part | Where |
+|---|---|
+| curl | `Sources/NokcanduCurl`: curl `75a2079` (8.11.1-DEV, chiaki-ng's pin), HTTP only with WS/WSS, Mbed TLS (Nokcandu's 3.6), hand-written `curl_config.h`. Every handle chiaki-ng makes gets the Mac's trusted roots (`SecTrustCopyAnchorCertificates` → PEM → `CURLOPT_CAINFO_BLOB`) and TLS 1.2 (`nk/nk_curl.c`, hooked in by `nk_curl_hook.h`). TLS 1.2 because Nokcandu's Mbed TLS is built without `MBEDTLS_THREADING_C` and TLS 1.3 goes through its shared PSA key store; enabling threading would add locks to the Moonlight streams' crypto. macOS's own libcurl (8.7.1, SecureTransport) wasn't used: WebSockets were experimental there and may be stubs. |
+| json-c, miniupnpc | `Sources/NokcanduJSONC` (0.17, MIT), `Sources/NokcanduMiniUPnPc` (2.2.8, BSD-3; `-UDEBUG` so SwiftPM's debug builds don't make it print its traffic). |
+| libevent | Not vendored: `NokcanduRemotePlay/nk/nk_event.c` provides the seven calls `holepunch.c` uses on `poll(2)`. Difference from libevent: each dispatch's timed exit is used up when it returns (libevent keeps an earlier one pending, which could end the next wait early). |
+| Wrapper | `nk/nk_ps_psn.c`: `nk_ps_psn_devices` (the account's PS5s/PS4s), `nk_ps_psn_open` / `_connect` (chiaki-ng's steps: UPnP, create, offer, start, punch the control hole) / `_cancel` / `_free`, `nk_ps_psn_client_duid`, self tests. `nk_ps_connect.psn` hands it to the session, which owns it from then on (also when it fails); an unopened one is refused. `NK_PS_EVENT_HOLEPUNCH` reports the stream's own hole. |
+| Sign-in | `PlayStationPSN` (`Streams/psn.json`, owner-only): this Mac's PSN device ID (made once, kept across sign-out), access and refresh tokens, expiry, account ID. Sony's sign-in is now asked with `duid=` (PSN only accepts a token for internet sessions from the device it was made for). `PlayStationAccount.freshAccessToken` renews it a minute before expiry (`grant_type=refresh_token`). |
+| Choosing the way | `StreamConnection.startPlayStation`: Over the internet → PSN; Automatic → this network if the console answers at its address, otherwise PSN when linked; This network → as before. Closing the window while PSN connects cancels it. |
+| UI | Console page: Over the internet section (signed-in state, Sign Out, Set Up / Link Again / Unlink). PSN console list sheet (PS5s from PSN; a "PS4 on this account" entry since PSN doesn't list PS4s — 32 'A's, as chiaki-ng sends). Add PlayStation: Add from PlayStation Network… (a console known only through PSN, with an Away profile). Profile editor: Connection (Automatic / This network / Over the internet (PSN)). Linking adds an Away profile (Home's picture, route remote) once. |
+
+### Failing safe, and security (December 4, second pass)
+
+- **Routers that change ports**: when PSN and the console answered but no path opened (`nk_ps_psn_connect` returns -2), the stream tries once more with a fresh PSN session and chiaki-ng's port guessing on (`nk_ps_psn_set_port_guessing`; chiaki-ng only offers it as a setting). The stream window says so.
+- **Check Connection…** (console page, Over the internet): the sign-in (renewed if needed), a verified TLS connection to Sony, the linked console on the account with Remote Play on, and this Mac's router (`nk_ps_psn_check_network`: a PSN session is made, STUN and UPnP are tried, then everything is undone) — each with a plain-language result, and **Copy Results** for reports (no addresses, IDs or account details). The result also goes to Streams.log.
+- **Stopping**: the window closing while a session is being set up can no longer leave a session running (the session is adopted, and checked after starting, under the same lock `stop()` takes).
+- **One token renewal at a time** (`PlayStationTokenGate`): Sony may rotate the refresh token, so two renewals at once could leave a used one saved.
+- **Logs**: every Remote Play log line goes through `PlayStationLogPrivacy.redact`: public IPv4/IPv6 addresses, PSN's JSON bodies (account and online IDs), device and session IDs are removed; home-network addresses stay. Tokens are never logged by chiaki-ng's code.
+- **TLS**: curl handles allow only `https` and `wss` (also for redirects), always verify the certificate and host name against the Mac's trusted roots, and cap answers at 16 MB. Verified on the Mac: Sony's server is trusted, a self-signed one refused.
+- **Sign-in page**: the code is taken only from exactly `https://remoteplay.dl.playstation.net/remoteplay/redirect` (scheme, host and path), and the web view refuses unencrypted pages; it keeps no cookies or data.
+- **Stored sign-in**: `Streams/psn.json`, owner-only (mode 600, written that way from the start), like the Remote Play keys. Not the Keychain: Nokcandu's builds are ad-hoc signed, so the Keychain would ask again after every update.
+- **UPnP**: the router mapping now has a one-day lease (see NOKCANDU-CHANGES.md); it's removed when the stream ends.
+- STUN servers: chiaki-ng fetches its list of public STUN servers from the always-online-stun project on GitHub (over HTTPS). A STUN server sees this Mac's public address, as with any such connection.
+- Adding a console from PSN that's already in Streams from home links that one instead of adding it twice.
+- The sidebar shows "Via PSN" for a linked console that isn't on this network, and its right-click menu registers and wakes a console through Remote Play (it offered Sunshine's pairing and Wake-on-LAN before).
+
+Known limits: networks that don't let UDP through or rewrite ports unpredictably (strict NAT, many mobile hotspots, some workplaces) may fail to punch; chiaki-ng's port-guessing options aren't exposed yet (chiaki-ng offers them as advanced settings). A VPN to home with This network is the fallback. Certificate-chain repair (`aia.c`'s OpenSSL part) isn't available with Mbed TLS; Sony's servers send full chains today.
+
+To test without a console: `RemotePlayLibraryTests` covers the libraries and TLS. With a PSN account and a PS5: sign in from a console's page, check the console list, then stream over a phone hotspot or another network.
 
 ## DualSense haptics over Bluetooth
 
