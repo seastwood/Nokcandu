@@ -4,6 +4,8 @@
 import AppKit
 import NokcanduCore
 import NokcanduStreamCore
+import NokcanduRemotePlay
+import VideoToolbox
 
 /// What the stream window needs to hear about.
 @MainActor protocol StreamConnectionDelegate: AnyObject {
@@ -33,6 +35,10 @@ final class StreamConnection: @unchecked Sendable {
     private(set) var negotiatedFormat: Int32 = 0
     private var stopping = false
     private(set) var started = false
+
+    /// A PlayStation stream's session (Remote Play), in place of Moonlight's core.
+    private(set) var playstation: PlayStationSession?
+    var isPlayStation: Bool { host.isPlayStation }
 
     /// Quit and start the app again if it's already running, so it takes this profile's settings (set before `start`).
     var restartRunningApp = false
@@ -89,6 +95,7 @@ final class StreamConnection: @unchecked Sendable {
     /// Launches the app and connects. Blocking: call off the main thread. Throws with a message for the user.
     func start(identity: StreamIdentity, size: CGSize, refreshRate: Double, gamepadMask: Int) throws {
         StreamLog.shared.clear()
+        if host.isPlayStation { try startPlayStation(); return }
         let cert = host.serverCertificate.flatMap { Data(base64Encoded: $0) }
         guard cert != nil else { throw StreamError.notPaired }
         let client = StreamClient(address: address, httpPort: host.httpPort, httpsPort: host.httpsPort, identity: identity, serverCertificate: cert,
@@ -215,6 +222,62 @@ final class StreamConnection: @unchecked Sendable {
         // videoSetup records the selected format. `formats` is only the offered capability mask.
     }
 
+    // MARK: PlayStation (Remote Play)
+
+    private func startPlayStation() throws {
+        guard let console = host.playstation, let keys = PlayStationKeys.load()[host.id] else {
+            throw StreamError.host("Register this Mac with \(host.name) first: on the console, Settings › System › Remote Play › Link Device.")
+        }
+        let v = profile.video
+        let size = PlayStationVideo.size(for: v, ps5: console.ps5)
+        let fps = PlayStationVideo.fps(for: v)
+        let bitrate = PlayStationVideo.bitrate(for: v, ps5: console.ps5)
+        let codec = PlayStationVideo.codec(for: v, ps5: console.ps5, hevcDecodes: VTIsHardwareDecodeSupported(kCMVideoCodecType_HEVC))
+        width = size.width; height = size.height
+        negotiatedFormat = codec == 0 ? Int32(VIDEO_FORMAT_H264) : codec == 2 ? Int32(VIDEO_FORMAT_H265_MAIN10) : Int32(VIDEO_FORMAT_H265)
+        StreamLog.shared.add("Remote Play: \(console.modelName) at \(address), \(size.name) \(fps) fps, \(bitrate) Kbit/s, \(Self.formatName(negotiatedFormat)); \(nk_ps_library_version().map { String(cString: $0) } ?? "")")
+
+        // A resting console is woken first; the stream starts once it's awake (it takes a while from rest).
+        report("Looking for \(host.name)…")
+        var state = PlayStationProbe.state(address: address, timeout: 3)
+        if state != 1, let regist = keys.registKeyBytes {
+            report(state == 2 ? "Waking \(host.name)…" : "Waking \(host.name) (it didn't answer)…")
+            let deadline = Date().addingTimeInterval(45)
+            var lastWake = Date.distantPast
+            while state != 1, Date() < deadline, !stopping {
+                if Date().timeIntervalSince(lastWake) > 5 {
+                    _ = regist.withUnsafeBytes { nk_ps_wake(address, $0.bindMemory(to: UInt8.self).baseAddress, console.ps5, nil, nil) }
+                    lastWake = Date()
+                }
+                state = PlayStationProbe.state(address: address, timeout: 2)
+            }
+            if stopping { return }
+            if state != 1 {
+                throw StreamError.host("\(host.name) didn't wake up. Check that it's on or in rest mode, that “Stay connected to the internet” and “Enable turning on PS5 from network” are on (Settings › System › Power Saving › Features Available in Rest Mode), and that it's on this network.")
+            }
+            report("\(host.name) is awake. Connecting…")
+            usleep(1_500_000)     // Remote Play needs a moment after waking before it takes a session
+        }
+        report("Connecting to \(host.name)…")
+        let s = PlayStationSession(connection: self, ps5: console.ps5, codec: codec)
+        playstation = s
+        try s.start(address: address, keys: keys, width: size.width, height: size.height, fps: fps, bitrate: bitrate, codec: codec, dualSenseFeatures: true)
+        if codec == 2 { DispatchQueue.main.async { [weak self] in self?.delegate?.streamHDR(true) } }
+    }
+
+    func playStationConnected() { connected() }
+
+    /// The console ended the stream, or it couldn't start. Not on the session's own threads: ending waits for them.
+    func playStationEnded(error: String?) {
+        DispatchQueue.global().async { [weak self] in
+            guard let self else { return }
+            let byUs = self.stopping
+            self.stop()
+            guard !byUs else { return }
+            DispatchQueue.main.async { self.delegate?.streamEnded(error: error) }
+        }
+    }
+
     private func videoSetup(_ format: Int32, _ w: Int32, _ h: Int32, _ rate: Int32) -> Int32 {
         negotiatedFormat = format
         StreamLog.shared.add("Video: \(Self.formatName(format)) \(w)×\(h) at \(rate) fps")
@@ -265,12 +328,14 @@ final class StreamConnection: @unchecked Sendable {
     func stop() {
         guard !stopping else { return }
         stopping = true
-        LiStopConnection()
+        if host.isPlayStation { playstation?.stop() } else { LiStopConnection() }
     }
 
     /// Ends the stream and quits the app on the host.
     func stopAndQuit(identity: StreamIdentity) {
         stop()
+        // A console has no app to quit from here (Put to Rest is its own action).
+        guard !host.isPlayStation else { return }
         let cert = host.serverCertificate.flatMap { Data(base64Encoded: $0) }
         let client = StreamClient(address: address, httpPort: host.httpPort, httpsPort: host.httpsPort, identity: identity, serverCertificate: cert,
                                   sunshine: host.capabilities.isSunshine)
@@ -280,3 +345,31 @@ final class StreamConnection: @unchecked Sendable {
 }
 
 import VideoToolbox
+
+/// Whether a console at an address is awake: 1 awake, 2 resting, 0 no answer. Blocking (for the connecting thread).
+enum PlayStationProbe {
+    private final class Box: @unchecked Sendable {
+        let done = DispatchSemaphore(value: 0)
+        var state: Int32 = 0
+        var answered = false
+        let lock = NSLock()
+    }
+    static func state(address: String, timeout: Double) -> Int32 {
+        let box = Box()
+        let ctx = Unmanaged.passRetained(box)
+        defer { ctx.release() }
+        guard let d = nk_ps_discovery_start(address, { ctx, consoles, count in
+            guard let ctx, let consoles, count > 0 else { return }
+            let b = Unmanaged<Box>.fromOpaque(ctx).takeUnretainedValue()
+            b.lock.lock()
+            let first = !b.answered
+            b.answered = true; b.state = consoles.pointee.state
+            b.lock.unlock()
+            if first { b.done.signal() }
+        }, nil, ctx.toOpaque()) else { return 0 }
+        _ = box.done.wait(timeout: .now() + timeout)
+        nk_ps_discovery_stop(d)          // no callback runs after this returns
+        box.lock.lock(); defer { box.lock.unlock() }
+        return box.state
+    }
+}

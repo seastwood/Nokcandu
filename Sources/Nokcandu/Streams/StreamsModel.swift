@@ -37,6 +37,9 @@ import NokcanduCore
         var error: String?
         /// The host refused this Mac's certificate: pair again.
         var needsPairing = false
+        /// A PlayStation: resting (it can be woken), and the game it's playing.
+        var resting = false
+        var playing: String?
     }
     struct Discovered: Identifiable, Equatable {
         var id: String { address }
@@ -134,7 +137,8 @@ import NokcanduCore
 
     /// Forgets the host and its stream profiles (and asks the host to forget this Mac).
     func removeHost(_ id: String) {
-        if let h = host(id), let identity, let address = status[id]?.address ?? h.candidates().first {
+        if host(id)?.isPlayStation == true { try? PlayStationKeys.set(nil, for: id) }
+        else if let h = host(id), let identity, let address = status[id]?.address ?? h.candidates().first {
             let client = StreamClient(address: address, httpPort: h.httpPort, httpsPort: h.httpsPort, identity: identity,
                                       serverCertificate: h.serverCertificate.flatMap { Data(base64Encoded: $0) },
                                   sunshine: h.capabilities.isSunshine)
@@ -152,6 +156,7 @@ import NokcanduCore
         guard AppFeatures.current.contains(.streams) else { return }
         refresh()
         startDiscovery()
+        PlayStationConsoles.shared.start()
         guard refreshTimer == nil else { return }
         let t = Timer(timeInterval: 20, repeats: true) { _ in MainActor.assumeIsolated { StreamsModel.shared.refresh() } }
         RunLoop.main.add(t, forMode: .common)
@@ -160,6 +165,19 @@ import NokcanduCore
     func stopWatching() {
         refreshTimer?.invalidate(); refreshTimer = nil
         browser?.cancel(); browser = nil
+        PlayStationConsoles.shared.stop()
+    }
+
+    /// A PlayStation's state from the network (PlayStationConsoles), where every Streams view looks.
+    func setPlayStationStatus(_ id: String, found: PlayStationConsoles.Found?) {
+        var st = status[id] ?? HostStatus()
+        st.online = found?.state == 1
+        st.resting = found?.state == 2
+        st.address = found?.address ?? st.address
+        st.playing = found?.runningApp
+        st.error = found == nil ? "Not found on this network" : found?.state == 2 ? "Resting" : nil
+        st.checking = false
+        if status[id] != st { status[id] = st }
     }
 
     func refresh() {
@@ -171,6 +189,7 @@ import NokcanduCore
     }
 
     private func check(_ h: StreamHost, identity: StreamIdentity) {
+        guard !h.isPlayStation else { return }          // consoles answer PlayStationConsoles' discovery instead
         guard status[h.id]?.checking != true else { return }
         status[h.id, default: HostStatus()].checking = true
         let candidates = h.candidates()
@@ -396,6 +415,7 @@ import NokcanduCore
     // MARK: Wake-on-LAN
 
     func wake(_ h: StreamHost) {
+        if h.isPlayStation { PlayStationConsoles.shared.wake(h); return }
         let id = h.id
         guard let mac = h.macAddress else { return }
         let bytes = mac.split(whereSeparator: { $0 == ":" || $0 == "-" }).compactMap { UInt8($0, radix: 16) }
@@ -480,11 +500,12 @@ import NokcanduCore
             StreamLog.shared.add("\(p.name): \(name) has a new id on \(h.name) (\(id) → \(app.id))")
         }
         guard let identity = try? loadIdentity() else { lastError = "Couldn't load this Mac's certificate."; return }
-        let address: String
+        var address: String
         if case .manual(let a) = p.route { address = a }
         else if let a = status[h.id]?.address, status[h.id]?.online == true, p.route == .automatic || (p.route == .local) == StreamAddress.isPrivate(a) { address = a }
         else if let a = h.candidates(p.route).first { address = a }
         else { lastError = "\(h.name) has no address to stream from. Connect to it again."; return }
+        if h.isPlayStation, case .automatic = p.route, let found = PlayStationConsoles.shared.console(for: h) { address = found.address }
         // The app is still running from an earlier stream with other start-time settings: resuming would keep those.
         var restart = false
         if let game = status[h.id]?.currentGame, game != 0, game == p.appID, let last = StreamLaunchMemory.last(h.id), last.appID == game {
@@ -504,11 +525,14 @@ import NokcanduCore
                 }
             }
         }
+        // Nothing else on the network while playing: the console search pauses for the stream.
+        if h.isPlayStation { PlayStationConsoles.shared.stop() }
         let w = StreamWindowController(host: h, profile: p, address: address, identity: identity)
         w.connection.restartRunningApp = restart
         w.onEnd = { [weak self] error in
             self?.running = nil
             self?.window = nil
+            if self?.refreshTimer != nil { PlayStationConsoles.shared.start() }
             if let error { self?.lastError = error }
             self?.refresh()
         }
@@ -521,6 +545,10 @@ import NokcanduCore
 
     func showStream() { window?.showWindow(nil); window?.window?.makeKeyAndOrderFront(nil) }
     func toggleMicMute() { window?.toggleMicMute() }
+    /// A PlayStation stream: the console's home screen, and putting it to rest (which ends the stream).
+    var streamingPlayStation: Bool { running.flatMap { host($0.hostID) }?.isPlayStation == true }
+    func playStationHome() { window?.playStationHome() }
+    func playStationRest() { window?.playStationRest() }
     /// The VBAN microphone's level now (0…1), or nil when it isn't sending.
     var micLevel: Float? { window?.micLevel }
     func sendClipboard() { window?.sendClipboard(auto: false) }

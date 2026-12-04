@@ -11,6 +11,8 @@ import VideoToolbox
 import os
 
 final class StreamVideoDecoder: @unchecked Sendable {
+    /// Asks the sender for a key frame: Moonlight's core, or a PlayStation session (set before the stream starts).
+    var requestKeyFrame: @Sendable () -> Void = { LiRequestIdrFrame() }
     let layer = AVSampleBufferDisplayLayer()
     /// The decoder's own state (session, format), used only on Moonlight's decoder thread and in setup/cleanup.
     /// VideoToolbox's output handler and the display refresh never take it: DecodeFrame can block until
@@ -139,7 +141,7 @@ final class StreamVideoDecoder: @unchecked Sendable {
             guard let self else { return }
             guard status == noErr, let image else {
                 self.stats.dropped()
-                if status != noErr { self.noteDecodeFailure(status); self.setNeedsIDR(true); if self.mayAskForKeyFrame() { LiRequestIdrFrame() } }
+                if status != noErr { self.noteDecodeFailure(status); self.setNeedsIDR(true); if self.mayAskForKeyFrame() { self.requestKeyFrame() } }
                 return
             }
             self.decodedOne()
@@ -247,7 +249,7 @@ final class StreamVideoDecoder: @unchecked Sendable {
             if current != nil {
                 os_unfair_lock_lock(&frameLock); metal = nil; os_unfair_lock_unlock(&frameLock)
                 StreamLog.shared.add("Video: drawing with the display layer")
-                LiRequestIdrFrame()       // the host sends frames only when the picture changes: repaint now
+                self.requestKeyFrame()       // the host sends frames only when the picture changes: repaint now
             }
             return (layer, nil)
         }
@@ -272,7 +274,7 @@ final class StreamVideoDecoder: @unchecked Sendable {
             DispatchQueue.main.async {
                 guard let self else { return }
                 os_unfair_lock_lock(&self.frameLock); if let m, self.metal === m { self.metal = nil }; os_unfair_lock_unlock(&self.frameLock)
-                LiRequestIdrFrame()
+                self.requestKeyFrame()
                 onMetalFailure(why)
             }
         }
@@ -280,7 +282,7 @@ final class StreamVideoDecoder: @unchecked Sendable {
         if variableRefresh { m.setSync(vsync: vsync, variableRefresh: true) }
         os_unfair_lock_lock(&frameLock); metal = m; os_unfair_lock_unlock(&frameLock)
         StreamLog.shared.add("Video: drawing with Metal on \(m.deviceName), " + (variableRefresh ? "variable refresh (VRR)" : "V-sync \(vsync ? "on" : "off")"))
-        LiRequestIdrFrame()
+        self.requestKeyFrame()
         return (m.layer, nil)
     }
 

@@ -156,5 +156,9 @@ jobs:
           V="$(tr -d '[:space:]' < VERSION)"
           NOTES="release-notes/v$V.md"
           [ -f "$NOTES" ] || NOTES=/dev/null
+          # A version with a suffix (0.16.0-beta.1) is a pre-release: listed on GitHub for testers, never offered
+          # by the app's updater (it asks for the latest release, which excludes pre-releases).
+          PRE=""
+          case "$V" in *-*) PRE="--prerelease";; esac
           gh release create "${GITHUB_REF_NAME}" "build/Nokcandu-$V.dmg" "build/Nokcandu-$V.dmg.sha256" "build/Nokcandu-native-ipx-source-$V.tar.gz" "build/Nokcandu-native-ipx-source-$V.tar.gz.sha256" \
-            --title "Nokcandu $V" --notes-file "$NOTES" --verify-tag
+            --title "Nokcandu $V" --notes-file "$NOTES" --verify-tag $PRE

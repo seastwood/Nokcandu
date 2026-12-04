@@ -6,6 +6,7 @@ import SwiftUI
 
 struct StreamsSidebar: View {
     @ObservedObject var m = StreamsModel.shared
+    @ObservedObject var consoles = PlayStationConsoles.shared
     @State private var renaming: StreamHost?
     @State private var renameText = ""
     @State private var removing: StreamHost?
@@ -21,7 +22,7 @@ struct StreamsSidebar: View {
                 if m.library.hosts.isEmpty {
                     VStack(alignment: .leading, spacing: 6) {
                         Text("No hosts yet").font(.headline)
-                        Text("Stream games and the desktop from a PC running Sunshine. Connect to it below.").font(.caption).foregroundStyle(.secondary)
+                        Text("Stream games and the desktop from a PC running Sunshine, or play your PS5 or PS4 with Remote Play. Add one below.").font(.caption).foregroundStyle(.secondary)
                     }
                     .padding(.vertical, 6)
                     .selectionDisabled()
@@ -54,8 +55,20 @@ struct StreamsSidebar: View {
                             .help("Show \(h.name)'s details. Right-click for more.")
                     }
                 }
-                if !m.newlyDiscovered.isEmpty {
+                if !m.newlyDiscovered.isEmpty || !consoles.newConsoles.isEmpty {
                     Section("On This Network") {
+                        ForEach(consoles.newConsoles) { f in
+                            Button { consoles.beginRegistration(f); consoles.showAdd = true } label: {
+                                HStack(spacing: 10) {
+                                    Image(systemName: "playstation.logo").foregroundStyle(.secondary).frame(width: 24)
+                                    VStack(alignment: .leading, spacing: 1) {
+                                        Text(f.name).lineLimit(1)
+                                        Text("\(f.model) · \(f.stateText) · Set up Remote Play").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                                    }
+                                }
+                            }
+                            .buttonStyle(.plain).selectionDisabled()
+                        }
                         ForEach(m.newlyDiscovered) { d in
                             Button { m.showConnect = true; m.connect(to: d.address, name: d.name) } label: {
                                 HStack(spacing: 10) {
@@ -74,8 +87,13 @@ struct StreamsSidebar: View {
             Divider()
             Button { m.showConnect = true } label: { Label("Connect to Host…", systemImage: "plus.circle") }
                 .buttonStyle(.borderless).labelStyle(AlignedIconLabelStyle())
-                .padding(10).frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 10).padding(.top, 10).frame(maxWidth: .infinity, alignment: .leading)
+            Button { consoles.registration = nil; consoles.showAdd = true } label: { Label("Add PlayStation…", systemImage: "playstation.logo") }
+                .buttonStyle(.borderless).labelStyle(AlignedIconLabelStyle())
+                .padding(.horizontal, 10).padding(.vertical, 8).frame(maxWidth: .infinity, alignment: .leading)
+                .help("Stream your PS5 or PS4 with Remote Play")
         }
+        .sheet(isPresented: $consoles.showAdd) { AddPlayStationSheet() }
         .onAppear { m.startWatching() }
         .onDisappear { m.stopWatching() }
         .sheet(isPresented: $m.showConnect) { ConnectHostSheet() }
@@ -101,13 +119,13 @@ struct StreamsSidebar: View {
             }
             Spacer()
             if s?.checking == true { ProgressView().controlSize(.mini) }
-            else if s?.online != true { Text("Offline").font(.caption2).foregroundStyle(.secondary) }
+            else if s?.online != true { Text(s?.resting == true ? "Resting" : "Offline").font(.caption2).foregroundStyle(.secondary) }
         }
     }
 
     private func profileRow(_ p: StreamProfile, host h: StreamHost) -> some View {
         let running = m.running?.profileID == p.id
-        let app = p.appName ?? "No app chosen"
+        let app = h.isPlayStation ? (m.status[h.id]?.playing ?? "\(h.playstation?.modelName ?? "PlayStation") Remote Play") : (p.appName ?? "No app chosen")
         return HStack(spacing: 10) {
             StreamProfileIcon(profile: p, host: h, size: CGSize(width: 28, height: 28))
                 .overlay(alignment: .bottomTrailing) {
@@ -155,14 +173,15 @@ struct StreamsDetail: View {
             if let p = m.profile(m.selectedProfile), let h = m.host(p.hostID) {
                 StreamProfileEditor(profile: p, host: h).id(p.id)
             } else if let h = m.host(m.selectedHost) {
-                StreamHostSummary(host: h)
+                if h.isPlayStation { PlayStationHostSummary(host: h) } else { StreamHostSummary(host: h) }
             } else {
                 ContentUnavailableView {
                     Label("Streams", systemImage: "dot.radiowaves.left.and.right")
                 } description: {
-                    Text("Play games running on another computer. Install Sunshine on it, then connect to it here and pair with a PIN.")
+                    Text("Play games running on another computer (install Sunshine on it, then connect and pair with a PIN), or your PS5 or PS4 with Remote Play.")
                 } actions: {
                     Button("Connect to Host…") { m.showConnect = true }.buttonStyle(.borderedProminent)
+                    Button("Add PlayStation…") { PlayStationConsoles.shared.registration = nil; PlayStationConsoles.shared.showAdd = true }
                     Link("Get Sunshine", destination: URL(string: "https://github.com/LizardByte/Sunshine")!)
                 }
             }
@@ -235,13 +254,20 @@ struct StreamProfileEditor: View {
             VStack(alignment: .leading, spacing: 22) {
                 header
                 StreamQuietNotice()
-                appSection
-                videoSection
-                controllerSection
-                inputSection
-                audioSection
-                microphoneSection
-                connectionSection
+                if host.isPlayStation {
+                    playStationPictureSection
+                    controllerSection
+                    audioSection
+                    playStationMicrophoneSection
+                } else {
+                    appSection
+                    videoSection
+                    controllerSection
+                    inputSection
+                    audioSection
+                    microphoneSection
+                    connectionSection
+                }
             }
             .padding(28).frame(maxWidth: 720, alignment: .leading)
             .frame(maxWidth: .infinity)          // the scroll bar sits at the window's edge, the page stays centred
@@ -289,24 +315,26 @@ struct StreamProfileEditor: View {
             StreamProfileIconEditor(profile: $profile, host: host)
             VStack(alignment: .leading, spacing: 6) {
                 TextField("Name", text: $profile.name).font(.largeTitle.bold()).textFieldStyle(.plain)
-                Text("\(host.name) · \(profile.appName ?? "No app chosen")").foregroundStyle(.secondary)
+                Text("\(host.name) · \(host.isPlayStation ? (status?.playing ?? "Remote Play") : (profile.appName ?? "No app chosen"))").foregroundStyle(.secondary)
                 Text(summary).font(.caption).foregroundStyle(.secondary)
                 HStack(spacing: 10) {
                     Button {
                         if running { m.showStream() } else { m.stream(profile) }
                     } label: { Label(running ? "Streaming" : "Stream", systemImage: "play.fill").frame(minWidth: 90) }
                         .buttonStyle(.borderedProminent).controlSize(.large)
-                        .disabled(!host.isPaired || profile.appID == nil || (m.running != nil && !running))
-                    if running {
+                        .disabled(!host.isPaired || (profile.appID == nil && !host.isPlayStation) || (m.running != nil && !running))
+                    if running, host.isPlayStation {
+                        Button("End Stream") { m.endStream(quitApp: false) }.controlSize(.large)
+                    } else if running {
                         Button("End Stream") { m.endStream(quitApp: false) }.controlSize(.large)
                         Button("End App", role: .destructive) { m.endStream(quitApp: true) }.controlSize(.large)
                             .help("Closes the app running on the host. A stream of it ends too.")
-                    } else if (status?.currentGame ?? 0) != 0 {
+                    } else if !host.isPlayStation, (status?.currentGame ?? 0) != 0 {
                         Button("End App", role: .destructive) { m.quitApp(on: host) }.controlSize(.large)
                             .help("Closes the app running on the host. A stream of it ends too.")
                     }
                     if host.macAddress != nil, status?.online != true || m.waking[host.id] != nil { WakeUpButton(host: host).controlSize(.large) }
-                    if !host.isPaired || status?.needsPairing == true { Button("Pair…") { m.pairAgain(host) }.controlSize(.large) }
+                    if !host.isPlayStation, !host.isPaired || status?.needsPairing == true { Button("Pair…") { m.pairAgain(host) }.controlSize(.large) }
                 }
                 if running {
                     SettingNote("Streaming now. A setting you change is marked Applied when it takes effect straight away, or Pending when the host only sets it at the start: restart the stream to use those.")
@@ -320,6 +348,7 @@ struct StreamProfileEditor: View {
                 }
                 if !host.isPaired { SettingNote("Pair with \(host.name) to stream.", warning: true) }
                 else if status?.needsPairing == true { SettingNote("\(host.name) needs pairing again: it no longer accepts this Mac, or it was reinstalled and has a new certificate. Your profiles for it are kept.", warning: true) }
+                else if host.isPlayStation, status?.resting == true { SettingNote("\(host.name) is resting. Stream wakes it first (this takes a little while).") }
                 else if status?.online == false { SettingNote("\(host.name) isn't answering. \(status?.error ?? "")", warning: true) }
                 else if status?.busy == true, (status?.currentGame ?? 0) != profile.appID { SettingNote("\(host.name) is already streaming to another device.") }
             }
@@ -808,8 +837,13 @@ struct StreamCommands: View {
         Button("Show Stream") { m.showStream() }.disabled(m.running == nil)
         Button("Free or Capture the Pointer") { m.togglePointer() }.disabled(m.running == nil)
             .keyboardShortcut("z", modifiers: [.control, .option, .shift])
-        Button("Mute or Unmute the Microphone (VBAN)") { m.toggleMicMute() }.disabled(m.running == nil)
+        Button(m.streamingPlayStation ? "Mute or Unmute the Microphone" : "Mute or Unmute the Microphone (VBAN)") { m.toggleMicMute() }.disabled(m.running == nil)
             .keyboardShortcut("m", modifiers: [.control, .option, .shift])
+        if m.streamingPlayStation {
+            Button("PlayStation Home Screen") { m.playStationHome() }
+                .keyboardShortcut("h", modifiers: [.control, .option, .shift])
+            Button("Put the Console to Rest") { m.playStationRest() }
+        }
         Button("Send Clipboard to Host") { m.sendClipboard() }.disabled(m.running == nil)
         Button("Copy the Host's Clipboard") { m.fetchClipboard() }.disabled(m.running == nil)
         Divider()

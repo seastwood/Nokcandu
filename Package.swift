@@ -30,9 +30,19 @@ let package = Package(
                             .unsafeFlags(["-w"])],
                 linkerSettings: [.linkedFramework("VideoToolbox"), .linkedFramework("CoreMedia"),
                                  .linkedFramework("AudioToolbox")]),
-        .executableTarget(name: "Nokcandu", dependencies: ["NokcanduCore", "NokcanduPadEngine", "NokcanduStreamCore"], path: "Sources/Nokcandu"),
+        // PlayStation Remote Play: chiaki-ng's library (AGPL-3.0 with an OpenSSL exception), nanopb, Jerasure and
+        // GF-Complete, with Nokcandu's Mbed TLS and Opus. See Sources/NokcanduRemotePlay/NOKCANDU-CHANGES.md.
+        .target(name: "NokcanduRemotePlay", dependencies: ["NokcanduMbedTLS", "NokcanduOpus"], path: "Sources/NokcanduRemotePlay",
+                exclude: ["NOKCANDU-CHANGES.md", "licenses", "chiaki/proto/takion.proto",
+                          "chiaki/src/remote/holepunch.c", "chiaki/src/aia.c"],
+                cSettings: [.headerSearchPath("chiaki/include"), .headerSearchPath("chiaki/src"), .headerSearchPath("chiaki/proto"),
+                            .headerSearchPath("nanopb"), .headerSearchPath("jerasure/include"), .headerSearchPath("gf-complete/include"),
+                            .headerSearchPath("nk"), .headerSearchPath("../NokcanduMbedTLS/include"),
+                            .define("PB_C99_STATIC_ASSERT"), .define("CHIAKI_LIB_ENABLE_MBEDTLS"), .unsafeFlags(["-w"])],
+                linkerSettings: [.linkedFramework("CoreServices")]),
+        .executableTarget(name: "Nokcandu", dependencies: ["NokcanduCore", "NokcanduPadEngine", "NokcanduStreamCore", "NokcanduRemotePlay"], path: "Sources/Nokcandu"),
         .executableTarget(name: "NokcanduSettings", dependencies: ["NokcanduCore"], path: "Sources/NokcanduSettings"),
         .executableTarget(name: "NokcanduScreenSize", path: "Sources/NokcanduScreenSize"),
-        .testTarget(name: "NokcanduCoreTests", dependencies: ["NokcanduCore", "NokcanduPadEngine", "NokcanduStreamCore"], path: "Tests/NokcanduCoreTests"),
+        .testTarget(name: "NokcanduCoreTests", dependencies: ["NokcanduCore", "NokcanduPadEngine", "NokcanduStreamCore", "NokcanduRemotePlay"], path: "Tests/NokcanduCoreTests"),
     ]
 )

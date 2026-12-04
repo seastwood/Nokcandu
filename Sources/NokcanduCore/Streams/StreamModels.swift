@@ -24,6 +24,8 @@ public struct StreamHost: Codable, Hashable, Identifiable, Sendable {
     public var apps: [StreamApp] = []
     /// What the host told us it can do, from its last answer.
     public var capabilities = Capabilities()
+    /// Set for a PlayStation (Remote Play) rather than a Sunshine/GameStream host.
+    public var playstation: PlayStationConsole?
 
     public struct Capabilities: Codable, Hashable, Sendable {
         public var appVersion = ""
@@ -37,7 +39,8 @@ public struct StreamHost: Codable, Hashable, Identifiable, Sendable {
 
     public init(id: String, name: String) { self.id = id; self.name = name }
 
-    public var isPaired: Bool { serverCertificate != nil }
+    /// Paired (Sunshine) or registered (PlayStation): ready to stream.
+    public var isPaired: Bool { serverCertificate != nil || playstation?.registered != nil }
 
     /// Addresses to try, best first, without repeats.
     public func candidates(_ preference: StreamProfile.Route = .automatic) -> [String] {
@@ -54,7 +57,7 @@ public struct StreamHost: Codable, Hashable, Identifiable, Sendable {
 
     // Older saved hosts won't have every field.
     private enum CodingKeys: String, CodingKey {
-        case id, name, localAddress, remoteAddress, manualAddress, httpPort, httpsPort, serverCertificate, macAddress, apps, capabilities
+        case id, name, localAddress, remoteAddress, manualAddress, httpPort, httpsPort, serverCertificate, macAddress, apps, capabilities, playstation
     }
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
@@ -69,6 +72,7 @@ public struct StreamHost: Codable, Hashable, Identifiable, Sendable {
         macAddress = try c.decodeIfPresent(String.self, forKey: .macAddress)
         apps = try c.decodeIfPresent([StreamApp].self, forKey: .apps) ?? []
         capabilities = try c.decodeIfPresent(Capabilities.self, forKey: .capabilities) ?? Capabilities()
+        playstation = try c.decodeIfPresent(PlayStationConsole.self, forKey: .playstation)
     }
 }
 
@@ -207,8 +211,10 @@ public struct StreamProfile: Codable, Hashable, Identifiable, Sendable {
         public var channels: Channels = .stereo
         /// Also play the sound on the host's own speakers.
         public var playOnHost = false
-        /// Send this Mac's microphone to the host.
+        /// Send this Mac's microphone to the host (PlayStation streams: the console's voice chat, on from the start).
         public var microphone = false
+        /// The input to send to a console (a Core Audio device UID); nil: the Mac's default input.
+        public var microphoneDevice: String?
         public var volume: Double = 1
         /// The Mac's output to play the stream's sound on (a Core Audio device UID); nil follows the Mac's default
         /// output, including when it changes.
@@ -351,12 +357,13 @@ extension StreamProfile.Video {
     }
 }
 extension StreamProfile.Audio {
-    private enum CodingKeys: String, CodingKey { case channels, playOnHost, microphone, volume, vban, outputDevice }
+    private enum CodingKeys: String, CodingKey { case channels, playOnHost, microphone, microphoneDevice, volume, vban, outputDevice }
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
         channels = (try? c.decodeIfPresent(Channels.self, forKey: .channels)) ?? .stereo
         playOnHost = try c.decodeIfPresent(Bool.self, forKey: .playOnHost) ?? false
         microphone = try c.decodeIfPresent(Bool.self, forKey: .microphone) ?? false
+        microphoneDevice = try c.decodeIfPresent(String.self, forKey: .microphoneDevice)
         volume = try c.decodeIfPresent(Double.self, forKey: .volume) ?? 1
         vban = (try? c.decodeIfPresent(VBANSettings.self, forKey: .vban)) ?? VBANSettings()
         outputDevice = try c.decodeIfPresent(String.self, forKey: .outputDevice)

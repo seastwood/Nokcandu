@@ -34,7 +34,7 @@ import Metal
     @Published var escapeProgress: Double?
 }
 
-@MainActor final class StreamWindowController: NSWindowController, NSWindowDelegate, StreamConnectionDelegate, StreamPadRoute {
+@MainActor final class StreamWindowController: NSWindowController, NSWindowDelegate, StreamConnectionDelegate, StreamPadRoute, PlayStationStreamDelegate {
     let connection: StreamConnection
     let state = StreamWindowState()
     private(set) var gamepads: StreamGamepads
@@ -84,7 +84,7 @@ import Metal
         if next.controller != old.controller, state.connected {
             DesktopPad.shared.evaluate(force: true)
         }
-        applyVBAN(next.audio.vban)
+        if !connection.isPlayStation { applyVBAN(next.audio.vban) }
     }
 
     /// Starts, restarts or stops sending the microphone over VBAN. Called when the stream starts and whenever the
@@ -126,6 +126,7 @@ import Metal
         if DesktopPad.shared.stream === self { DesktopPad.shared.releaseStreamProfileOutputs() }
         gamepads.stop()
         gamepads = StreamGamepads(routing: next)
+        gamepads.playstation = connection.playstation
         gamepads.start()
         return true
     }
@@ -255,6 +256,70 @@ import Metal
         onEnd?(error)
     }
 
+    // MARK: PlayStation
+
+    private var passcodeAlert: NSAlert?
+    private var keyboardAlert: NSAlert?
+    private var keyboardField: NSTextField?
+
+    func playStationNeedsPasscode(wrong: Bool) {
+        guard passcodeAlert == nil, let window else { return }
+        let alert = NSAlert()
+        alert.messageText = wrong ? "That passcode wasn't right" : "Enter your console passcode"
+        alert.informativeText = "\(connection.host.name) asks for the passcode you use to sign in on it (the login passcode set in its Users and Accounts settings)."
+        let field = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 220, height: 24))
+        field.placeholderString = "Passcode"
+        alert.accessoryView = field
+        alert.addButton(withTitle: "Continue")
+        alert.addButton(withTitle: "End Stream")
+        alert.window.initialFirstResponder = field
+        passcodeAlert = alert
+        alert.beginSheetModal(for: window) { [weak self] r in
+            guard let self else { return }
+            self.passcodeAlert = nil
+            if r == .alertFirstButtonReturn, !field.stringValue.isEmpty { self.connection.playstation?.enterPasscode(field.stringValue) }
+            else { self.endStream(quitApp: false) }
+        }
+    }
+
+    /// The console's on-screen keyboard: typed here, sent as a whole (as the console's own text field takes it).
+    func playStationKeyboard(_ text: String?) {
+        guard let window else { return }
+        guard let text else {
+            if let a = keyboardAlert { window.endSheet(a.window); keyboardAlert = nil }
+            return
+        }
+        if keyboardAlert != nil { if keyboardField?.currentEditor() == nil { keyboardField?.stringValue = text }; return }
+        let alert = NSAlert()
+        alert.messageText = "Type for the console"
+        alert.informativeText = "The console's keyboard is open. Type here and press Return to send it."
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 320, height: 24))
+        field.stringValue = text
+        alert.accessoryView = field
+        alert.addButton(withTitle: "Send")
+        alert.addButton(withTitle: "Cancel")
+        alert.window.initialFirstResponder = field
+        keyboardAlert = alert; keyboardField = field
+        alert.beginSheetModal(for: window) { [weak self] r in
+            guard let self, self.keyboardAlert === alert else { return }
+            self.keyboardAlert = nil; self.keyboardField = nil
+            if r == .alertFirstButtonReturn {
+                self.connection.playstation?.keyboardText(field.stringValue)
+                self.connection.playstation?.keyboardDone(accept: true)
+            } else { self.connection.playstation?.keyboardDone(accept: false) }
+            self.window?.makeFirstResponder(self.streamView)
+        }
+    }
+
+    func playStationCantDisplay(_ cant: Bool) {
+        if cant { flash("The console doesn't allow this to be shown over Remote Play") }
+    }
+
+    /// The console's home screen (like pressing PS).
+    func playStationHome() { connection.playstation?.goHome() }
+    /// Puts the console to rest, which ends the stream.
+    func playStationRest() { connection.playstation?.putToRest() }
+
     // MARK: StreamConnectionDelegate
 
     func streamStage(_ text: String) { state.stage = text }
@@ -264,13 +329,16 @@ import Metal
         state.stage = ""
         // Use Everywhere may have changed while connecting to the host.
         gamepads = StreamGamepads(settings: profile.controller)
+        gamepads.playstation = connection.playstation
         gamepads.start()
         DesktopPad.shared.stream = self
         // Every mouse movement report, not the coalesced few per frame.
         NSEvent.isMouseCoalescingEnabled = false
         installEventMonitor()
         applyKeyboardLayout()
-        applyVBAN(profile.audio.vban)
+        if connection.isPlayStation {
+            if profile.audio.microphone { connection.playstation?.setMicrophone(on: true, device: profile.audio.microphoneDevice) }
+        } else { applyVBAN(profile.audio.vban) }
         window?.makeFirstResponder(streamView)
         let link = streamView.displayLink(target: self, selector: #selector(refresh(_:)))
         holdTopRefreshRate(link)
@@ -377,7 +445,8 @@ import Metal
     private var latestStats = StreamTelemetry.Sample()
     private func updateStats() {
         var rtt: UInt32 = 0, variation: UInt32 = 0
-        let hasNetwork = LiGetEstimatedRttInfo(&rtt, &variation)
+        var hasNetwork = LiGetEstimatedRttInfo(&rtt, &variation)
+        if let ps = connection.playstation, let ms = ps.roundTripMs { rtt = UInt32(ms.rounded()); variation = 0; hasNetwork = true }
         let v = connection.video.stats.telemetry.roll(at: CACurrentMediaTime(),
             networkMs: hasNetwork ? Double(rtt) : nil, variationMs: hasNetwork ? Double(variation) : nil)
         latestStats = v
@@ -767,6 +836,12 @@ import Metal
     }
 
     func toggleMicMute() {
+        if let ps = connection.playstation {
+            let on = !ps.microphoneOn
+            ps.setMicrophone(on: on, device: profile.audio.microphoneDevice)
+            flash(on ? "Microphone on: the console hears you" : "Microphone muted")
+            return
+        }
         guard let v = vban else { flash("The VBAN microphone is off for this stream."); return }
         v.muted.toggle()
         flash(v.muted ? "Microphone muted" : "Microphone on")

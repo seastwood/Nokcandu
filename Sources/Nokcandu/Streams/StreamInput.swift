@@ -4,6 +4,7 @@ import AppKit
 import GameController
 import NokcanduCore
 import NokcanduStreamCore
+import NokcanduRemotePlay
 
 /// Controllers on the host. Without a Nokcandu profile each controller is sent as itself; with one, the
 /// profile's mapped controller is player one (DesktopPad sends its output here).
@@ -23,6 +24,13 @@ import NokcanduStreamCore
     private var rumbleState: [Int: (low: Double, high: Double)] = [:]
     private var rumbleTimer: Timer?
     var active = false
+    /// A PlayStation stream: every player's controller goes to the console as its one DualSense (Remote Play
+    /// takes one), merged so any of them can play; nothing goes to Moonlight's core.
+    weak var playstation: PlayStationSession?
+    private var psTouches: [Int: (id: Int8, x: UInt16, y: UInt16)] = [:]
+    private var psNextTouch: Int8 = 0
+    private var psMotion: (gyro: (Float, Float, Float), accel: (Float, Float, Float))?
+    private var psLast: nk_ps_controller?
 
     static func routing(for settings: StreamProfile.Controller, profiles: [PadProfiles.Profile]? = nil) -> StreamControllerRouting {
         StreamControllerRouting(settings: settings, everywhereID: DesktopPad.shared.everywhereID,
@@ -93,7 +101,9 @@ import NokcanduStreamCore
 
     func stop() {
         // Tell the host these controllers are gone (it removes a controller whose bit leaves the mask).
-        if active { for n in pads.keys { LiSendMultiControllerEvent(Int16(n), 0, 0, 0, 0, 0, 0, 0, 0) } }
+        if active, let ps = playstation { ps.setController(Self.idlePlayStation()) }
+        else if active { for n in pads.keys { LiSendMultiControllerEvent(Int16(n), 0, 0, 0, 0, 0, 0, 0, 0) } }
+        psTouches = [:]; psMotion = nil; psLast = nil
         lastSent = [:]
         active = false
         observers.forEach(NotificationCenter.default.removeObserver); observers = []
@@ -198,7 +208,8 @@ import NokcanduStreamCore
                 MainActor.assumeIsolated { self?.motion(n, gyro: r, accel: a) }
             }
         }
-        PadGC.watchTouchpads(c) { finger, down, x, y in
+        PadGC.watchTouchpads(c) { [weak self] finger, down, x, y in
+            if let self, self.playstation != nil { self.playStationTouch(Int(finger), down: down, x: Double(x), y: Double(y)); return }
             LiSendControllerTouchEvent(UInt8(n), UInt8(down ? LI_TOUCH_EVENT_DOWN : LI_TOUCH_EVENT_UP), UInt32(finger), x, y, down ? 1 : 0)
         }
     }
@@ -242,7 +253,7 @@ import NokcanduStreamCore
 
     private var profileButtons = Set<Int>()
     func profileButton(_ b: Int, _ down: Bool) {
-        guard usesProfile, settings.sendAs != .profileOnly else { return }
+        guard usesProfile, settings.sendAs != .profileOnly || playstation != nil else { return }
         if down { profileButtons.insert(b) } else { profileButtons.remove(b) }
         var p = pads[0] ?? Pad()
         p.buttons = profileButtons.reduce(0) { $0 | Self.sdlFlag($1, swap: settings.swapFaceButtons) }
@@ -250,7 +261,7 @@ import NokcanduStreamCore
         send(0)
     }
     func profileAxis(_ a: Int, _ v: Int) {
-        guard usesProfile, settings.sendAs != .profileOnly else { return }
+        guard usesProfile, settings.sendAs != .profileOnly || playstation != nil else { return }
         var p = pads[0] ?? Pad()
         let x = Double(v) / 32767
         switch a {
@@ -271,6 +282,7 @@ import NokcanduStreamCore
     /// so the mouse seemed to stop working in a game until a layer switch made the game look at it again.
     private var lastSent: [Int: Pad] = [:]
     private func send(_ n: Int) {
+        if playstation != nil { sendPlayStation(); return }
         guard active, let p = pads[n] else { return }
         guard lastSent[n] != p else { return }
         lastSent[n] = p
@@ -328,6 +340,83 @@ import NokcanduStreamCore
         return order.indices.contains(b) ? flag(order[b], swap: swap) : 0
     }
 
+    // MARK: To a PlayStation
+
+    /// Every player's controller as the console's one DualSense: buttons held on any, the stick and trigger pushed
+    /// furthest, the touchpad and motion from whichever controller has them. Sent only when it changes (motion
+    /// always changes, so a moving controller is sent at its own rate), straight away.
+    private func sendPlayStation() {
+        guard active, let ps = playstation else { return }
+        var c = Self.idlePlayStation()
+        var buttons = Int32(0)
+        for p in pads.values {
+            buttons |= p.buttons
+            c.l2 = max(c.l2, p.lt); c.r2 = max(c.r2, p.rt)
+            // GameStream's sticks are y up; Sony's are y down.
+            let ly = Self.flipY(p.ly), ry = Self.flipY(p.ry)
+            if Int(p.lx) * Int(p.lx) + Int(ly) * Int(ly) > Int(c.lx) * Int(c.lx) + Int(c.ly) * Int(c.ly) { c.lx = p.lx; c.ly = ly }
+            if Int(p.rx) * Int(p.rx) + Int(ry) * Int(ry) > Int(c.rx) * Int(c.rx) + Int(c.ry) * Int(c.ry) { c.rx = p.rx; c.ry = ry }
+        }
+        c.buttons = Self.playStationButtons(buttons)
+        let touches = psTouches.sorted { $0.key < $1.key }.prefix(2)
+        for (k, t) in touches.enumerated() {
+            if k == 0 { c.touch_id.0 = t.value.id; c.touch_x.0 = t.value.x; c.touch_y.0 = t.value.y }
+            else { c.touch_id.1 = t.value.id; c.touch_x.1 = t.value.x; c.touch_y.1 = t.value.y }
+        }
+        if let m = psMotion {
+            c.motion = true
+            (c.gyro_x, c.gyro_y, c.gyro_z) = m.gyro
+            (c.accel_x, c.accel_y, c.accel_z) = m.accel
+        }
+        if !c.motion, let last = psLast, Self.same(last, c) { return }
+        psLast = c
+        ps.setController(c)
+    }
+
+    static func idlePlayStation() -> nk_ps_controller { var c = nk_ps_controller(); c.touch_id = (-1, -1); return c }
+    static func flipY(_ v: Int16) -> Int16 { v == Int16.min ? Int16.max : -v }
+
+    /// GameStream's button flags as a DualSense's buttons (Create is Back/View; Options is Start/Menu).
+    static func playStationButtons(_ f: Int32) -> UInt32 {
+        let map: [(Int32, Int)] = [
+            (Int32(A_FLAG), Int(NK_PS_BUTTON_CROSS)), (Int32(B_FLAG), Int(NK_PS_BUTTON_CIRCLE)),
+            (Int32(X_FLAG), Int(NK_PS_BUTTON_SQUARE)), (Int32(Y_FLAG), Int(NK_PS_BUTTON_TRIANGLE)),
+            (Int32(LEFT_FLAG), Int(NK_PS_BUTTON_LEFT)), (Int32(RIGHT_FLAG), Int(NK_PS_BUTTON_RIGHT)),
+            (Int32(UP_FLAG), Int(NK_PS_BUTTON_UP)), (Int32(DOWN_FLAG), Int(NK_PS_BUTTON_DOWN)),
+            (Int32(LB_FLAG), Int(NK_PS_BUTTON_L1)), (Int32(RB_FLAG), Int(NK_PS_BUTTON_R1)),
+            (Int32(LS_CLK_FLAG), Int(NK_PS_BUTTON_L3)), (Int32(RS_CLK_FLAG), Int(NK_PS_BUTTON_R3)),
+            (Int32(PLAY_FLAG), Int(NK_PS_BUTTON_OPTIONS)), (Int32(BACK_FLAG), Int(NK_PS_BUTTON_CREATE)),
+            (Int32(TOUCHPAD_FLAG), Int(NK_PS_BUTTON_TOUCHPAD)), (Int32(SPECIAL_FLAG), Int(NK_PS_BUTTON_PS)),
+        ]
+        var out = UInt32(0)
+        for (flag, button) in map where f & flag != 0 { out |= UInt32(button) }
+        return out
+    }
+
+    private static func same(_ a: nk_ps_controller, _ b: nk_ps_controller) -> Bool {
+        a.buttons == b.buttons && a.l2 == b.l2 && a.r2 == b.r2 && a.lx == b.lx && a.ly == b.ly && a.rx == b.rx && a.ry == b.ry
+            && a.touch_id.0 == b.touch_id.0 && a.touch_id.1 == b.touch_id.1 && a.touch_x.0 == b.touch_x.0 && a.touch_x.1 == b.touch_x.1
+            && a.touch_y.0 == b.touch_y.0 && a.touch_y.1 == b.touch_y.1
+    }
+
+    /// A finger on a controller's touchpad (0…1 each way) to the console's touchpad (1920 × 1080 on a PS5, 1920 × 942
+    /// on a PS4). A new touch gets the next ID, as a DualSense numbers them.
+    func playStationTouch(_ finger: Int, down: Bool, x: Double, y: Double) {
+        let ps5 = playstation?.ps5 ?? true
+        let w = 1919.0, h = ps5 ? 1079.0 : 941.0
+        if down {
+            let id = psTouches[finger]?.id ?? { let i = psNextTouch; psNextTouch = (psNextTouch &+ 1) & 0x7f; return i }()
+            psTouches[finger] = (id, UInt16(max(0, min(w, x * w)).rounded()), UInt16(max(0, min(h, y * h)).rounded()))
+        } else { psTouches[finger] = nil }
+        sendPlayStation()
+    }
+
+    /// Motion in GameController's axes (rad/s, g) to a DualSense's as SDL reports it (what the console expects).
+    private func playStationMotion(gyro r: (Double, Double, Double), accel a: (Double, Double, Double)) {
+        psMotion = (gyro: (Float(r.0), Float(r.2), Float(-r.1)), accel: (Float(-a.0), Float(-a.2), Float(a.1)))
+        sendPlayStation()
+    }
+
     // MARK: Motion, rumble and lights from the host
 
     func motionRequested(_ n: Int, type: UInt8, rateHz: UInt16) {
@@ -343,6 +432,7 @@ import NokcanduStreamCore
     }
 
     private func motion(_ n: Int, gyro r: GCRotationRate, accel a: GCAcceleration) {
+        if playstation != nil, settings.motion { playStationMotion(gyro: (r.x, r.y, r.z), accel: (a.x, a.y, a.z)); return }
         guard let w = motionWanted[n] else { return }
         // GameStream wants degrees per second and m/s².
         let deg = 180 / Double.pi, g = 9.80665
@@ -352,6 +442,7 @@ import NokcanduStreamCore
 
     /// With a profile, its own motion goes to player one when the host asks and the profile doesn't use the gyro itself.
     func profileMotion(gyro: (Double, Double, Double), accel: (Double, Double, Double)) {
+        if playstation != nil, usesProfile, settings.motion { playStationMotion(gyro: gyro, accel: accel); return }
         guard usesProfile, let w = motionWanted[0] else { return }
         let deg = 180 / Double.pi, g = 9.80665
         if w.gyro { LiSendControllerMotionEvent(0, UInt8(LI_MOTION_TYPE_GYRO), Float(gyro.0 * deg), Float(gyro.1 * deg), Float(gyro.2 * deg)) }
@@ -363,6 +454,7 @@ import NokcanduStreamCore
     private var batteryTimer: Timer?
     private var lastBattery: [Int: (UInt8, UInt8)] = [:]
     private func sendBatteries() {
+        guard playstation == nil else { return }
         for c in GCController.controllers() { if let n = numbers[ObjectIdentifier(c)] { sendBattery(n, c) } }
     }
     private func sendBattery(_ n: Int, _ c: GCController) {

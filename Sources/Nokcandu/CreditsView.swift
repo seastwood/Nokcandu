@@ -100,6 +100,12 @@ struct CreditsSettings: View {
             Project(name: "Opus", by: "Xiph.Org and contributors", what: "Decodes the stream's sound.", license: "BSD 3-Clause", site: "https://opus-codec.org"),
             Project(name: "Sunshine", by: "LizardByte", what: "The host software Streams connects to (runs on the other computer).", license: "GPL 3",
                     site: "https://github.com/LizardByte/Sunshine"),
+            Project(name: "chiaki-ng", by: "Street Pea and contributors, continuing Chiaki by Florian Märkl",
+                    what: "The PlayStation Remote Play library PS5 and PS4 streams are built on: registration, waking, the stream, controller, haptics, adaptive triggers and voice chat.",
+                    license: "AGPL 3 (with an OpenSSL exception)", site: "https://github.com/chiaki-ng/chiaki-ng"),
+            Project(name: "nanopb", by: "Petteri Aimonen", what: "Reads and writes Remote Play's protocol messages.", license: "zlib", site: "https://jpa.kapsi.fi/nanopb/"),
+            Project(name: "Jerasure and GF-Complete", by: "James S. Plank and contributors", what: "Error correction for PlayStation streams.", license: "BSD 3-Clause",
+                    site: "https://github.com/ceph/jerasure"),
         ]),
         Group(title: "Game stores", projects: [
             Project(name: "gogdl", by: "Heroic Games Launcher",
