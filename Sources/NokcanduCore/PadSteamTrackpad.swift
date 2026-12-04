@@ -34,7 +34,23 @@ public struct PadSteamTrackpadSettings: Codable, Hashable, Sendable {
     public var velocityCurve: Double?
     /// Mouse-like stick: while the finger is on the pad's edge (Edge size), the stick is held all the way over,
     /// pointing from the pad's centre to the finger, so a camera keeps turning at the rim (nil: off).
+    /// The earlier, mouse-like-stick-only form of `edgeMove`: still read when `edgeMove` is unset.
     public var velocityEdgeHold: Bool?
+    /// Keep moving at the edge, in every behavior that moves something (trackpad and trackball mouse, mouse-like
+    /// stick): while the finger is on the pad's edge, movement keeps going from the pad's centre towards the finger
+    /// (nil: as `velocityEdgeHold` says for the mouse-like stick, otherwise off).
+    public var edgeMove: Bool?
+    /// Trackpad and trackball mouse: how fast the pointer keeps moving at the edge, in pixels a second.
+    public var edgeMoveSpeed: Double?
+    public static let defaultEdgeMoveSpeed = 1200.0
+    /// The behaviors that can keep moving at the edge (the analog stick and four directions already do by nature).
+    public var canMoveAtEdge: Bool { mode.movesPointer || mode == .velocityStick }
+    /// Whether movement keeps going while the finger is on the edge (an Edge size is needed too).
+    public var keepsMovingAtEdge: Bool {
+        get { edgeMove ?? (mode == .velocityStick && velocityEdgeHold == true) }
+        set { edgeMove = newValue ? true : nil; velocityEdgeHold = nil }
+    }
+    public var edgeSpeed: Double { edgeMoveSpeed.map { $0.isFinite ? min(20000, max(20, $0)) : Self.defaultEdgeMoveSpeed } ?? Self.defaultEdgeMoveSpeed }
     /// How far the stick is held over at the edge, 0.1…1 (nil: all the way).
     public var velocityEdgeTilt: Double?
     public var edgeTilt: Double { velocityEdgeTilt.map { $0.isFinite ? min(1, max(0.1, $0)) : 1 } ?? 1 }
@@ -113,6 +129,19 @@ public struct PadSteamTrackpadSettings: Codable, Hashable, Sendable {
     public var edgeHaptic: Double?
     public var edgeHapticMS: Double?
     public static let defaultEdgeHapticMS = 120.0
+    /// Edge haptics of their own: a single click (a detent) as the finger reaches the edge, and one as it moves
+    /// back off it (not when it lifts), 0…1. nil: as "Feel moving onto/off a key" says (where these came from
+    /// before the edge had its own); 0: none.
+    public var edgeEnterHaptic: Double?
+    public var edgeLeaveHaptic: Double?
+    public var edgeEnterStrength: Double { Self.strength(edgeEnterHaptic ?? keyEnterHaptic) }
+    public var edgeLeaveStrength: Double { Self.strength(edgeLeaveHaptic ?? keyLeaveHaptic) }
+    public var edgePulseStrength: Double { Self.strength(edgeHaptic) }
+    public var edgePulseSeconds: Double {
+        let ms = edgeHapticMS.map { $0.isFinite ? min(2000, max(20, $0)) : Self.defaultEdgeHapticMS } ?? Self.defaultEdgeHapticMS
+        return ms / 1000
+    }
+    static func strength(_ v: Double?) -> Double { v.map { $0.isFinite ? min(1, max(0, $0)) : 0 } ?? 0 }
     /// Four directions: how far from the centre a direction starts (part of the radius).
     public var deadzone: Double?
     public static let defaultDeadzone = 0.25
@@ -670,6 +699,93 @@ public struct PadEdgePulse {
         // Keep the rhythm, but don't fire a burst to catch up after a gap in reports.
         next = now - n > every ? now + every : n + every
         return true
+    }
+}
+
+/// Every edge haptic for one pad: a click (detent) as the finger reaches the edge, a click as it moves back off
+/// (not when it lifts), and pulses while it stays there. Pure: the caller sends what this says is due, on each
+/// report and between reports, and calls `missed` when a send didn't go (a wireless receiver still busy) so a
+/// click is tried again for a moment rather than lost.
+public struct PadEdgeFeel: Sendable {
+    private var wasHeld = false
+    private var nextPulse: Double?
+    private var pending: (strength: Double, until: Double)?
+    public init() {}
+    public mutating func reset() { self = Self() }
+    /// The strength (0…1) to send now; 0 for none.
+    public mutating func update(held: Bool, touching: Bool, at now: Double, settings s: PadSteamTrackpadSettings) -> Double {
+        guard now.isFinite else { reset(); return 0 }
+        var due = 0.0
+        let enter = s.edgeEnterStrength, pulse = s.edgePulseStrength, every = s.edgePulseSeconds
+        if held, !wasHeld {
+            due = enter
+            // With a click of its own on arrival, the pulses start one interval later; otherwise the first pulse
+            // marks the arrival (as edge pulses always did).
+            nextPulse = pulse > 0 ? (enter > 0 ? now + every : now) : nil
+        }
+        if !held, wasHeld, touching { due = max(due, s.edgeLeaveStrength) }
+        if held, pulse > 0 {
+            if let n = nextPulse {
+                if now >= n {
+                    due = max(due, pulse)
+                    // Keep the rhythm, but don't fire a burst to catch up after a gap in reports.
+                    nextPulse = now - n > every ? now + every : n + every
+                }
+            } else { nextPulse = now + every }     // pulses turned on while already on the edge
+        } else { nextPulse = nil }
+        wasHeld = held
+        if due > 0 { pending = nil }
+        else if let p = pending {
+            pending = nil
+            if now <= p.until { due = p.strength }
+        }
+        return due
+    }
+    /// A click that couldn't be sent: tried again on the next report or tick, for up to 40 ms.
+    public mutating func missed(_ strength: Double, at now: Double) {
+        guard strength > 0, now.isFinite, pending == nil else { return }
+        pending = (strength, now + 0.04)
+    }
+}
+
+/// Keep moving at the edge, for the trackpad and trackball mouse: while the finger is on the pad's edge, the
+/// pointer keeps moving from the pad's centre towards the finger at the set speed. Time-based, so reports and the
+/// 4 ms timer can both call it without adding or losing movement; whole pixels for games, the remainder carried.
+public struct PadEdgeGlide: Sendable {
+    public private(set) var onEdge = false
+    private var last: Double?
+    private var dirX = 0.0, dirY = 0.0
+    private var carryX = 0.0, carryY = 0.0
+    public init() {}
+    public mutating func reset() { self = Self() }
+    /// A report: pad position −1…1 (y up), as the controller gives it.
+    public mutating func touch(down: Bool, x: Double, y: Double, at now: Double, settings s: PadSteamTrackpadSettings) -> PadSteamTrackpad.Motion {
+        let edge = s.canMoveAtEdge && s.mode.movesPointer && s.keepsMovingAtEdge ? PadSteamPadZones.edgeSize(s) : 0
+        guard down, edge > 0, now.isFinite, x.isFinite, y.isFinite else { reset(); return .init() }
+        let p = s.rotatedPosition(x: x, y: y), m = hypot(p.x, p.y)
+        // As the edge input decides it, with the same little stickiness so a finger on the line doesn't flicker.
+        let next = m >= 1 - edge - (onEdge ? 0.04 : 0)
+        let out = next && onEdge ? advance(to: now, settings: s) : PadSteamTrackpad.Motion()
+        if next, m > 0.01 { dirX = p.x / m; dirY = p.y / m }
+        if next != onEdge { carryX = 0; carryY = 0 }
+        onEdge = next; last = now
+        return out
+    }
+    /// The timer: keeps moving while the finger rests still on the edge (no new reports).
+    public mutating func tick(at now: Double, settings s: PadSteamTrackpadSettings) -> PadSteamTrackpad.Motion {
+        guard onEdge, now.isFinite else { return .init() }
+        let out = advance(to: now, settings: s)
+        last = now
+        return out
+    }
+    private mutating func advance(to now: Double, settings s: PadSteamTrackpadSettings) -> PadSteamTrackpad.Motion {
+        guard let l = last, now > l else { return .init() }
+        let dt = min(now - l, 0.05), d = s.edgeSpeed * dt
+        let fx = dirX * d, fy = (s.invertY ? dirY : -dirY) * d      // screen y is down
+        carryX += fx; carryY += fy
+        let ix = Int(carryX.rounded(.towardZero)), iy = Int(carryY.rounded(.towardZero))
+        carryX -= Double(ix); carryY -= Double(iy)
+        return .init(x: ix, y: iy, fx: fx, fy: fy)
     }
 }
 

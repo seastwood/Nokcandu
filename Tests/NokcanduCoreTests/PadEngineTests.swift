@@ -582,7 +582,7 @@ final class PadExtrasTests: XCTestCase {
         let base = PadProfiles.Profile(name: "Base")
         var top = PadProfiles.Profile(name: "CS2", buildsOn: [base.id])
         top.base[.a] = .as(.key(49))
-        let text = PadProfiles.exportText(top, all: [base, top])
+        let text = try PadProfiles.exportText(top, all: [base, top])
         let imported = try PadProfiles.importText("Here you go:\n```json\n" + text + "\n```", existing: [base])
         XCTAssertEqual(imported.count, 2)
         XCTAssertEqual(imported.last?.name, "CS2"); XCTAssertEqual(imported.first?.name, "Base (2)")

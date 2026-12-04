@@ -273,6 +273,7 @@ final class DesktopPad: ObservableObject {
             for side in 0..<2 { for input in steamZones[side].held { pe_pad_zone(e, pe_input_named(input.rawValue), false, Self.now()) } }
         }
         steamRightMotion.reset(); steamLeftMotion.reset(); steamZones[0].reset(); steamZones[1].reset()
+        edgeFeels = [PadEdgeFeel(), PadEdgeFeel()]; edgeGlides = [PadEdgeGlide(), PadEdgeGlide()]
     }
     private var steamRightMotion = PadSteamTrackpad()
     private var steamLeftMotion = PadSteamTrackpad()
@@ -298,7 +299,7 @@ final class DesktopPad: ObservableObject {
     private var gestures = [PadGestureRecognizer(),PadGestureRecognizer()]
     private var gestureHolds: [(input: PadProfiles.Input, until: Double)?] = [nil,nil]
     var gestureRecorder: UUID?
-    func releaseForGestureRecording() { if let engine { pe_release_all(engine,Self.now()) }; steamLeftMotion.reset(); steamRightMotion.reset(); resetAdvancedTouch() }
+    func releaseForGestureRecording() { if let engine { pe_release_all(engine,Self.now()) }; steamLeftMotion.reset(); steamRightMotion.reset(); edgeGlides = [PadEdgeGlide(), PadEdgeGlide()]; resetAdvancedTouch() }
     private func resetAdvancedTouch() {
         if let engine {
             for hold in gestureHolds.compactMap({$0}) { pe_pad_zone(engine,pe_input_named(hold.input.rawValue),false,Self.now()) }
@@ -344,20 +345,25 @@ final class DesktopPad: ObservableObject {
         let before = steamZones[side].held
         let after = steamZones[side].update(side: side, down: down, x: Double(pad.x), y: Double(pad.y), settings: settings)
         for input in before.symmetricDifference(after) { pe_pad_zone(e, pe_input_named(input.rawValue), after.contains(input), now) }
+        // The edge has haptics of its own (Edge haptics); updated on lift too, so lifting never counts as leaving.
+        let edgeInput = PadProfiles.Input.padEdge(side)
+        let edgeStrength = edgeFeels[side].update(held: after.contains(edgeInput), touching: down, at: now, settings: settings)
         // A pulse as the finger moves onto a key or off one (not when it lifts): one per report, the stronger wins.
         guard down else { return }
-        let onto = after.subtracting(before).isEmpty ? 0 : settings.keyEnterHaptic ?? 0
-        let off = before.subtracting(after).isEmpty ? 0 : settings.keyLeaveHaptic ?? 0
-        let strength = max(onto, off, edgePulseDue(side, held: after.contains(.padEdge(side)), settings: settings, now: now))
-        if strength > 0 { SteamControllerUSB.shared.tick(side: side, strength: strength) }
+        let keysBefore = before.subtracting([edgeInput]), keysAfter = after.subtracting([edgeInput])
+        let onto = keysAfter.subtracting(keysBefore).isEmpty ? 0 : settings.keyEnterHaptic ?? 0
+        let off = keysBefore.subtracting(keysAfter).isEmpty ? 0 : settings.keyLeaveHaptic ?? 0
+        let strength = max(onto, off, edgeStrength)
+        if strength > 0, !SteamControllerUSB.shared.tick(side: side, strength: strength), edgeStrength > 0 { edgeFeels[side].missed(edgeStrength, at: now) }
     }
-    /// Pulses while each pad's edge is held (Pulse while held).
-    private var edgePulses = [PadEdgePulse(), PadEdgePulse()]
-    /// The strength of an edge pulse due now (0: none).
-    private func edgePulseDue(_ side: Int, held: Bool, settings: PadSteamTrackpadSettings, now: Double) -> Double {
-        guard let strength = settings.edgeHaptic, strength > 0 else { edgePulses[side].reset(); return 0 }
-        let every = (settings.edgeHapticMS ?? PadSteamTrackpadSettings.defaultEdgeHapticMS) / 1000
-        return edgePulses[side].update(held: held, at: now, every: every) ? strength : 0
+    /// Each pad's edge haptics: a click reaching the edge, one leaving it, pulses while it's held.
+    private var edgeFeels = [PadEdgeFeel(), PadEdgeFeel()]
+    /// Each pointer pad's Keep moving at the edge.
+    private var edgeGlides = [PadEdgeGlide(), PadEdgeGlide()]
+    /// Pointer movement from keeping moving at the edge: no movement haptics (the edge has its own).
+    private func edgeGlideMouse(_ motion: PadSteamTrackpad.Motion) {
+        guard !motion.isEmpty else { return }
+        move(motion.x, motion.y, fine: CGVector(dx: motion.fx, dy: motion.fy))
     }
     private var headStickActive = false
 
@@ -379,7 +385,7 @@ final class DesktopPad: ObservableObject {
         frontCache = (front?.processIdentifier ?? 0, Self.now())
         let nextPID = front?.processIdentifier ?? 0
         let focusChanged = runtimePID != nextPID
-        if focusChanged { resetVelocity(); resetAdvancedTouch(); steamRightMotion.reset(); steamLeftMotion.reset(); steamZones[0].reset(); steamZones[1].reset(); steamTaps = [PadSteamTap(), PadSteamTap()]; steamTapInputs = [nil, nil]; steamZoneClicks = [PadSteamZoneRouter(), PadSteamZoneRouter()] }
+        if focusChanged { resetVelocity(); resetAdvancedTouch(); edgeFeels = [PadEdgeFeel(), PadEdgeFeel()]; edgeGlides = [PadEdgeGlide(), PadEdgeGlide()]; steamRightMotion.reset(); steamLeftMotion.reset(); steamZones[0].reset(); steamZones[1].reset(); steamTaps = [PadSteamTap(), PadSteamTap()]; steamTapInputs = [nil, nil]; steamZoneClicks = [PadSteamZoneRouter(), PadSteamZoneRouter()] }
         if focusChanged, let e = engine { pe_release_outputs(e, Self.now()) }
         runtimePID = nextPID
         let id = front?.bundleIdentifier ?? ""
@@ -649,16 +655,19 @@ final class DesktopPad: ObservableObject {
             pe_tick(e, now)
         }
         if OnScreenKeyboard.shared.isOpen {
-            steamRightMotion.reset(); steamLeftMotion.reset()
+            steamRightMotion.reset(); steamLeftMotion.reset(); edgeGlides = [PadEdgeGlide(), PadEdgeGlide()]
             return
         }
         if steamSource, gestureRecorder == nil, let e = engine {
             for side in 0..<2 where steamTaps[side].tick(at: Self.now()) { releaseTap(side, engine: e, now: Self.now()) }
-            // Edge pulses keep their rhythm while the finger rests still on the edge (no new reports).
+            // Edge pulses keep their rhythm while the finger rests still on the edge (no new reports), and a
+            // click the receiver was too busy for is tried again; Keep moving at the edge keeps moving.
             for side in 0..<2 {
-                let strength = edgePulseDue(side, held: steamZones[side].held.contains(.padEdge(side)),
-                                            settings: side == 0 ? steamLeftSettings : steamRightSettings, now: Self.now())
-                if strength > 0 { SteamControllerUSB.shared.tick(side: side, strength: strength) }
+                let held = steamZones[side].held.contains(.padEdge(side)), now = Self.now()
+                let settings = side == 0 ? steamLeftSettings : steamRightSettings
+                let strength = edgeFeels[side].update(held: held, touching: held, at: now, settings: settings)
+                if strength > 0, !SteamControllerUSB.shared.tick(side: side, strength: strength) { edgeFeels[side].missed(strength, at: now) }
+                edgeGlideMouse(edgeGlides[side].tick(at: now, settings: settings))
             }
             let motion = steamRightMotion.tick(at: Self.now(), settings: steamRightSettings)
             if !motion.isEmpty { PadTrace.shared.add(String(format: "coast -> %.3f,%.3f (%d,%d)", motion.fx, motion.fy, motion.x, motion.y)) }
@@ -1001,6 +1010,7 @@ final class DesktopPad: ObservableObject {
             resetAdvancedTouch()
             steamRightMotion.reset()
             steamLeftMotion.reset()
+            edgeFeels = [PadEdgeFeel(), PadEdgeFeel()]; edgeGlides = [PadEdgeGlide(), PadEdgeGlide()]
             steamZones[0].reset(); steamZones[1].reset(); steamTaps = [PadSteamTap(), PadSteamTap()]; steamTapInputs = [nil, nil]; steamZoneClicks = [PadSteamZoneRouter(), PadSteamZoneRouter()]
             pe_release_main(e, Self.now()); sourceState = PadSourceState(); lastButtons = [:]; lastAxes = [:]
             PadHeadTracking.shared.refreshActivation(); return
@@ -1030,6 +1040,11 @@ final class DesktopPad: ObservableObject {
         if steamLeftSettings.mode != .existing {
             let motion = steamLeftMotion.touch(down: state.leftTouch, x: Double(state.leftPad.x+1)/2, y: Double(1-state.leftPad.y)/2, at: now, settings: steamLeftSettings)
             steamPadMouse(motion, side: 0)
+        }
+        for side in 0..<2 {
+            let pad = side == 0 ? state.leftPad : state.rightPad
+            edgeGlideMouse(edgeGlides[side].touch(down: side == 0 ? state.leftTouch : state.rightTouch, x: Double(pad.x), y: Double(pad.y), at: now,
+                                                  settings: side == 0 ? steamLeftSettings : steamRightSettings))
         }
         for side in 0..<2 {
             let settings = side == 0 ? steamLeftSettings : steamRightSettings

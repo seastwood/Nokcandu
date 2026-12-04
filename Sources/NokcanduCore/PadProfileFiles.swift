@@ -6,6 +6,9 @@ import Foundation
 extension PadProfiles {
     public static let fileSuffix = ".nokpad.json"
     public static let archiveName = "Nokcandu Controller Profiles.zip"
+    /// In an exported zip: how the profiles were sorted into folders, so a backup brings that back too. Only in
+    /// the zip of all profiles; a single profile's file never carries anyone's folders.
+    public static let foldersFileName = "Folders.nokpadfolders"
 
     /// A file name for a profile: its name without what a file name can't hold, and unlike those already `taken`.
     public static func fileName(_ name: String, taken: inout Set<String>) -> String {
@@ -25,18 +28,31 @@ extension PadProfiles {
         var taken = Set<String>()
         return try profiles.map { p in
             let url = folder.appendingPathComponent(fileName(p.name, taken: &taken))
-            try Data(exportText(p, all: all).utf8).write(to: url, options: .atomic)
+            try Data(try exportText(p, all: all).utf8).write(to: url, options: .atomic)
             return url
         }
     }
 
-    /// A zip with one file per profile, replacing `zip` if it is there.
-    public static func exportArchive(_ profiles: [Profile], all: [Profile], to zip: URL) throws {
+    /// A zip with one file per profile, replacing `zip` if it is there, and (given `folders`) how they were sorted
+    /// into folders. Every file is read back and checked before the zip is made.
+    public static func exportArchive(_ profiles: [Profile], all: [Profile], folders: PadProfileFolders? = nil, to zip: URL) throws {
         let fm = FileManager.default
         let work = fm.temporaryDirectory.appendingPathComponent("NokcanduProfiles-\(UUID().uuidString)", isDirectory: true)
         defer { try? fm.removeItem(at: work) }
         let folder = work.appendingPathComponent("profiles", isDirectory: true)
-        try exportFiles(profiles, all: all, to: folder)
+        let files = try exportFiles(profiles, all: all, to: folder)
+        // The files as written, read back: each must hold exactly its profile and everything it needs.
+        for (p, url) in Swift.zip(profiles, files) {
+            guard let text = try? String(contentsOf: url, encoding: .utf8), let back = try? parseShared(text),
+                  back == exportSet(p, all: all) else { throw NokError("Couldn't save “\(p.name)” completely, so the zip wasn't made.") }
+        }
+        if var f = folders {
+            f.prune(keeping: Set(profiles.map(\.id)))
+            if !f.folders.isEmpty {
+                let enc = JSONEncoder(); enc.outputFormatting = [.prettyPrinted, .sortedKeys]
+                try enc.encode(f).write(to: folder.appendingPathComponent(foldersFileName), options: .atomic)
+            }
+        }
         let made = work.appendingPathComponent("profiles.zip")
         let r = try Shell.run("/usr/bin/ditto", ["-c", "-k", "--norsrc", "--noextattr", folder.path, made.path], timeout: 120)
         guard r.ok else { throw NokError("Couldn't make the zip: \(r.combined)") }
@@ -63,6 +79,12 @@ extension PadProfiles {
         public var alreadyHere: [String] = []
         /// Files that weren't controller profiles.
         public var unreadable: [String] = []
+        /// Settings this version of Nokcandu can't use (from a newer one), read as Nothing: where they were.
+        public var skippedSettings: [String] = []
+        /// How the profiles were sorted into folders (from a zip of all profiles), with `ids`: each shared
+        /// profile's id → its id here. See `PadProfileFolders.restore`.
+        public var folders: PadProfileFolders?
+        public var ids: [String: String] = [:]
         public init(added: [Profile] = [], alreadyHere: [String] = [], unreadable: [String] = []) {
             self.added = added; self.alreadyHere = alreadyHere; self.unreadable = unreadable
         }
@@ -81,15 +103,24 @@ extension PadProfiles {
                 .sorted { $0.path < $1.path }
         }
         var result = Imported()
+        func readFolders(under dir: URL) {
+            let all = (fm.enumerator(at: dir, includingPropertiesForKeys: nil)?.allObjects as? [URL]) ?? []
+            guard let f = all.first(where: { $0.lastPathComponent == foldersFileName && !$0.path.contains("/__MACOSX/") }),
+                  let data = try? Data(contentsOf: f), var parsed = try? JSONDecoder().decode(PadProfileFolders.self, from: data) else { return }
+            parsed.repair()
+            if result.folders == nil { result.folders = parsed }
+            else { result.folders!.folders += parsed.folders.filter { n in !result.folders!.folders.contains { $0.id == n.id } }; result.folders!.placement.merge(parsed.placement) { a, _ in a } }
+        }
         for url in urls {
             var isDirectory: ObjCBool = false
             guard fm.fileExists(atPath: url.path, isDirectory: &isDirectory) else { result.unreadable.append(url.lastPathComponent); continue }
-            if isDirectory.boolValue { files += jsonFiles(under: url) }
+            if isDirectory.boolValue { files += jsonFiles(under: url); readFolders(under: url) }
             else if url.pathExtension.lowercased() == "zip" {
                 let out = fm.temporaryDirectory.appendingPathComponent("NokcanduProfiles-\(UUID().uuidString)", isDirectory: true)
                 work.append(out)
                 let r = try Shell.run("/usr/bin/ditto", ["-x", "-k", url.path, out.path], timeout: 120)
                 let found = r.ok ? jsonFiles(under: out) : []
+                if r.ok { readFolders(under: out) }
                 if found.isEmpty { result.unreadable.append(url.lastPathComponent) }
                 files += found
             } else { files.append(url) }
@@ -98,32 +129,38 @@ extension PadProfiles {
         for f in files {
             // (A profile file is small; anything large isn't one.)
             let size = ((try? fm.attributesOfItem(atPath: f.path))?[.size] as? NSNumber)?.intValue ?? 0
-            guard size <= 16 << 20, let text = try? String(contentsOf: f, encoding: .utf8), let list = try? parseShared(text) else {
+            guard size <= 16 << 20, let text = try? String(contentsOf: f, encoding: .utf8), let read = try? parseSharedNoting(text) else {
                 result.unreadable.append(f.lastPathComponent); continue
             }
-            lists.append(list)
+            lists.append(read.profiles)
+            result.skippedSettings += read.skipped.map { "\(f.lastPathComponent): \($0)" }
         }
         guard !lists.isEmpty else { throw NokError("That isn't a Nokcandu controller profile.") }
         let merged = merge(lists, existing: existing, skipIdentical: true)
-        result.added = merged.added; result.alreadyHere = merged.alreadyHere
+        result.added = merged.added; result.alreadyHere = merged.alreadyHere; result.ids = merged.ids
         return result
     }
 
     /// The profiles in shared text: a pack (a profile and those it builds on) or one profile's JSON, possibly
     /// inside a message's code block.
-    public static func parseShared(_ text: String) throws -> [Profile] {
+    public static func parseShared(_ text: String) throws -> [Profile] { try parseSharedNoting(text).profiles }
+    /// As `parseShared`, also saying which settings were skipped: an output from a newer version of Nokcandu is
+    /// read as Nothing (as the library itself is read), rather than the whole profile failing to come in.
+    public static func parseSharedNoting(_ text: String) throws -> (profiles: [Profile], skipped: [String]) {
         struct Pack: Decodable { let nokcanduControllerProfiles: Int?; let profiles: [Profile] }
         var body = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if let r = body.range(of: #"```(?:json)?\s*\n[\s\S]*?```"#, options: .regularExpression) {
             body = String(body[r]).replacingOccurrences(of: #"^```(?:json)?\s*\n"#, with: "", options: .regularExpression).replacingOccurrences(of: "```", with: "")
         }
         let data = Data(body.utf8)
+        let notes = LenientNotes()
+        let decoder = JSONDecoder(); decoder.userInfo[lenientOutputs] = notes
         let list: [Profile]
-        if let pack = try? JSONDecoder().decode(Pack.self, from: data) { list = pack.profiles }
-        else if let one = try? JSONDecoder().decode(Profile.self, from: data) { list = [one] }
+        if let pack = try? decoder.decode(Pack.self, from: data) { list = pack.profiles }
+        else if let one = try? decoder.decode(Profile.self, from: data) { list = [one] }
         else { throw NokError("That isn't a Nokcandu controller profile.") }
         guard !list.isEmpty else { throw NokError("That isn't a Nokcandu controller profile.") }
-        return list
+        return (list, notes.dropped)
     }
 
     /// Shared profiles made ready to add: new ids so nothing here is overwritten, names made unique, and what they
@@ -131,7 +168,7 @@ extension PadProfiles {
     /// on is in each of their files) is added once. With `skipIdentical`, a profile that is already here under the
     /// same name with the same settings is left out, and what builds on it builds on the one here: so a backup
     /// can be imported again without doubling everything.
-    public static func merge(_ lists: [[Profile]], existing: [Profile], skipIdentical: Bool) -> (added: [Profile], alreadyHere: [String]) {
+    public static func merge(_ lists: [[Profile]], existing: [Profile], skipIdentical: Bool) -> (added: [Profile], alreadyHere: [String], ids: [String: String]) {
         var pending: [Profile] = [], seen = Set<String>()
         for list in lists { for q in list where seen.insert(q.id).inserted { pending.append(q) } }
         var ids: [String: String] = [:]                 // a shared profile's id → the id it has here
@@ -140,7 +177,7 @@ extension PadProfiles {
         while !pending.isEmpty {
             let waiting = Set(pending.map(\.id))
             // Those whose own foundations are settled, so what they build on is known.
-            var ready = pending.filter { q in !q.buildsOn.contains { $0 != q.id && waiting.contains($0) } }
+            var ready = pending.filter { q in !dependencies(q).contains { waiting.contains($0) } }
             var compare = skipIdentical
             if ready.isEmpty {                          // profiles building on each other in a ring: taken as they are
                 ready = pending; compare = false
@@ -149,12 +186,17 @@ extension PadProfiles {
             let taking = Set(ready.map(\.id))
             pending.removeAll { taking.contains($0.id) }
             for q in ready {
-                var c = q
-                c.buildsOn = q.buildsOn.compactMap { b in ids[b] ?? (existing.contains { $0.id == b } ? b : nil) }
-                if compare, let same = existing.first(where: { e in e.name == q.name && { var x = c; x.id = e.id; return x == e }() }) {
+                var c = remapped(q, ids: ids, keep: { b in existing.contains { $0.id == b } })
+                // The profile under `id`, a player that is the profile itself following it there.
+                let under: (Profile, String) -> Profile = { p, id in
+                    var x = p; x.id = id
+                    x.players = p.players?.map { $0 == .profile(q.id) ? .profile(id) : $0 }
+                    return x
+                }
+                if compare, let same = existing.first(where: { e in e.name == q.name && under(c, e.id) == e }) {
                     ids[q.id] = same.id; alreadyHere.append(same.name); continue
                 }
-                c.id = ids[q.id] ?? UUID().uuidString
+                c = under(c, ids[q.id] ?? UUID().uuidString)
                 ids[q.id] = c.id
                 var n = q.name, i = 2
                 while names.contains(n) { n = "\(q.name) (\(i))"; i += 1 }
@@ -162,7 +204,7 @@ extension PadProfiles {
                 added.append(c)
             }
         }
-        return (added, alreadyHere)
+        return (added, alreadyHere, ids)
     }
 }
 

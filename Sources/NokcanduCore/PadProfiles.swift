@@ -1155,17 +1155,64 @@ public enum PadProfiles {
 
     // MARK: Sharing
 
-    /// A profile (and the ones it builds on) as text to send someone: settings only, like everything in a profile.
-    public static func exportText(_ p: Profile, all: [Profile]) -> String {
+    /// Everything a profile needs to work the same elsewhere, those it needs first and the profile itself last:
+    /// what it builds on, and the profiles its co-op players use (with what those build on), each once.
+    public static func exportSet(_ p: Profile, all: [Profile]) -> [Profile] {
+        var out: [Profile] = [], seen = Set<String>()
+        func visit(_ q: Profile) {
+            for r in stack(q, all: all) where !seen.contains(r.id) {
+                seen.insert(r.id)
+                // Players' profiles go before the one that names them.
+                for case .profile(let id) in r.players ?? [] where !seen.contains(id) {
+                    if let other = all.first(where: { $0.id == id }) { visit(other) }
+                }
+                out.append(r)
+            }
+        }
+        visit(p)
+        // The profile itself last, as importing expects (it's the one shown afterwards).
+        if let i = out.lastIndex(where: { $0.id == p.id }), i != out.count - 1 { out.append(out.remove(at: i)) }
+        return out
+    }
+    /// A profile (and everything it needs: what it builds on, its players' profiles) as text to send someone or
+    /// keep: settings only, like everything in a profile. Checked by reading it back: it throws rather than give
+    /// text that wouldn't bring back exactly the same profiles.
+    public static func exportText(_ p: Profile, all: [Profile]) throws -> String {
         struct Pack: Encodable { let nokcanduControllerProfiles = 1; let profiles: [Profile] }
+        let list = exportSet(p, all: all)
         let enc = JSONEncoder(); enc.outputFormatting = [.prettyPrinted, .sortedKeys]
-        let data = (try? enc.encode(Pack(profiles: stack(p, all: all)))) ?? Data()
-        return String(decoding: data, as: UTF8.self)
+        let data: Data
+        do { data = try enc.encode(Pack(profiles: list)) }
+        catch { throw NokError("Couldn't save “\(p.name)”: a setting in it can't be written (\(error.localizedDescription)).") }
+        let text = String(decoding: data, as: UTF8.self)
+        // Read back strictly (no setting skipped), as a fresh copy of Nokcandu would.
+        struct Back: Decodable { let profiles: [Profile] }
+        guard let back = try? JSONDecoder().decode(Back.self, from: data).profiles, back == list else {
+            throw NokError("Couldn't save “\(p.name)” completely: reading it back didn't give the same settings, so nothing was saved.")
+        }
+        return text
     }
     /// Profiles from shared text (or a single profile's JSON), with new ids so nothing is overwritten, names made
     /// unique, and what they build on pointing at the imported copies. The last one is the shared profile itself.
     public static func importText(_ text: String, existing: [Profile]) throws -> [Profile] {
         merge([try parseShared(text)], existing: existing, skipIdentical: false).added
+    }
+    /// Remaps the profile ids a profile names (what it builds on, its players' profiles) with `ids`; an id not in
+    /// `ids` is kept if `keep` says so (a profile that's here), else what it builds on drops it and a player keeps it.
+    static func remapped(_ q: Profile, ids: [String: String], keep: (String) -> Bool) -> Profile {
+        var c = q
+        c.buildsOn = q.buildsOn.compactMap { b in ids[b] ?? (keep(b) ? b : nil) }
+        c.players = q.players?.map { choice in
+            if case .profile(let id) = choice, let n = ids[id] { return .profile(n) }
+            return choice
+        }
+        return c
+    }
+    /// The profile ids a profile depends on, besides itself.
+    static func dependencies(_ q: Profile) -> [String] {
+        var d = q.buildsOn
+        for case .profile(let id) in q.players ?? [] { d.append(id) }
+        return d.filter { $0 != q.id }
     }
 
     // MARK: Ready-made profiles to start from

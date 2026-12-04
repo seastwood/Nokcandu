@@ -36,7 +36,7 @@ final class PadProfileLinkTests: XCTestCase {
     func testALinkCarriesTheProfileAndComesBack() throws {
         var p = PadProfiles.Profile(name: "Shared")
         p.layers[0][.a] = .as(.key(49))
-        let text = PadProfiles.exportText(p, all: [p])
+        let text = try PadProfiles.exportText(p, all: [p])
         let url = try XCTUnwrap(PadProfileLink.make(text))
         XCTAssertEqual(url.scheme, "nokcandu"); XCTAssertEqual(url.host, "pad")
         XCTAssertFalse(url.absoluteString.contains("+") || url.absoluteString.contains("/p="))

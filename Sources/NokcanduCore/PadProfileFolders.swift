@@ -100,6 +100,28 @@ public struct PadProfileFolders: Codable, Equatable, Sendable {
     public mutating func prune(keeping ids: Set<String>) {
         placement = placement.filter { ids.contains($0.key) }
     }
+    /// Brings back how imported profiles were sorted (`from`, read from an exported zip; `ids`: each shared
+    /// profile's id → its id here). A folder already here with the same name in the same place is used rather than
+    /// doubled; a profile already in a folder here stays where it is.
+    public mutating func restore(_ from: PadProfileFolders, ids: [String: String]) {
+        var here: [String: String] = [:]       // a folder in `from` → the folder here
+        func resolve(_ f: Folder, _ seen: Set<String>) -> String? {
+            if let h = here[f.id] { return h }
+            guard !seen.contains(f.id) else { return nil }
+            let parent = f.parent.flatMap { p in from.folder(p) }.flatMap { resolve($0, seen.union([f.id])) }
+            let id: String
+            if let same = folders.first(where: { $0.parent == parent && $0.name.caseInsensitiveCompare(f.name) == .orderedSame }) { id = same.id }
+            else { let n = Folder(name: f.name, parent: parent, collapsed: f.collapsed); folders.append(n); id = n.id }
+            here[f.id] = id
+            return id
+        }
+        // Every folder, empty ones too, so the sorting comes back as it was.
+        for f in from.folders { _ = resolve(f, []) }
+        for (old, folderID) in from.placement.sorted(by: { $0.key < $1.key }) {
+            guard let profile = ids[old], placement[profile] == nil, let f = from.folder(folderID), let target = resolve(f, []) else { continue }
+            placement[profile] = target
+        }
+    }
     /// Mends a file edited by hand: parents that don't exist, or loops, go to the top level.
     public mutating func repair() {
         let ids = Set(folders.map(\.id))

@@ -25,7 +25,7 @@ public struct PadVelocityStick: Sendable {
     public mutating func touch(down: Bool, x: Double, y: Double, at now: Double, settings: PadSteamTrackpadSettings) {
         guard now.isFinite, x.isFinite, y.isFinite else { reset(); return }
         let p = settings.rotatedPosition(x: x, y: y)
-        let edge = settings.velocityEdgeHold == true ? PadSteamPadZones.edgeSize(settings) : 0
+        let edge = settings.keepsMovingAtEdge ? PadSteamPadZones.edgeSize(settings) : 0
         if down, edge > 0 {
             // As the edge input decides it, with the same little stickiness so a finger on the line doesn't flicker.
             onEdge = hypot(p.x, p.y) >= 1 - edge - (onEdge ? 0.04 : 0)

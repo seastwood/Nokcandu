@@ -353,15 +353,19 @@ enum ProfileActions {
     @MainActor static func copy(_ p: PadProfiles.Profile, model: AppModel) {
         PadProfileEdits.shared.flushAll()
         let p = PadProfiles.profiles().first { $0.id == p.id } ?? p
+        let text: String
+        do { text = try PadProfiles.exportText(p, all: PadProfiles.profiles()) } catch { model.fail(error); return }
         NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(PadProfiles.exportText(p, all: PadProfiles.profiles()), forType: .string)
+        NSPasteboard.general.setString(text, forType: .string)
         model.say("Copied \(p.name). Paste it into a message; the other person chooses New Controller Profile → Paste Shared Profile.")
     }
     /// A link that carries the whole profile: whoever opens it on a Mac with Nokcandu is asked to add it.
     @MainActor static func copyLink(_ p: PadProfiles.Profile, model: AppModel) {
         PadProfileEdits.shared.flushAll()
         let p = PadProfiles.profiles().first { $0.id == p.id } ?? p
-        guard let url = PadProfileLink.make(PadProfiles.exportText(p, all: PadProfiles.profiles())) else { model.say("Couldn't make a link for \(p.name)."); return }
+        let text: String
+        do { text = try PadProfiles.exportText(p, all: PadProfiles.profiles()) } catch { model.fail(error); return }
+        guard let url = PadProfileLink.make(text) else { model.say("Couldn't make a link for \(p.name)."); return }
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(url.absoluteString, forType: .string)
         model.say("Copied a link to \(p.name). Opening it on a Mac with Nokcandu offers to add the profile; nothing is uploaded.")
@@ -388,7 +392,7 @@ enum ProfileActions {
         panel.nameFieldStringValue = p.name + ".nokpad.json"
         panel.allowedContentTypes = [.json]
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        do { try Data(PadProfiles.exportText(p, all: PadProfiles.profiles()).utf8).write(to: url, options: .atomic); model.say("Saved \(p.name) as \(url.lastPathComponent).") }
+        do { try Data(try PadProfiles.exportText(p, all: PadProfiles.profiles()).utf8).write(to: url, options: .atomic); model.say("Saved \(p.name) as \(url.lastPathComponent).") }
         catch { model.fail(error) }
     }
     /// Every controller profile, one file each, in a zip: a backup, or to move or share them all at once.
@@ -401,8 +405,8 @@ enum ProfileActions {
         panel.allowedContentTypes = [.zip]
         guard panel.runModal() == .OK, let url = panel.url else { return }
         do {
-            try PadProfiles.exportArchive(all, all: all, to: url)
-            model.say("Saved \(all.count) controller profile\(all.count == 1 ? "" : "s") in \(url.lastPathComponent). To bring them back, or into Nokcandu on another Mac, drop the zip (or any one file from it) on Nokcandu.")
+            try PadProfiles.exportArchive(all, all: all, folders: PadProfileFolders.load(), to: url)
+            model.say("Saved \(all.count) controller profile\(all.count == 1 ? "" : "s") in \(url.lastPathComponent), each checked, with your folders. To bring them back, or into Nokcandu on another Mac, drop the zip (or any one file from it) on Nokcandu.")
         } catch { model.fail(error) }
     }
     @MainActor static func importFile(model: AppModel) {
@@ -422,8 +426,11 @@ enum ProfileActions {
     @MainActor static func importText(_ text: String, model: AppModel, reviewed: Bool = false) {
         PadProfileEdits.shared.flushAll()
         do {
-            let merged = PadProfiles.merge([try PadProfiles.parseShared(text)], existing: PadProfiles.profiles(), skipIdentical: true)
-            finishImport(PadProfiles.Imported(added: merged.added, alreadyHere: merged.alreadyHere), model: model, reviewed: reviewed)
+            let read = try PadProfiles.parseSharedNoting(text)
+            let merged = PadProfiles.merge([read.profiles], existing: PadProfiles.profiles(), skipIdentical: true)
+            var result = PadProfiles.Imported(added: merged.added, alreadyHere: merged.alreadyHere)
+            result.skippedSettings = read.skipped
+            finishImport(result, model: model, reviewed: reviewed)
         } catch { model.fail(error) }
     }
     /// Before adding profiles from a file or link: what they'd type or press that's worth a second look.
@@ -468,7 +475,14 @@ enum ProfileActions {
         do {
             for p in result.added { try PadProfiles.store(p, environments: []) }
         } catch { model.fail(error); return }
-        if !result.added.isEmpty { NotificationCenter.default.post(name: .padProfilesChanged, object: nil) }
+        // A zip of all profiles brings back how they were sorted into folders.
+        if let from = result.folders, !result.ids.isEmpty {
+            var folders = PadProfileFolders.load()
+            let before = folders
+            folders.restore(from, ids: result.ids)
+            if folders != before { do { try folders.save(); NotificationCenter.default.post(name: .padProfileFoldersChanged, object: nil) } catch { model.fail(error) } }
+        }
+        if !result.added.isEmpty || result.folders != nil { NotificationCenter.default.post(name: .padProfilesChanged, object: nil) }
         if let last = result.added.last { model.profileSelection = "pad:" + last.id }
         var parts: [String] = []
         if result.added.count == 1 { parts.append("Added \(result.added[0].name).") }
@@ -477,6 +491,9 @@ enum ProfileActions {
             parts.append(result.alreadyHere.count == 1 ? "\(result.alreadyHere[0]) is already here, unchanged." : "\(result.alreadyHere.count) are already here, unchanged.")
         }
         if !result.unreadable.isEmpty { parts.append("Not controller profiles: \(result.unreadable.joined(separator: ", ")).") }
+        if !result.skippedSettings.isEmpty {
+            parts.append("\(result.skippedSettings.count) setting\(result.skippedSettings.count == 1 ? " is" : "s are") from a newer Nokcandu and set to Nothing here; update Nokcandu and import again to keep \(result.skippedSettings.count == 1 ? "it" : "them").")
+        }
         if result.added.isEmpty && result.alreadyHere.isEmpty { model.fail(NokError("That isn't a Nokcandu controller profile.")) }
         else { model.say(parts.joined(separator: " ")) }
     }
