@@ -851,11 +851,12 @@ struct SidebarTabs: NSViewRepresentable {
     }
 }
 
-/// Nokcandu's menu-bar icon: a one-colour version of the app icon (the controller face with its coiled cable),
-/// drawn as a template so macOS tints it for light and dark menu bars. Falls back to a controller symbol.
+/// Nokcandu's menu-bar icon: the app icon's cornu and controller in their own colours (as the app icon without its
+/// tile, 36 px tall for Retina), shown at 18 pt. Not a template, so macOS doesn't tint it. Falls back to a controller
+/// symbol.
 struct MenuBarIcon: View {
     private static let image: NSImage? = Bundle.main.url(forResource: "MenuBarIcon", withExtension: "png").flatMap { NSImage(contentsOf: $0) }.map {
-        $0.isTemplate = true
+        $0.isTemplate = false
         $0.size = NSSize(width: 18 * $0.size.width / max($0.size.height, 1), height: 18)
         $0.accessibilityDescription = "Nokcandu"
         return $0

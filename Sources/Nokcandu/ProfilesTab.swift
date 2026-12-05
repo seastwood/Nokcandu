@@ -98,7 +98,7 @@ struct ProfilesSidebar: View {
             .menuStyle(.button).menuIndicator(.hidden).fixedSize()
             .buttonStyle(.borderless)
             .labelStyle(AlignedIconLabelStyle())
-            .foregroundStyle(.primary)
+            .foregroundStyle(.secondary)        // the same grey as the Games and Streams sidebars' buttons
             .padding(10)
             .frame(maxWidth: .infinity, alignment: .leading)
         })
