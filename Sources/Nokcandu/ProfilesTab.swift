@@ -72,33 +72,29 @@ struct ProfilesSidebar: View {
         } message: { Text(renaming?.hasPrefix("newfolder:") == true || renaming?.hasPrefix("folder:") == true
                           ? "Folders only sort profiles here; games and sharing aren't affected." : "Games using it keep using it.") }
         .modifier(SidebarFooter {
+            // Plain buttons, as at the bottom of Games and Streams (same look), each opening its menu.
             VStack(alignment: .leading, spacing: 8) {
-                Menu {
-                    Button("Blank Profile") { newPad(PadProfiles.Profile(name: "New Profile")) }
-                    Divider()
-                    ForEach(PadProfiles.starters() + [PadProfiles.desktopStarter(), PadProfiles.steamStarter()]) { s in Button(s.name) { newPad(s) } }
-                    Divider()
-                    Button("Import from File…") { ProfileActions.importFile(model: model) }
-                    Button("Paste Shared Profile") { ProfileActions.importText(NSPasteboard.general.string(forType: .string) ?? "", model: model) }
-                    Button("Import Steam Input Layout…") { ProfileActions.importSteamInput(model: model) }
-                    Divider()
-                    Button("Export All Controller Profiles…") { ProfileActions.exportAll(model: model) }.disabled(pads.isEmpty)
-                    Divider()
-                    Button("New Folder…") { renameText = "New Folder"; renaming = "newfolder:" }
-                } label: { Label("New Controller Profile", systemImage: "plus.circle") }
-                // Both rows are menus of the same style, so they line up exactly.
-                Menu {
-                    Button("Blank Layout") { newLayout() }
-                    if !layouts.isEmpty {
-                        Divider()
-                        ForEach(layouts) { l in Button("Copy of \(l.name)") { newLayout(from: l) } }
-                    }
-                } label: { Label("New Keyboard Layout", systemImage: "plus.circle") }
+                FooterMenuButton(title: "New Controller Profile", systemImage: "plus.circle") {
+                    var items: [FooterMenuItem] = [.item("Blank Profile") { newPad(PadProfiles.Profile(name: "New Profile")) }, .divider]
+                    items += (PadProfiles.starters() + [PadProfiles.desktopStarter(), PadProfiles.steamStarter()]).map { s in .item(s.name) { newPad(s) } }
+                    items += [.divider,
+                              .item("Import from File…") { ProfileActions.importFile(model: model) },
+                              .item("Paste Shared Profile") { ProfileActions.importText(NSPasteboard.general.string(forType: .string) ?? "", model: model) },
+                              .item("Import Steam Input Layout…") { ProfileActions.importSteamInput(model: model) },
+                              .divider,
+                              .item("Export All Controller Profiles…", enabled: !pads.isEmpty) { ProfileActions.exportAll(model: model) },
+                              .divider,
+                              .item("New Folder…") { renameText = "New Folder"; renaming = "newfolder:" }]
+                    return items
+                }
+                FooterMenuButton(title: "New Keyboard Layout", systemImage: "plus.circle") {
+                    var items: [FooterMenuItem] = [.item("Blank Layout") { newLayout() }]
+                    if !layouts.isEmpty { items.append(.divider); items += layouts.map { l in .item("Copy of \(l.name)") { newLayout(from: l) } } }
+                    return items
+                }
             }
-            .menuStyle(.button).menuIndicator(.hidden).fixedSize()
             .buttonStyle(.borderless)
             .labelStyle(AlignedIconLabelStyle())
-            .foregroundStyle(.secondary)        // the same grey as the Games and Streams sidebars' buttons
             .padding(10)
             .frame(maxWidth: .infinity, alignment: .leading)
         })
@@ -782,4 +778,49 @@ extension ControllerIcon {
 /// The Steam Controller (2026)'s outline from the editor's picture, fitted to the box.
 struct Steam2026IconShape: Shape {
     func path(in r: CGRect) -> Path { Path(Steam2026PictureGeometry.shellPath(in: r)) }
+}
+
+/// An entry in a FooterMenuButton's menu.
+enum FooterMenuItem {
+    case item(String, enabled: Bool = true, () -> Void)
+    case divider
+}
+
+/// A sidebar footer button that looks exactly like the plain buttons at the bottom of Games and Streams, and opens
+/// a menu where it's clicked. (A SwiftUI Menu there draws its label in the primary colour whatever it's given.)
+struct FooterMenuButton: View {
+    let title: String
+    let systemImage: String
+    let items: () -> [FooterMenuItem]
+    var body: some View {
+        Button { FooterMenu.show(items()) } label: { Label(title, systemImage: systemImage) }
+    }
+}
+
+@MainActor
+private final class FooterMenu: NSObject {
+    private var actions: [() -> Void] = []
+    @objc private func choose(_ sender: NSMenuItem) {
+        guard actions.indices.contains(sender.tag) else { return }
+        let action = actions[sender.tag]
+        DispatchQueue.main.async { action() }      // after the menu has closed
+    }
+    static func show(_ items: [FooterMenuItem]) {
+        let target = FooterMenu()
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        for entry in items {
+            switch entry {
+            case .divider: menu.addItem(.separator())
+            case .item(let title, let enabled, let action):
+                let item = NSMenuItem(title: title, action: #selector(choose(_:)), keyEquivalent: "")
+                item.target = target; item.tag = target.actions.count; item.isEnabled = enabled
+                target.actions.append(action)
+                menu.addItem(item)
+            }
+        }
+        // Opens at the pointer (on the button just clicked); popUp waits until the menu closes, keeping `target` alive.
+        menu.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
+        withExtendedLifetime(target) {}
+    }
 }
