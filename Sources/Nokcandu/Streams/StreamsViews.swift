@@ -85,13 +85,17 @@ struct StreamsSidebar: View {
                 }
             }
             Divider()
-            Button { m.showConnect = true } label: { Label("Connect to Host…", systemImage: "plus.circle") }
-                .buttonStyle(.borderless).labelStyle(AlignedIconLabelStyle())
-                .padding(.horizontal, 10).padding(.top, 10).frame(maxWidth: .infinity, alignment: .leading)
-            Button { consoles.registration = nil; consoles.showAdd = true } label: { Label("Add PlayStation…", systemImage: "plus.circle") }
-                .buttonStyle(.borderless).labelStyle(AlignedIconLabelStyle())
-                .padding(.horizontal, 10).padding(.vertical, 8).frame(maxWidth: .infinity, alignment: .leading)
-                .help("Stream your PS5 or PS4 with Remote Play")
+            // Laid out exactly as the Games and Controllers sidebars' footers (SidebarFooter): 8 between rows, 10 around.
+            VStack(alignment: .leading, spacing: 8) {
+                Button { m.showConnect = true } label: { Label("Connect to Host…", systemImage: "plus.circle") }
+                Button { consoles.registration = nil; consoles.showAdd = true } label: { Label("Add PlayStation…", systemImage: "plus.circle") }
+                    .help("Stream your PS5 or PS4 with Remote Play")
+            }
+            .buttonStyle(.borderless)
+            .labelStyle(AlignedIconLabelStyle())
+            .padding(10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .fixedSize(horizontal: false, vertical: true)
         }
         .sheet(isPresented: $consoles.showAdd) { AddPlayStationSheet() }
         .onAppear { m.startWatching() }
