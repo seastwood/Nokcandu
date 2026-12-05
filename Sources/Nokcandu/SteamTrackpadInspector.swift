@@ -87,7 +87,6 @@ extension ControllerProfileEditor {
                 slider("Least tilt", Binding(get: { settings.wrappedValue.velocityMinimum ?? 0 }, set: { settings.wrappedValue.velocityMinimum = $0 < 0.005 ? nil : $0 }), 0...0.5, "%.0f%%", scale: 100, info: "Any movement tilts the stick at least this much, to step past a game's own stick dead zone so slow movement isn't lost. Set it just above where the game starts to respond.")
                 slider("Speed averaging", Binding(get: { settings.wrappedValue.velocityResponseMS ?? PadVelocityStick.responseMS }, set: { settings.wrappedValue.velocityResponseMS = abs($0 - PadVelocityStick.responseMS) < 0.5 ? nil : $0 }), 2...80, "%.0f ms", info: "How long finger speed is averaged. Lower follows the finger more tightly but shows the pad's jitter; higher is smoother.")
                 slider("Back to centre", Binding(get: { settings.wrappedValue.velocityReturnMS ?? PadVelocityStick.responseMS }, set: { settings.wrappedValue.velocityReturnMS = abs($0 - PadVelocityStick.responseMS) < 0.5 ? nil : $0 }), 5...300, "%.0f ms", info: "How quickly the stick returns to centre once your finger stops moving. Higher keeps turning a moment longer.")
-                edgeMoveControls(settings)
                 Toggle("Invert up and down", isOn: settings.invertY)
                 Toggle("Keep moving after a flick (inertia)", isOn: Binding(get: { settings.wrappedValue.velocityInertia == true }, set: { settings.wrappedValue.velocityInertia = $0 ? true : nil }))
                     .help("After a flick and lift, the stick stays tilted and eases back to centre. Touch the pad again to stop at once.")
@@ -100,7 +99,7 @@ extension ControllerProfileEditor {
                 slider("Centre dead zone", Binding(get: { PadSteamPadZones.deadzone(settings.wrappedValue) }, set: { settings.wrappedValue.deadzone = $0 }), 0.05...0.8, "%.0f%%", scale: 100, info: "How far from the middle of the pad a direction starts. Between two directions, both are held.")
             }
             if settings.wrappedValue.mode == .directions || settings.wrappedValue.mode == .buttons {
-                slider("Feel moving onto a key", Binding(get: { settings.wrappedValue.keyEnterHaptic ?? 0 }, set: { settings.wrappedValue.keyEnterHaptic = $0 < 0.01 ? nil : $0 }), 0...1, "%.0f%%", scale: 100, info: settings.wrappedValue.mode == .buttons ? "A click in the pad as your finger moves onto a button zone. 0 is off. The edge has its own, under Edge haptics." : "A click in the pad as your finger moves onto a direction. 0 is off. The edge has its own, under Edge haptics.")
+                slider("Feel moving onto a key", Binding(get: { settings.wrappedValue.keyEnterHaptic ?? 0 }, set: { settings.wrappedValue.keyEnterHaptic = $0 < 0.01 ? nil : $0 }), 0...1, "%.0f%%", scale: 100, info: settings.wrappedValue.mode == .buttons ? "A click in the pad as your finger moves onto a button zone. 0 is off. The edge has its own, under Edge." : "A click in the pad as your finger moves onto a direction. 0 is off. The edge has its own, under Edge.")
                 slider("Feel moving off a key", Binding(get: { settings.wrappedValue.keyLeaveHaptic ?? 0 }, set: { settings.wrappedValue.keyLeaveHaptic = $0 < 0.01 ? nil : $0 }), 0...1, "%.0f%%", scale: 100, info: "A click as your finger moves off a direction or zone (not when you lift it). Set it lighter than moving onto a key to tell them apart. 0 is off.")
             }
             if settings.wrappedValue.mode.movesPointer {
@@ -126,7 +125,6 @@ extension ControllerProfileEditor {
                     }
                 }
                 Toggle("Invert up and down", isOn: settings.invertY)
-                edgeMoveControls(settings)
                 if settings.wrappedValue.mode == .trackball {
                     slider("Momentum half-life", settings.halfLife, 0.02...0.6, "%.2f s", info: "After a flick and lift, speed halves over this time. Touch the pad again to stop immediately.")
                 }
@@ -159,7 +157,7 @@ extension ControllerProfileEditor {
             Text("Each pad chooses its behavior independently, and a layer can have pad settings of its own. Trackpad mouse follows finger movement; trackball mouse continues after a flick and lift; four directions holds a key or button for each way you push; analog stick works as a real stick. Profile changes, focus changes and lost input cancel momentum.")
                 .font(.caption).foregroundStyle(.secondary)
         }
-        edgeHapticsSection(side, settings)
+        edgeSection(side, settings)
         if settings.wrappedValue.mode == .gestures {
             ForEach(0..<4,id: \.self) { index in
                 Section("Gesture \(index+1)") {
@@ -174,13 +172,6 @@ extension ControllerProfileEditor {
                     HStack { TextField("Pattern (U D L R)",text:pattern); PadGestureRecordButton(side:side,settings:settings.wrappedValue,pattern:pattern) }
                     inputEditor(PadProfiles.Input.padGesture(side,index))
                 }
-            }
-        }
-        if PadSteamPadZones.edgeSize(settings.wrappedValue) > 0 {
-            Section {
-                inputEditor(PadProfiles.Input.padEdge(side))
-            } header: { Text("Pad Edge") } footer: {
-                Text("Held while your finger is in the ring at the rim, together with whatever the pad is doing there.").font(.caption).foregroundStyle(.secondary)
             }
         }
         if settings.wrappedValue.mode != .gestures {
@@ -277,35 +268,36 @@ private struct GyroNotificationToggle: View {
 }
 
 extension ControllerProfileEditor {
-    /// Keep moving at the edge, for every behavior that moves something: the pointer keeps going (trackpad and
-    /// trackball mouse) or the stick stays tilted (mouse-like stick) while your finger is on the edge.
-    @ViewBuilder func edgeMoveControls(_ settings: Binding<PadSteamTrackpadSettings>) -> some View {
+    /// Everything about the pad's edge in one place: its size, keeping movement going there, what it holds, and how it feels.
+    @ViewBuilder func edgeSection(_ side: Int, _ settings: Binding<PadSteamTrackpadSettings>) -> some View {
         let hasEdge = PadSteamPadZones.edgeSize(settings.wrappedValue) > 0
         let stick = settings.wrappedValue.mode == .velocityStick
-        Toggle("Keep moving at the edge", isOn: Binding(get: { settings.wrappedValue.keepsMovingAtEdge }, set: { settings.wrappedValue.keepsMovingAtEdge = $0 }))
-            .disabled(!hasEdge)
-            .help(!hasEdge
-                  ? "Set an Edge size (under Edge haptics) first: this uses the pad's edge."
-                  : stick
-                  ? "While your finger is on the pad's edge, the stick is held over (as far as Tilt at the edge says), pointing from the pad's centre to your finger, so a camera keeps turning for as long as you stay at the rim. Move back inside and it follows your finger's speed again."
-                  : "While your finger is on the pad's edge, the pointer keeps moving from the pad's centre towards your finger at Edge speed, so you can keep turning without lifting and re-placing your thumb. Slide along the rim to steer. Move back inside and the pad works as usual.")
-        if hasEdge, settings.wrappedValue.keepsMovingAtEdge {
-            if stick {
-                slider("Tilt at the edge", Binding(get: { settings.wrappedValue.edgeTilt }, set: { settings.wrappedValue.velocityEdgeTilt = $0 > 0.995 ? nil : $0 }), 0.1...1, "%.0f%%", scale: 100,
-                       info: "How far the stick is held over while your finger is on the edge: 100% is all the way (the fastest turn), lower turns slower.")
-            } else {
-                slider("Edge speed", Binding(get: { settings.wrappedValue.edgeSpeed }, set: { settings.wrappedValue.edgeMoveSpeed = abs($0 - PadSteamTrackpadSettings.defaultEdgeMoveSpeed) < 1 ? nil : $0 }), 100...6000, "%.0f px/s",
-                       info: "How fast the pointer keeps moving, in pixels a second, while your finger is on the edge. Your finger's own movement there still counts on top.")
-            }
-        }
-    }
-
-    /// The pad's edge and how it feels: the edge's size, then its haptics, each set on its own.
-    @ViewBuilder func edgeHapticsSection(_ side: Int, _ settings: Binding<PadSteamTrackpadSettings>) -> some View {
-        let hasEdge = PadSteamPadZones.edgeSize(settings.wrappedValue) > 0
         Section {
-            slider("Edge size", Binding(get: { PadSteamPadZones.edgeSize(settings.wrappedValue) }, set: { settings.wrappedValue.edge = $0 < 0.02 ? nil : $0 }), 0...0.5, "%.0f%%", scale: 100, info: "The outer part of the pad, shown as a ring on the picture, is an input of its own: it is held while your finger is there, whatever else the pad does. Give it Shift to sprint when you push to the rim, for example. 0 turns the edge off.")
+            slider("Edge size", Binding(get: { PadSteamPadZones.edgeSize(settings.wrappedValue) }, set: { settings.wrappedValue.edge = $0 < 0.02 ? nil : $0 }), 0...0.5, "%.0f%%", scale: 100,
+                   info: "How wide the ring at the rim of the pad is, shown on the picture. Everything below uses it. 0 turns the edge off.")
+            if settings.wrappedValue.canMoveAtEdge {
+                // Turning it on gives a pad with no edge a ring of its own, so nothing else needs setting first.
+                Toggle("Keep moving at the edge", isOn: Binding(get: { settings.wrappedValue.keepsMovingAtEdge && hasEdge }, set: { on in
+                    settings.wrappedValue.keepsMovingAtEdge = on
+                    if on, PadSteamPadZones.edgeSize(settings.wrappedValue) == 0 { settings.wrappedValue.edge = PadSteamTrackpadSettings.defaultEdgeForMoving }
+                }))
+                    .help(stick
+                          ? "While your finger is on the pad's edge, the stick is held over (as far as Tilt at the edge says), pointing from the pad's centre to your finger, so a camera keeps turning for as long as you stay at the rim. Move back inside and it follows your finger's speed again."
+                          : "While your finger is on the pad's edge, the pointer keeps moving from the pad's centre towards your finger at Edge speed, so you can keep turning without lifting and re-placing your thumb. Slide along the rim to steer. Move back inside and the pad works as usual.")
+                if hasEdge, settings.wrappedValue.keepsMovingAtEdge {
+                    if stick {
+                        slider("Tilt at the edge", Binding(get: { settings.wrappedValue.edgeTilt }, set: { settings.wrappedValue.velocityEdgeTilt = $0 > 0.995 ? nil : $0 }), 0.1...1, "%.0f%%", scale: 100,
+                               info: "How far the stick is held over while your finger is on the edge: 100% is all the way (the fastest turn), lower turns slower.")
+                    } else {
+                        slider("Edge speed", Binding(get: { settings.wrappedValue.edgeSpeed }, set: { settings.wrappedValue.edgeMoveSpeed = abs($0 - PadSteamTrackpadSettings.defaultEdgeMoveSpeed) < 1 ? nil : $0 }), 100...6000, "%.0f px/s",
+                               info: "How fast the pointer keeps moving, in pixels a second, while your finger is on the edge. Your finger's own movement there still counts on top.")
+                    }
+                }
+            }
             if hasEdge {
+                inputEditor(PadProfiles.Input.padEdge(side))
+                    .help("Held while your finger is on the edge, together with whatever the pad is doing there. Give it Shift to sprint when you push to the rim, for example.")
+                Text("Haptics").font(.subheadline.weight(.semibold)).padding(.top, 4)
                 HStack {
                     slider("Click reaching the edge", Binding(get: { settings.wrappedValue.edgeEnterStrength }, set: { settings.wrappedValue.edgeEnterHaptic = $0 < 0.01 ? 0 : $0 }), 0...1, "%.0f%%", scale: 100,
                            info: "One distinct click, like a detent, as your finger reaches the edge. Nothing more while you stay there unless Pulse while on the edge is on. 0 is off.")
@@ -328,10 +320,12 @@ extension ControllerProfileEditor {
                            info: "How often it pulses while your finger stays on the edge.")
                 }
             }
-        } header: { Text("Edge haptics") } footer: {
+        } header: { Text("Edge") } footer: {
             Text(hasEdge
-                 ? "Mix them as you like: just a click as you reach the edge (a detent), clicks both ways, a steady pulse, or a click then a pulse. Every one can be off."
-                 : "Set an Edge size to make the rim of the pad an input of its own, with haptics you choose and, for pointer and mouse-like stick behaviors, Keep moving at the edge.")
+                 ? "The ring at the rim of the pad. It can keep movement going, hold a key or button of its own, and give a click as you reach or leave it, a steady pulse, or both. Every one can be off."
+                 : settings.wrappedValue.canMoveAtEdge
+                 ? "Set an Edge size, or turn on Keep moving at the edge, to use the rim of the pad: keep moving there, hold a key of its own, and feel haptics as you reach it."
+                 : "Set an Edge size to use the rim of the pad: hold a key of its own there and feel haptics as you reach it.")
                 .font(.caption).foregroundStyle(.secondary)
         }
     }

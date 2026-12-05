@@ -85,7 +85,7 @@ struct StreamsSidebar: View {
                 }
             }
             Divider()
-            Button { m.showConnect = true } label: { Label("Connect to Host…", systemImage: "plus.circle") }
+            Button { m.showConnect = true } label: { Label { Text("Connect to Host…") } icon: { SunshineLogo() } }
                 .buttonStyle(.borderless).labelStyle(AlignedIconLabelStyle())
                 .padding(.horizontal, 10).padding(.top, 10).frame(maxWidth: .infinity, alignment: .leading)
             Button { consoles.registration = nil; consoles.showAdd = true } label: { Label("Add PlayStation…", systemImage: "playstation.logo") }
@@ -1029,6 +1029,20 @@ enum StreamPictureExtras {
         case 0: ""
         case 1: items[0]
         default: items.dropLast().joined(separator: ", ") + " and " + items.last!
+        }
+    }
+}
+
+/// Sunshine's own logo (from its repository, GPL 3; credited in Credits), marking where Sunshine hosts are added.
+/// Drawn in one colour from its shape, like the sidebar's other symbols, so it follows the text colour in light
+/// and dark mode. Falls back to a sun symbol if the image is missing from the app.
+struct SunshineLogo: View {
+    private static let image: NSImage? = Bundle.main.url(forResource: "sunshine-logo", withExtension: "png").flatMap { NSImage(contentsOf: $0) }.map { $0.isTemplate = true; return $0 }
+    var body: some View {
+        if let image = Self.image {
+            Image(nsImage: image).renderingMode(.template).resizable().interpolation(.high).aspectRatio(contentMode: .fit).frame(width: 16, height: 16)
+        } else {
+            Image(systemName: "sun.max")
         }
     }
 }

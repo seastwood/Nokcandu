@@ -50,8 +50,10 @@ struct NokcanduApp: App {
         Settings {
             SettingsView().environmentObject(model)
         }
-        MenuBarExtra("Nokcandu", systemImage: "gamecontroller", isInserted: $menuBarMenu) {
+        MenuBarExtra(isInserted: $menuBarMenu) {
             MenuBarMenu().environmentObject(model)
+        } label: {
+            MenuBarIcon()
         }
         Window("Game Installation", id: "installer") {
             InstallerView(m: model.installer).environmentObject(model)
@@ -846,5 +848,19 @@ struct SidebarTabs: NSViewRepresentable {
             guard parent.features.indices.contains(c.selectedSegment) else { return }
             parent.selection = parent.features[c.selectedSegment]
         }
+    }
+}
+
+/// Nokcandu's menu-bar icon: a one-colour version of the app icon (the controller face with its coiled cable),
+/// drawn as a template so macOS tints it for light and dark menu bars. Falls back to a controller symbol.
+struct MenuBarIcon: View {
+    private static let image: NSImage? = Bundle.main.url(forResource: "MenuBarIcon", withExtension: "png").flatMap { NSImage(contentsOf: $0) }.map {
+        $0.isTemplate = true
+        $0.size = NSSize(width: 18 * $0.size.width / max($0.size.height, 1), height: 18)
+        $0.accessibilityDescription = "Nokcandu"
+        return $0
+    }
+    var body: some View {
+        if let image = Self.image { Image(nsImage: image) } else { Image(systemName: "gamecontroller") }
     }
 }

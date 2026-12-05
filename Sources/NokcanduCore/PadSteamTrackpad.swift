@@ -43,6 +43,8 @@ public struct PadSteamTrackpadSettings: Codable, Hashable, Sendable {
     /// Trackpad and trackball mouse: how fast the pointer keeps moving at the edge, in pixels a second.
     public var edgeMoveSpeed: Double?
     public static let defaultEdgeMoveSpeed = 1200.0
+    /// The edge a pad is given when Keep moving at the edge is turned on with none set.
+    public static let defaultEdgeForMoving = 0.15
     /// The behaviors that can keep moving at the edge (the analog stick and four directions already do by nature).
     public var canMoveAtEdge: Bool { mode.movesPointer || mode == .velocityStick }
     /// Whether movement keeps going while the finger is on the edge (an Edge size is needed too).

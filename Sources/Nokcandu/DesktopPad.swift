@@ -345,7 +345,7 @@ final class DesktopPad: ObservableObject {
         let before = steamZones[side].held
         let after = steamZones[side].update(side: side, down: down, x: Double(pad.x), y: Double(pad.y), settings: settings)
         for input in before.symmetricDifference(after) { pe_pad_zone(e, pe_input_named(input.rawValue), after.contains(input), now) }
-        // The edge has haptics of its own (Edge haptics); updated on lift too, so lifting never counts as leaving.
+        // The edge has haptics of its own (under Edge); updated on lift too, so lifting never counts as leaving.
         let edgeInput = PadProfiles.Input.padEdge(side)
         let edgeStrength = edgeFeels[side].update(held: after.contains(edgeInput), touching: down, at: now, settings: settings)
         // A pulse as the finger moves onto a key or off one (not when it lifts): one per report, the stronger wins.

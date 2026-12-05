@@ -70,6 +70,8 @@ cp "$BIN/Nokcandu" "$APP/Contents/MacOS/Nokcandu"
 cp "$BIN/nokcandu-screen-size" "$APP/Contents/Resources/screen-size"
 cp "$BIN/nokcandu-settings" "$APP/Contents/Resources/nokcandu-settings"
 cp Resources/refresh-generals-launcher.py Resources/build-icu-adapter.py Resources/generals-launcher "$APP/Contents/Resources/"
+cp Resources/MenuBarIcon.png "$APP/Contents/Resources/"   # menu-bar icon (template, from the app icon)
+cp Resources/sunshine-logo.png "$APP/Contents/Resources/"   # Sunshine's own logo (GPL 3, from its repository), for Connect to Host
 chmod 755 "$APP/Contents/Resources/generals-launcher" "$APP/Contents/Resources/screen-size"
 xcrun clang -arch arm64 -arch x86_64 -mmacosx-version-min=11.0 -O2 -Wall -Wextra -Werror -framework CoreFoundation Resources/launcher-entry/main.c -o "$APP/Contents/Resources/nokcandu-launcher"
 ./Resources/borderless/build.sh "$(pwd)/$APP/Contents/Resources"
@@ -173,12 +175,13 @@ codesign --force ${HARDEN[@]+"${HARDEN[@]}"} ${SIGN_KC[@]+"${SIGN_KC[@]}"} --sig
 codesign --force ${HARDEN[@]+"${HARDEN[@]}"} ${SIGN_KC[@]+"${SIGN_KC[@]}"} --sign "$SIGN_ID" "$APP/Contents/Resources/cabextract"
 codesign --force ${HARDEN[@]+"${HARDEN[@]}"} ${SIGN_KC[@]+"${SIGN_KC[@]}"} --sign "$SIGN_ID" "$APP/Contents/Resources/native-ipx/native-ipx-access"
 
-# App icon (original artwork in Resources/AppIcon.png)
+# App icon (original artwork: Resources/AppIcon.svg, rendered to Resources/AppIcon.png)
 ICONSET="$(mktemp -d)/AppIcon.iconset"
 mkdir -p "$ICONSET"
 for s in 16 32 128 256 512; do
-  sips -z $s $s Resources/AppIcon.png --out "$ICONSET/icon_${s}x${s}.png" >/dev/null
-  d=$((s * 2)); sips -z $d $d Resources/AppIcon.png --out "$ICONSET/icon_${s}x${s}@2x.png" >/dev/null
+  SRC=Resources/AppIcon.png
+  sips -z $s $s "$SRC" --out "$ICONSET/icon_${s}x${s}.png" >/dev/null
+  d=$((s * 2)); sips -z $d $d "$SRC" --out "$ICONSET/icon_${s}x${s}@2x.png" >/dev/null
 done
 iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/AppIcon.icns" || echo "warning: icon not built"
 
