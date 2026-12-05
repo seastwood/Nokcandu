@@ -1,10 +1,23 @@
-<p align="center"><img src="Resources/AppIcon.png" width="160" alt="Nokcandu icon: a Roman cornu wrapped around a controller"></p>
+<p align="center">
+  <img src="Resources/AppIcon.png" width="140" alt="Nokcandu icon: a Roman cornu wrapped around a controller">
+</p>
 
-# Nokcandu
+<h1 align="center">Nokcandu</h1>
 
-**A controller remapper, game-streaming client and Windows game launcher for Apple silicon Macs, in one app.**
+<p align="center">
+  <strong>A controller remapper, game-streaming client and Windows game launcher for Apple silicon Macs, in one app.</strong>
+</p>
 
-[**Download the latest release**](https://github.com/seastwood/Nokcandu/releases/latest) · [Discord](https://discord.gg/FDZMVgPD2S) · Apple silicon, macOS 14 or newer · open source (GPL v3)
+<p align="center">
+  <a href="https://github.com/seastwood/Nokcandu/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/seastwood/Nokcandu?label=download&color=e0a46b"></a>
+  <a href="https://discord.gg/FDZMVgPD2S"><img alt="Discord" src="https://img.shields.io/badge/discord-join-5865F2?logo=discord&logoColor=white"></a>
+  <img alt="Apple silicon, macOS 14 or newer" src="https://img.shields.io/badge/macOS-14%2B%20%C2%B7%20Apple%20silicon-555">
+  <a href="LICENSE"><img alt="GPL v3" src="https://img.shields.io/badge/license-GPL%20v3-555"></a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/seastwood/Nokcandu/releases/latest"><strong>Download the latest release</strong></a> · <a href="https://discord.gg/FDZMVgPD2S">Discord</a> · <a href="docs/index.md">Docs</a>
+</p>
 
 <table>
   <tr>
@@ -39,6 +52,7 @@
 - **Steam Controller (2015 and 2026), read directly:** both trackpads (mouse, trackball, stick, mouse-like stick, scroll wheel, zones), back grips, gyro and haptics. No Steam needed.
 - **Emulated controllers:** present any controller as an Xbox, DualShock 4 or Switch Pro Controller, with your mappings applied.
 - **Streaming client** for Sunshine, Apollo and GameStream hosts: H.264, HEVC and AV1 up to 120 fps, your controller profile, keyboard, mouse and Mac microphone sent to the PC.
+- **PlayStation streams:** play your PS5 or PS4 with Remote Play, at home or over the internet (no port forwarding), with your controller profiles sent as a DualSense, adaptive triggers, haptics and voice chat.
 - **Windows games as Mac apps (experimental),** built on Wine: install from a disc, installer, folder, Steam, GOG, Epic, Amazon or Battle.net, keep them on an external drive, and fix them with one click.
 
 ## How the remapper works
