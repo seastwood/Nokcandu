@@ -71,7 +71,6 @@ cp "$BIN/nokcandu-screen-size" "$APP/Contents/Resources/screen-size"
 cp "$BIN/nokcandu-settings" "$APP/Contents/Resources/nokcandu-settings"
 cp Resources/refresh-generals-launcher.py Resources/build-icu-adapter.py Resources/generals-launcher "$APP/Contents/Resources/"
 cp Resources/MenuBarIcon.png "$APP/Contents/Resources/"   # menu-bar icon (template, from the app icon)
-cp Resources/sunshine-logo.png "$APP/Contents/Resources/"   # Sunshine's own logo (GPL 3, from its repository), for Connect to Host
 chmod 755 "$APP/Contents/Resources/generals-launcher" "$APP/Contents/Resources/screen-size"
 xcrun clang -arch arm64 -arch x86_64 -mmacosx-version-min=11.0 -O2 -Wall -Wextra -Werror -framework CoreFoundation Resources/launcher-entry/main.c -o "$APP/Contents/Resources/nokcandu-launcher"
 ./Resources/borderless/build.sh "$(pwd)/$APP/Contents/Resources"
