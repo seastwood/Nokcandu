@@ -239,6 +239,7 @@ struct StreamHostSummary: View {
                     Button("Remove Host and Its Stream Profiles", role: .destructive) { m.removeHost(host.id) }
                 } message: { Text("Its stream profiles are removed too. To use it again, connect and pair with it again.") }
                 StreamQuietNotice()
+                StreamWiFiNotice()
                 SettingsSection(title: "Addresses") {
                     LabeledContent("This network", value: host.localAddress ?? "—")
                     LabeledContent("Over the internet", value: host.remoteAddress ?? "—")
@@ -270,6 +271,7 @@ struct StreamProfileEditor: View {
             VStack(alignment: .leading, spacing: 22) {
                 header
                 StreamQuietNotice()
+                StreamWiFiNotice()
                 if host.isPlayStation {
                     playStationPictureSection
                     controllerSection

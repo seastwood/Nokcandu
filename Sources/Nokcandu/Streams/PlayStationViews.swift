@@ -618,6 +618,7 @@ struct PlayStationHostSummary: View {
                 } message: { Text("Its stream profiles and Remote Play keys are removed. To use it again, add it and register again.") }
                 if !host.isPaired { SettingNote("Register this Mac with \(host.name) to stream.", warning: true) }
                 StreamQuietNotice()
+                StreamWiFiNotice()
                 SettingsSection(title: "Console") {
                     LabeledContent("Model", value: host.playstation?.modelName ?? "—")
                     LabeledContent("System software", value: found?.systemVersion ?? host.playstation?.systemVersion ?? "—")
