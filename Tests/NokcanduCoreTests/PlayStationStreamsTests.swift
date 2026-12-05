@@ -28,103 +28,73 @@ final class PlayStationStreamsTests: XCTestCase {
         let duid = PlayStationPSN.newClientDUID()
         let url = PlayStationAccount.signInURL(duid: duid).absoluteString
         XCTAssertTrue(url.contains("client_id=\(PlayStationAccount.clientID)"))
-        // PSN only takes the sign-in's token over the internet from the device it was made for.
+        // Asked with this Mac's device ID, as Sony's own Remote Play app asks.
         XCTAssertTrue(url.contains("duid=\(duid)"))
     }
 
-    func testThePSNSignInIsKeptForTheOwnerOnlyWithThisMacsDeviceID() throws {
+    func testOnlyThePSNAccountIDIsKeptForTheOwnerWithThisMacsDeviceID() throws {
         let file = folder.appendingPathComponent("Streams/psn.json")
         let fresh = PlayStationPSN.load(from: file)
         XCTAssertTrue(PlayStationPSN.isClientDUID(fresh.clientDUID))
         XCTAssertTrue(fresh.clientDUID.hasPrefix("0000000700410080"))
         XCTAssertEqual(fresh.clientDUID.count, 48)
-        XCTAssertFalse(fresh.signedIn)
+        XCTAssertNil(fresh.accountIDBytes)
         XCTAssertNotEqual(PlayStationPSN.newClientDUID(), PlayStationPSN.newClientDUID())
         // The device ID for signing in is saved the first time, and the same afterwards.
         let duid = PlayStationPSN.clientDUIDForSignIn(file: file)
         XCTAssertEqual(PlayStationPSN.clientDUIDForSignIn(file: file), duid)
         var p = PlayStationPSN.load(from: file)
         XCTAssertEqual(p.clientDUID, duid)
-        p.accessToken = "access"; p.refreshToken = "refresh"; p.expires = Date().addingTimeInterval(3600)
         p.accountID = Data([1, 2, 3, 4, 5, 6, 7, 8]).base64EncodedString(); p.signedInAt = Date()
         try p.save(to: file)
         let attrs = try FileManager.default.attributesOfItem(atPath: file.path)
         XCTAssertEqual((attrs[.posixPermissions] as? NSNumber)?.intValue, 0o600)
         let back = PlayStationPSN.load(from: file)
-        XCTAssertTrue(back.signedIn)
         XCTAssertEqual(back.accountIDBytes, Data([1, 2, 3, 4, 5, 6, 7, 8]))
-        XCTAssertEqual(back.usableToken(), "access")
-        XCTAssertEqual(back.expires.map { Int($0.timeIntervalSince1970) }, p.expires.map { Int($0.timeIntervalSince1970) })
-        // A token about to run out isn't used: it's renewed first.
-        XCTAssertNil(back.usableToken(now: Date().addingTimeInterval(3590)))
-        // Signing out keeps this Mac's device ID.
-        try PlayStationPSN.signOut(file: file)
-        let out = PlayStationPSN.load(from: file)
-        XCTAssertFalse(out.signedIn)
-        XCTAssertNil(out.usableToken())
-        XCTAssertEqual(out.clientDUID, duid)
+        XCTAssertEqual(back.clientDUID, duid)
+        // No sign-in (tokens) is ever written.
+        let text = try String(contentsOf: file, encoding: .utf8)
+        XCTAssertFalse(text.contains("Token"), text)
+        XCTAssertFalse(PlayStationPSN.forgetOldSignIn(file: file))          // nothing to forget
         // A damaged file gives a fresh record rather than a broken one.
         try Data("{}".utf8).write(to: file)
         XCTAssertTrue(PlayStationPSN.isClientDUID(PlayStationPSN.load(from: file).clientDUID))
     }
 
-    func testAConsoleLinkedThroughPSNGetsAnAwayProfileOnce() {
+    func testThePSNSignInThat0160KeptIsForgottenButTheAccountIDStays() throws {
+        let file = folder.appendingPathComponent("Streams/psn.json")
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let duid = PlayStationPSN.newClientDUID()
+        let old = #"{"accessToken":"access","accountID":"AQIDBAUGBwg=","clientDUID":"\#(duid)","expires":"2026-12-04T10:00:00Z","refreshToken":"refresh","signedInAt":"2026-12-04T09:00:00Z"}"#
+        try Data(old.utf8).write(to: file)
+        XCTAssertTrue(PlayStationPSN.forgetOldSignIn(file: file))
+        let text = try String(contentsOf: file, encoding: .utf8)
+        XCTAssertFalse(text.contains("refresh") || text.contains("access") || text.contains("expires"), text)
+        let p = PlayStationPSN.load(from: file)
+        XCTAssertEqual(p.clientDUID, duid)
+        XCTAssertEqual(p.accountIDBytes, Data([1, 2, 3, 4, 5, 6, 7, 8]))
+        XCTAssertNotNil(p.signedInAt)
+        XCTAssertFalse(PlayStationPSN.forgetOldSignIn(file: file))          // once is enough
+        // A file too damaged to keep is removed rather than left holding a token.
+        try Data(#"{"refreshToken":"refresh"}"#.utf8).write(to: file)
+        XCTAssertTrue(PlayStationPSN.forgetOldSignIn(file: file))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
+    }
+
+    func testConsoleProfilesSetToGoOverTheInternetStreamAtHomeAndSunshineHostsKeepTheirs() {
         var lib = StreamLibrary()
         var c = PlayStationConsole(ps5: true, target: 1_000_100, consoleID: "ABC")
         c.registered = Date()
-        let id = lib.addPlayStation(name: "PS5", address: "192.168.1.30", console: c)
-        XCTAssertFalse(lib.hosts[0].playstation?.internetReady ?? true)
-        let device = String(repeating: "ab", count: 32)
-        XCTAssertNotNil(lib.linkPlayStation(hostID: id, psnDeviceID: device))
-        XCTAssertEqual(lib.hosts[0].playstation?.psnDeviceID, device)
-        XCTAssertTrue(lib.hosts[0].playstation?.internetReady ?? false)
-        XCTAssertEqual(lib.profiles(for: id).map(\.name), ["Home", "Away"])
-        XCTAssertEqual(lib.profiles(for: id).last?.route, .remote)
-        XCTAssertEqual(lib.profiles(for: id).last?.video.renderer, .metal)      // as Home: the lowest-latency picture
-        XCTAssertEqual(lib.profiles(for: id).last?.video.vsync, false)
-        XCTAssertNil(lib.linkPlayStation(hostID: id, psnDeviceID: device))      // linked again: no second Away
-        XCTAssertEqual(lib.profiles(for: id).count, 2)
-        XCTAssertNil(lib.linkPlayStation(hostID: "nope", psnDeviceID: device))
-    }
-
-    func testAConsoleAddedFromPSNStreamsOverTheInternetWithoutRegisteringAtHome() {
-        var lib = StreamLibrary()
-        let device = String(repeating: "0f", count: 32)
-        let id = lib.addPlayStationFromPSN(name: "Living Room", ps5: true, psnDeviceID: device)
-        let h = lib.hosts.first { $0.id == id }
-        XCTAssertEqual(h?.name, "Living Room")
-        XCTAssertTrue(h?.isPlayStation ?? false)
-        XCTAssertTrue(h?.isPaired ?? false)                     // ready to stream (through PSN)
-        XCTAssertNil(h?.playstation?.registered)
-        XCTAssertTrue(h?.candidates().isEmpty ?? false)          // no address of its own
-        XCTAssertEqual(lib.profiles(for: id).map(\.route), [.remote])
-        // Added again (or renamed on PSN): the same console, not a second one.
-        XCTAssertEqual(lib.addPlayStationFromPSN(name: "PS5", ps5: true, psnDeviceID: device), id)
-        XCTAssertEqual(lib.hosts.count, 1)
-        XCTAssertEqual(lib.hosts.first?.name, "PS5")
-        XCTAssertEqual(lib.profiles(for: id).count, 1)
-        // A PS4 (PSN doesn't list them): 32 'A's, as chiaki-ng sends.
-        XCTAssertEqual(PlayStationConsole.ps4PSNDeviceID.count, 64)
-        let ps4 = lib.addPlayStationFromPSN(name: "PS4", ps5: false, psnDeviceID: PlayStationConsole.ps4PSNDeviceID)
-        XCTAssertEqual(lib.hosts.first { $0.id == ps4 }?.playstation?.target, 1000)
-        XCTAssertTrue(lib.hosts.first { $0.id == ps4 }?.playstation?.internetReady ?? false)
-        XCTAssertFalse(PlayStationPSN.isDeviceID("xyz"))
-    }
-
-    func testAddingFromPSNAConsoleAlreadyAddedAtHomeLinksItInsteadOfAddingItTwice() {
-        var lib = StreamLibrary()
-        var c = PlayStationConsole(ps5: true, target: 1_000_100, consoleID: "ABC")
-        c.registered = Date()
-        let home = lib.addPlayStation(name: "Living Room PS5", address: "192.168.1.30", console: c)
-        let device = String(repeating: "cd", count: 32)
-        XCTAssertEqual(lib.addPlayStationFromPSN(name: "living room ps5", ps5: true, psnDeviceID: device), home)
-        XCTAssertEqual(lib.hosts.count, 1)
-        XCTAssertEqual(lib.hosts[0].playstation?.psnDeviceID, device)
-        XCTAssertEqual(lib.hosts[0].playstation?.registered != nil, true)     // its home registration stays
-        XCTAssertEqual(lib.profiles(for: home).map(\.name), ["Home", "Away"])
-        // A differently named PS5 is another console.
-        XCTAssertNotEqual(lib.addPlayStationFromPSN(name: "Bedroom", ps5: true, psnDeviceID: String(repeating: "ef", count: 32)), home)
-        XCTAssertEqual(lib.hosts.count, 2)
+        let ps = lib.addPlayStation(name: "PS5", address: "192.168.1.30", console: c)
+        var away = StreamProfile(id: "away", hostID: ps, name: "Away"); away.route = .remote
+        lib.profiles.append(away)
+        lib.hosts.append(StreamHost(id: "pc", name: "PC"))
+        var pcAway = StreamProfile(id: "pc-away", hostID: "pc", name: "Away"); pcAway.route = .remote
+        lib.profiles.append(pcAway)
+        XCTAssertTrue(lib.keepPlayStationsAtHome())
+        XCTAssertEqual(lib.profiles.first { $0.id == "away" }?.route, .automatic)
+        XCTAssertEqual(lib.profiles.first { $0.id == "pc-away" }?.route, .remote)
+        XCTAssertFalse(lib.keepPlayStationsAtHome())
     }
 
     func testOnlySonysOwnRedirectPageGivesACode() {
@@ -154,22 +124,11 @@ final class PlayStationStreamsTests: XCTestCase {
         XCTAssertFalse(PlayStationLogPrivacy.isPrivate("172.32.0.1"))
     }
 
-    func testOneTokenRenewalRunsAtATime() async throws {
-        actor Counter { var n = 0; func next() -> Int { n += 1; return n } }
-        let counter = Counter()
-        async let a = PlayStationTokenGate.shared.run { try await Task.sleep(nanoseconds: 100_000_000); return "t\(await counter.next())" }
-        async let b = PlayStationTokenGate.shared.run { try await Task.sleep(nanoseconds: 100_000_000); return "t\(await counter.next())" }
-        let (x, y) = try await (a, b)
-        XCTAssertEqual(x, y)                       // the second caller got the first renewal's token
-        let n = await counter.n
-        XCTAssertEqual(n, 1)
-    }
-
-    func testOlderConsolesWithoutAPSNLinkStillRead() throws {
-        let json = #"{"ps5":true,"target":1000100,"consoleID":"ABC"}"#
+    func testConsolesSavedBy0160WithAPSNLinkStillRead() throws {
+        let json = #"{"ps5":true,"target":1000100,"consoleID":"ABC","psnDeviceID":"\#(String(repeating: "ab", count: 32))"}"#
         let c = try JSONDecoder().decode(PlayStationConsole.self, from: Data(json.utf8))
-        XCTAssertNil(c.psnDeviceID)
-        XCTAssertFalse(c.internetReady)
+        XCTAssertEqual(c.consoleID, "ABC")
+        XCTAssertTrue(c.ps5)
     }
 
     func testKeysAreSavedForTheOwnerOnlyAndReadBack() throws {

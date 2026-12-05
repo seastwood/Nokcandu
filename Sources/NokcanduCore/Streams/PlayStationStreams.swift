@@ -17,24 +17,14 @@ public struct PlayStationConsole: Codable, Hashable, Sendable {
     public var mac: String?
     /// When this Mac was registered with it.
     public var registered: Date?
-    /// Over the internet: the console's device ID on PlayStation Network (32 bytes as 64 hexadecimal characters),
-    /// from the signed-in account's console list. nil until Remote Play over the internet is set up for it.
-    public var psnDeviceID: String?
     public init(ps5: Bool, target: Int, consoleID: String? = nil) { self.ps5 = ps5; self.target = target; self.consoleID = consoleID }
     public var modelName: String { ps5 ? "PS5" : "PS4" }
-    /// What a PS4 is called by over PSN: PSN doesn't list PS4s, so (as chiaki-ng does) 32 'A's, and the console's
-    /// own ID comes back in PSN's answer.
-    public static let ps4PSNDeviceID = String(repeating: "41", count: 32)
-    /// Linked to the account for Remote Play over the internet.
-    public var internetReady: Bool { psnDeviceID.map(PlayStationPSN.isDeviceID) ?? false }
 }
 
 extension StreamHost {
     public var isPlayStation: Bool { playstation != nil }
     /// A console is ready to stream once registered and its keys are here.
     public var isPlayStationRegistered: Bool { playstation?.registered != nil && PlayStationKeys.load()[id] != nil }
-    /// Ready for Remote Play over the internet: linked to a PSN console, with a PSN sign-in on this Mac.
-    public var isPlayStationInternetReady: Bool { playstation?.internetReady == true && PlayStationPSN.load().signedIn }
 }
 
 /// The secrets a console gave at registration, and the PSN account they were made for: in
@@ -91,30 +81,21 @@ enum PlayStationSecrets {
     }
 }
 
-/// The PlayStation Network sign-in kept for Remote Play over the internet (each stream asks PSN to introduce this
-/// Mac and the console), in Application Support/Nokcandu/Streams/psn.json, readable by this user only. Signing in
-/// gives an access token (about an hour) and a refresh token (about two months) that renews it.
+/// The PlayStation Network account a sign-in found, in Application Support/Nokcandu/Streams/psn.json, readable by
+/// this user only. Signing in only reads the account's ID for registering at home: Nokcandu asks Sony once and keeps
+/// no sign-in (tokens) afterwards. Nokcandu streams only on the home network (Remote Play over the internet was
+/// removed in 0.16.1, since it uses Sony's servers as Sony's own app; see docs/playstation-remote-play.md).
 public struct PlayStationPSN: Codable, Equatable, Sendable {
-    /// This Mac's device ID on PSN, made once. Sony's sign-in is asked with it, and PSN only accepts the
-    /// sign-in's token for Remote Play over the internet from the device it was made for.
+    /// This Mac's device ID, made once; Sony's sign-in is asked with it, as Sony's own Remote Play app asks.
     public var clientDUID: String
-    public var accessToken: String?
-    public var refreshToken: String?
-    public var expires: Date?
     /// The signed-in account's ID (8 bytes, base64), as registration uses it.
     public var accountID: String?
-    /// When the sign-in was made (shown on a console's page).
+    /// When the sign-in was made.
     public var signedInAt: Date?
 
     public init(clientDUID: String) { self.clientDUID = clientDUID }
 
-    public var signedIn: Bool { refreshToken?.isEmpty == false && accountIDBytes != nil }
     public var accountIDBytes: Data? { accountID.flatMap { PlayStationAccount.bytes($0) } }
-    /// The access token, if it's good for at least another minute.
-    public func usableToken(now: Date = Date()) -> String? {
-        guard let t = accessToken, !t.isEmpty, let e = expires, e.timeIntervalSince(now) > 60 else { return nil }
-        return t
-    }
 
     public static var file: URL { NokPaths.support.appendingPathComponent("Streams/psn.json") }
     public static let duidPrefix = "0000000700410080"
@@ -125,8 +106,6 @@ public struct PlayStationPSN: Codable, Equatable, Sendable {
         return duidPrefix + (0..<16).map { _ in String(format: "%02x", UInt8.random(in: 0...255, using: &g)) }.joined()
     }
     public static func isClientDUID(_ s: String) -> Bool { s.count == 48 && s.hasPrefix(duidPrefix) && s.allSatisfy(\.isHexDigit) }
-    /// A console's device ID: 64 hexadecimal characters.
-    public static func isDeviceID(_ s: String) -> Bool { s.count == 64 && s.allSatisfy(\.isHexDigit) }
 
     /// What's saved, or a fresh record with a new device ID (not saved until something is signed in).
     public static func load(from url: URL = file) -> PlayStationPSN {
@@ -135,13 +114,7 @@ public struct PlayStationPSN: Codable, Equatable, Sendable {
     }
     public func save(to url: URL = file) throws {
         let enc = JSONEncoder(); enc.outputFormatting = [.prettyPrinted, .sortedKeys]; enc.dateEncodingStrategy = .iso8601
-        try PlayStationSecrets.write(try enc.encode(self), to: url, what: "the PlayStation Network sign-in")
-    }
-    /// Forgets the sign-in (keeps this Mac's device ID).
-    public static func signOut(file url: URL = file) throws {
-        var p = load(from: url)
-        p.accessToken = nil; p.refreshToken = nil; p.expires = nil; p.signedInAt = nil
-        try p.save(to: url)
+        try PlayStationSecrets.write(try enc.encode(self), to: url, what: "the PlayStation Network account")
     }
     /// The device ID Sony's sign-in should be asked with: the saved one, or a new one saved now.
     public static func clientDUIDForSignIn(file url: URL = file) -> String {
@@ -149,34 +122,26 @@ public struct PlayStationPSN: Codable, Equatable, Sendable {
         if !FileManager.default.fileExists(atPath: url.path) { try? p.save(to: url) }
         return p.clientDUID
     }
+    /// 0.16.0 kept a PSN sign-in (access and refresh tokens) for Remote Play over the internet. Rewrites psn.json
+    /// without it, keeping the account ID. True if there was one to forget.
+    @discardableResult
+    public static func forgetOldSignIn(file url: URL = file) -> Bool {
+        guard let data = try? Data(contentsOf: url),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              json.keys.contains(where: { ["accessToken", "refreshToken", "expires"].contains($0) }) else { return false }
+        if let p = try? JSONDecoder().decode(PlayStationPSN.self, from: data), isClientDUID(p.clientDUID) { try? p.save(to: url) }
+        else { try? FileManager.default.removeItem(at: url) }
+        return true
+    }
 
-    private enum CodingKeys: String, CodingKey { case clientDUID, accessToken, refreshToken, expires, accountID, signedInAt }
+    private enum CodingKeys: String, CodingKey { case clientDUID, accountID, signedInAt }
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
         clientDUID = try c.decode(String.self, forKey: .clientDUID)
-        accessToken = try c.decodeIfPresent(String.self, forKey: .accessToken)
-        refreshToken = try c.decodeIfPresent(String.self, forKey: .refreshToken)
         accountID = try c.decodeIfPresent(String.self, forKey: .accountID)
         // Dates as ISO 8601 (as saved), or as numbers from an older encoder.
-        func date(_ k: CodingKeys) -> Date? {
-            if let s = try? c.decodeIfPresent(String.self, forKey: k) { return ISO8601DateFormatter().date(from: s) }
-            return (try? c.decodeIfPresent(Double.self, forKey: k)).flatMap { $0.map { Date(timeIntervalSinceReferenceDate: $0) } }
-        }
-        expires = date(.expires)
-        signedInAt = date(.signedInAt)
-    }
-}
-
-/// Lets one PSN token renewal run at a time; callers that come meanwhile get its result.
-actor PlayStationTokenGate {
-    static let shared = PlayStationTokenGate()
-    private var running: Task<String, Error>?
-    func run(_ make: @escaping @Sendable () async throws -> String) async throws -> String {
-        if let t = running { return try await t.value }
-        let t = Task { try await make() }
-        running = t
-        defer { running = nil }
-        return try await t.value
+        if let s = try? c.decodeIfPresent(String.self, forKey: .signedInAt) { signedInAt = ISO8601DateFormatter().date(from: s) }
+        else { signedInAt = (try? c.decodeIfPresent(Double.self, forKey: .signedInAt)).flatMap { $0.map { Date(timeIntervalSinceReferenceDate: $0) } } }
     }
 }
 
@@ -188,7 +153,7 @@ public enum PlayStationAccount {
     public static let redirect = "https://remoteplay.dl.playstation.net/remoteplay/redirect"
     public static let tokenURL = URL(string: "https://auth.api.sonyentertainmentnetwork.com/2.0/oauth/token")!
     public static let scope = "psn:clientapp referenceDataService:countryConfig.read pushNotification:webSocket.desktop.connect sessionManager:remotePlaySession.system.update"
-    /// Sony's sign-in, for this Mac's PSN device ID (so the sign-in's token also works over the internet).
+    /// Sony's sign-in, for this Mac's PSN device ID.
     public static var signInURL: URL { signInURL(duid: PlayStationPSN.clientDUIDForSignIn()) }
     public static func signInURL(duid: String) -> URL {
         var c = URLComponents(string: "https://auth.api.sonyentertainmentnetwork.com/2.0/oauth/authorize")!
@@ -330,56 +295,27 @@ public enum PlayStationAccount {
         t += String(repeating: "=", count: (4 - t.count % 4) % 4)
         return Data(base64Encoded: t)
     }
-    /// Signs in with the code from the redirect, reads the account's ID, and keeps the sign-in (in psn.json) for
-    /// Remote Play over the internet. Returns the account ID. Sony's requests, as its own Remote Play app makes them.
+    /// Signs in with the code from the redirect and reads the account's ID (saved in psn.json); the sign-in itself
+    /// (the tokens) isn't kept. Returns the account ID. Sony's requests, as its own Remote Play app makes them.
     public static func accountID(code: String, session: URLSession = .shared, file: URL = PlayStationPSN.file) async throws -> Data {
-        let tokens: (access: String?, refresh: String?, expires: Date?)
-        do { tokens = try await self.tokens(form: [.init(name: "grant_type", value: "authorization_code"), .init(name: "code", value: code)], session: session) }
+        let access: String?
+        do { access = try await self.accessToken(form: [.init(name: "grant_type", value: "authorization_code"), .init(name: "code", value: code)], session: session) }
         catch let r as SignInRefused {
             throw NokError("Sony didn't accept the sign-in code (HTTP \(r.status)). Each code works once, for a few minutes: sign in again.")
         }
-        guard let access = tokens.access else { throw NokError("PlayStation Network didn't accept the sign-in. Try signing in again.") }
+        guard let access else { throw NokError("PlayStation Network didn't accept the sign-in. Try signing in again.") }
         let id = try await accountID(accessToken: access, session: session)
         var psn = PlayStationPSN.load(from: file)
         psn.accountID = id.base64EncodedString()
-        psn.accessToken = access; psn.refreshToken = tokens.refresh; psn.expires = tokens.expires
         psn.signedInAt = Date()
         try? psn.save(to: file)
         return id
     }
 
-    /// An access token good for a while yet: the saved one, or a renewed one (saved). Throws if signing in again is
-    /// needed.
-    public static func freshAccessToken(session: URLSession = .shared, file: URL = PlayStationPSN.file) async throws -> String {
-        // One renewal at a time: Sony may replace the refresh token when renewing, so two at once (a stream starting
-        // while the console list loads) could leave the saved one already used.
-        try await PlayStationTokenGate.shared.run { try await renewIfNeeded(session: session, file: file) }
-    }
-
-    private static func renewIfNeeded(session: URLSession, file: URL) async throws -> String {
-        var psn = PlayStationPSN.load(from: file)
-        if let t = psn.usableToken() { return t }
-        guard let refresh = psn.refreshToken, !refresh.isEmpty else {
-            throw NokError("Sign in to PlayStation Network for Remote Play over the internet (on the console's page in Streams).")
-        }
-        let tokens: (access: String?, refresh: String?, expires: Date?)
-        do {
-            tokens = try await self.tokens(form: [.init(name: "grant_type", value: "refresh_token"), .init(name: "refresh_token", value: refresh)], session: session)
-        } catch is SignInRefused {
-            throw NokError("Your PlayStation Network sign-in has run out. Sign in again on the console's page in Streams.")
-        }
-        guard let access = tokens.access else { throw NokError("PlayStation Network didn't renew the sign-in. Sign in again on the console's page in Streams.") }
-        psn.accessToken = access
-        if let r = tokens.refresh, !r.isEmpty { psn.refreshToken = r }
-        psn.expires = tokens.expires
-        try? psn.save(to: file)
-        return access
-    }
-
     struct SignInRefused: Error { var status = 0 }
 
-    /// Sony's token request (a code from the sign-in, or a refresh token).
-    private static func tokens(form items: [URLQueryItem], session: URLSession) async throws -> (access: String?, refresh: String?, expires: Date?) {
+    /// Sony's token request, with the code from the sign-in.
+    private static func accessToken(form items: [URLQueryItem], session: URLSession) async throws -> String? {
         var token = URLRequest(url: tokenURL)
         token.httpMethod = "POST"
         token.setValue(basicAuth, forHTTPHeaderField: "Authorization")
@@ -393,8 +329,7 @@ public enum PlayStationAccount {
         guard status == 200, let json = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             throw NokError("PlayStation Network didn't answer the sign-in (\(status)). Try again in a moment.")
         }
-        let seconds = (json["expires_in"] as? NSNumber)?.doubleValue ?? 3600
-        return (json["access_token"] as? String, json["refresh_token"] as? String, Date().addingTimeInterval(seconds))
+        return json["access_token"] as? String
     }
 
     /// The account's ID, from an access token.
@@ -464,17 +399,21 @@ extension StreamProfile {
         return p
     }
 
-    /// A console's profile for away from home: Remote Play over the internet (through PSN), otherwise as Home, with
-    /// Sony's own bitrate for 1080p (the console lowers it itself when the connection can't keep up).
-    public static func playStationAway(hostID: String, ps5: Bool) -> StreamProfile {
-        var p = playStationStarter(hostID: hostID, ps5: ps5)
-        p.name = "Away"
-        p.route = .remote
-        return p
-    }
 }
 
 extension StreamLibrary {
+    /// PlayStation streams are home-network only since 0.16.1 (Remote Play over the internet was removed): a
+    /// console's profiles that were set to go over the internet connect on this network instead. True if any changed.
+    @discardableResult
+    public mutating func keepPlayStationsAtHome() -> Bool {
+        let consoles = Set(hosts.filter(\.isPlayStation).map(\.id))
+        var changed = false
+        for i in profiles.indices where consoles.contains(profiles[i].hostID) && profiles[i].route.isRemote {
+            profiles[i].route = .automatic; changed = true
+        }
+        return changed
+    }
+
     /// Adds (or updates) a console after registration, with a first profile if it has none. Returns the host's ID.
     @discardableResult
     public mutating func addPlayStation(name: String, address: String, console: PlayStationConsole) -> String {
@@ -493,43 +432,6 @@ extension StreamLibrary {
         return h.id
     }
 
-    /// Links a console to its PSN device ID for Remote Play over the internet, and gives it an Away profile if none of
-    /// its profiles goes over the internet yet. Returns that profile's ID (nil if one was there already).
-    @discardableResult
-    public mutating func linkPlayStation(hostID: String, psnDeviceID: String) -> String? {
-        guard let i = hosts.firstIndex(where: { $0.id == hostID }), hosts[i].playstation != nil else { return nil }
-        hosts[i].playstation?.psnDeviceID = psnDeviceID
-        guard !profiles(for: hostID).contains(where: { $0.route.isRemote }) else { return nil }
-        let p = StreamProfile.playStationAway(hostID: hostID, ps5: hosts[i].playstation?.ps5 ?? true)
-        profiles.append(p)
-        return p.id
-    }
-
-    /// Adds a console known only from the PSN account (for streaming over the internet without registering at home:
-    /// an internet session registers this Mac through PSN each time). Updates one already added with that PSN ID.
-    @discardableResult
-    public mutating func addPlayStationFromPSN(name: String, ps5: Bool, psnDeviceID: String) -> String {
-        if let h = hosts.first(where: { $0.playstation?.psnDeviceID == psnDeviceID }) {
-            if !name.isEmpty, let i = hosts.firstIndex(where: { $0.id == h.id }) { hosts[i].name = name }
-            linkPlayStation(hostID: h.id, psnDeviceID: psnDeviceID)
-            return h.id
-        }
-        // The same console already added at home (PSN shows the console's own name, as discovery does): link that one
-        // rather than adding it twice. A PS4's PSN ID is the same for every PS4, so only one unlinked PS4 qualifies.
-        let unlinked = hosts.filter { $0.playstation?.ps5 == ps5 && $0.playstation?.psnDeviceID == nil }
-        if let h = unlinked.first(where: { !name.isEmpty && $0.name.caseInsensitiveCompare(name) == .orderedSame })
-            ?? (!ps5 && unlinked.count == 1 ? unlinked.first : nil) {
-            linkPlayStation(hostID: h.id, psnDeviceID: psnDeviceID)
-            return h.id
-        }
-        var console = PlayStationConsole(ps5: ps5, target: ps5 ? 1_000_100 : 1000)   // Chiaki's PS5_1 / PS4_10
-        console.psnDeviceID = psnDeviceID
-        var h = StreamHost(id: "ps-psn-" + psnDeviceID.prefix(16), name: name.isEmpty ? (ps5 ? "PS5" : "PS4") : name)
-        h.playstation = console
-        hosts.append(h)
-        profiles.append(StreamProfile.playStationAway(hostID: h.id, ps5: ps5))
-        return h.id
-    }
 }
 
 /// Why a registration failed, in words the user can act on, from what the Remote Play library logged during it

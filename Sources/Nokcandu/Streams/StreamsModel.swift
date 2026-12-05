@@ -75,6 +75,10 @@ import NokcanduCore
         StreamMetalRenderer.log = { StreamLog.shared.add($0) }
         selectedHost = library.hosts.first?.id
         selectedProfile = selectedHost.flatMap { library.profiles(for: $0).first?.id }
+        // Remote Play over the internet was removed in 0.16.1: consoles stream on this network, and the PSN sign-in
+        // 0.16.0 kept for it is forgotten.
+        update { $0.keepPlayStationsAtHome() }
+        if PlayStationPSN.forgetOldSignIn() { StreamLog.shared.add("PlayStation: removed the PlayStation Network sign-in kept for streaming over the internet (no longer supported)") }
     }
 
     func loadIdentity() throws -> StreamIdentity {
@@ -115,7 +119,7 @@ import NokcanduCore
         if let fps { p.video.fps = fps }
         if source != nil { p.name = source!.name + (fps.map { " \($0) fps" } ?? " copy") }
         else if library.profiles(for: hostID).isEmpty { p.name = "Home" }
-        else if !names.contains("Away") { p.name = "Away"; p.route = .remote; p.video.bitrateKbps = 20000 }
+        else if !names.contains("Away"), host(hostID)?.isPlayStation != true { p.name = "Away"; p.route = .remote; p.video.bitrateKbps = 20000 }
         var n = 2, base = p.name
         while names.contains(p.name) { p.name = "\(base) \(n)"; n += 1 }
         if p.appID == nil, let h = host(hostID) {
@@ -504,10 +508,8 @@ import NokcanduCore
         guard let identity = try? loadIdentity() else { lastError = "Couldn't load this Mac's certificate."; return }
         var address: String
         if case .manual(let a) = p.route { address = a }
-        else if h.isPlayStation, p.route.isRemote { address = "" }      // over the internet: PSN finds the console
         else if let a = status[h.id]?.address, status[h.id]?.online == true, p.route == .automatic || (p.route == .local) == StreamAddress.isPrivate(a) { address = a }
         else if let a = h.candidates(p.route).first { address = a }
-        else if h.isPlayStation, h.playstation?.internetReady == true { address = "" }   // known only through PSN
         else { lastError = "\(h.name) has no address to stream from. Connect to it again."; return }
         if h.isPlayStation, case .automatic = p.route, let found = PlayStationConsoles.shared.console(for: h) { address = found.address }
         // The app is still running from an earlier stream with other start-time settings: resuming would keep those.

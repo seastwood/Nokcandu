@@ -1,4 +1,0 @@
-module NokcanduMiniUPnPc {
-    header "nk_miniupnpc.h"
-    export *
-}

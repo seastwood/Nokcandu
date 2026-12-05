@@ -40,7 +40,7 @@ public struct StreamHost: Codable, Hashable, Identifiable, Sendable {
     public init(id: String, name: String) { self.id = id; self.name = name }
 
     /// Paired (Sunshine) or registered (PlayStation): ready to stream.
-    public var isPaired: Bool { serverCertificate != nil || playstation?.registered != nil || playstation?.internetReady == true }
+    public var isPaired: Bool { serverCertificate != nil || playstation?.registered != nil }
 
     /// Addresses to try, best first, without repeats.
     public func candidates(_ preference: StreamProfile.Route = .automatic) -> [String] {

@@ -6,7 +6,7 @@ PlayStation Remote Play (PS5 and PS4) for Nokcandu Streams. From **chiaki-ng** (
 - nanopb `160d4f09` (zlib licence), Jerasure `505ccb4b` and GF-Complete `fa54a467` (BSD 3-clause), as chiaki-ng pins them.
 - `chiaki/proto/takion.pb.c/.h` are generated from `takion.proto` with nanopb's generator (`protoc -o takion.pb takion.proto`, then `nanopb_generator.py takion.pb`); regenerate them when updating.
 
-Not endorsed or certified by Sony Interactive Entertainment.
+Not endorsed or certified by Sony Interactive Entertainment. Home network only: Nokcandu doesn't build chiaki-ng's PlayStation Network code (change 4).
 
 ## Changes from chiaki-ng
 
@@ -17,14 +17,11 @@ Not endorsed or certified by Sony Interactive Entertainment.
    chiaki-ng's own library tests (106) pass with these changes (built with Mbed TLS 3.6.2 and run on Linux, December 4, 2026).
 2. `nk/opus/opus.h` points Chiaki's `<opus/opus.h>` at Nokcandu's Opus.
 3. `chiaki/include/chiaki/config.h` is written by hand (Opus on; FFmpeg and Raspberry Pi decoders off); `ffmpegdecoder`, `pidecoder` and `aia_openssl` aren't included.
-4. Internet sessions (PSN): `src/remote/holepunch.c` and `src/aia.c` include `nk_curl_hook.h` after `<curl/curl.h>`, so every curl handle they make trusts the Mac's root certificates (Nokcandu's curl uses Mbed TLS, which has no store of its own; see `Sources/NokcanduCurl`). curl, json-c and miniupnpc are Nokcandu's own copies (`Sources/NokcanduCurl`, `NokcanduJSONC`, `NokcanduMiniUPnPc`). libevent isn't: `nk/event2/event.h` and `nk/nk_event.c` provide the seven calls `holepunch.c` makes (waiting for the first of several UDP sockets to be readable) on `poll(2)`.
-5. `src/remote/holepunch.c`, `chiaki_holepunch_session_fini`: frees the session, its notification queue and its stop mutex, which upstream never did (about 1 KB per internet session; found with AddressSanitizer).
-6. `src/remote/holepunch.c`, `upnp_add_udp_port_mapping`: the router's UPnP port mapping has a one-day lease instead of a permanent one (upstream's "0"), so a mapping left by a crash or a forced quit expires on its own; routers that only accept permanent mappings (error 725) still get one. Named "Nokcandu Remote Play" so it's recognisable in the router's list.
-7. `src/remote/holepunch.c`: `nk_holepunch_session_upnp_found` added at the end (whether UPnP found the router), for Nokcandu's network check.
+4. **Home network only** (December 5, 2026): chiaki-ng's internet (PSN) code isn't built: `src/remote/holepunch.c`, `src/remote/stun.h`, `src/aia.c` and `src/aia.h` are left out, and with them curl, json-c, miniupnpc and libevent. `src/common.c` no longer includes `aia.h` or calls `chiaki_aia_init` (marked "Nokcandu"). `nk/nk_no_internet.c` provides the seven hole-punching functions `src/session.c` still names, on paths taken only with a hole-punching session, which Nokcandu never gives it. `src/remote/rudp.c` stays (the session and registration code use it). Earlier Nokcandu changes to `holepunch.c` (freeing the session, the UPnP lease, `nk_holepunch_session_upnp_found`) went with it; they're in git history.
 
 ## Nokcandu's wrapper
 
-`nk/nk_ps.c` (consoles, registration, sessions), `nk/nk_ps_psn.c` (over the internet: the account's consoles, PSN connection, cancelling, self tests) and `nk/nk_ps_internal.h`; Swift sees only `include/NokcanduRemotePlay.h`.
+`nk/nk_ps.c` (consoles, registration, sessions), `nk/nk_no_internet.c` and `nk/nk_ps_internal.h`; Swift sees only `include/NokcanduRemotePlay.h`.
 
 ## Updating
 

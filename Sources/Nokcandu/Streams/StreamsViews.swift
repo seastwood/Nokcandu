@@ -60,7 +60,7 @@ struct StreamsSidebar: View {
                         ForEach(consoles.newConsoles) { f in
                             Button { consoles.beginRegistration(f); consoles.showAdd = true } label: {
                                 HStack(spacing: 10) {
-                                    Image(systemName: "playstation.logo").foregroundStyle(.secondary).frame(width: 24)
+                                    Image(systemName: "gamecontroller").foregroundStyle(.secondary).frame(width: 24)
                                     VStack(alignment: .leading, spacing: 1) {
                                         Text(f.name).lineLimit(1)
                                         Text("\(f.model) · \(f.stateText) · Set up Remote Play").font(.caption).foregroundStyle(.secondary).lineLimit(1)
@@ -88,7 +88,7 @@ struct StreamsSidebar: View {
             Button { m.showConnect = true } label: { Label { Text("Connect to Host…") } icon: { SunshineLogo() } }
                 .buttonStyle(.borderless).labelStyle(AlignedIconLabelStyle())
                 .padding(.horizontal, 10).padding(.top, 10).frame(maxWidth: .infinity, alignment: .leading)
-            Button { consoles.registration = nil; consoles.showAdd = true } label: { Label("Add PlayStation…", systemImage: "playstation.logo") }
+            Button { consoles.registration = nil; consoles.showAdd = true } label: { Label("Add PlayStation…", systemImage: "plus.circle") }
                 .buttonStyle(.borderless).labelStyle(AlignedIconLabelStyle())
                 .padding(.horizontal, 10).padding(.vertical, 8).frame(maxWidth: .infinity, alignment: .leading)
                 .help("Stream your PS5 or PS4 with Remote Play")
@@ -120,9 +120,7 @@ struct StreamsSidebar: View {
             Spacer()
             if s?.checking == true { ProgressView().controlSize(.mini) }
             else if s?.online != true {
-                // A console not on this network but linked through PSN can still be streamed from.
-                Text(s?.resting == true ? "Resting" : h.playstation?.internetReady == true ? "Via PSN" : "Offline").font(.caption2).foregroundStyle(.secondary)
-                    .help(s?.resting != true && h.playstation?.internetReady == true ? "Not on this network; streams over the internet through PlayStation Network." : "")
+                Text(s?.resting == true ? "Resting" : "Offline").font(.caption2).foregroundStyle(.secondary)
             }
         }
     }
@@ -277,7 +275,6 @@ struct StreamProfileEditor: View {
                     controllerSection
                     audioSection
                     playStationMicrophoneSection
-                    playStationConnectionSection
                 } else {
                     appSection
                     videoSection

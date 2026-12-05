@@ -46,26 +46,16 @@ final class PlayStationSession: @unchecked Sendable {
     }
 
     /// Starts the stream; throws with the reason if the session couldn't begin. The rest is reported through the
-    /// connection (connected, ended) as for any stream. On this network: the console's address and the keys from
-    /// registering. Over the internet: `internet`'s PSN connection (the session takes it) and the account's ID; the
-    /// console registers this Mac afresh through PSN each time, so no keys are needed.
-    func start(address: String, keys: PlayStationKeys?, internet: PlayStationPSNLink? = nil, accountID: Data? = nil,
-               width: Int, height: Int, fps: Int, bitrate: Int, codec: Int32, dualSenseFeatures: Bool) throws {
+    /// connection (connected, ended) as for any stream: the console's address on this network and the keys from
+    /// registering.
+    func start(address: String, keys: PlayStationKeys, width: Int, height: Int, fps: Int, bitrate: Int, codec: Int32, dualSenseFeatures: Bool) throws {
         var c = nk_ps_connect()
-        if let internet {
-            guard let account = accountID ?? keys?.accountIDBytes, account.count == 8 else {
-                internet.close()
-                throw StreamError.host("Sign in to PlayStation Network again on the console's page (the account's ID is missing).")
-            }
-            withUnsafeMutableBytes(of: &c.account_id) { $0.copyBytes(from: account) }
-        } else {
-            guard let keys, let regist = keys.registKeyBytes, let rp = keys.rpKeyBytes, let account = keys.accountIDBytes else {
-                throw StreamError.host("This console's Remote Play keys are missing. Register this Mac with it again.")
-            }
-            withUnsafeMutableBytes(of: &c.regist_key) { $0.copyBytes(from: regist) }
-            withUnsafeMutableBytes(of: &c.rp_key) { $0.copyBytes(from: rp) }
-            withUnsafeMutableBytes(of: &c.account_id) { $0.copyBytes(from: account) }
+        guard let regist = keys.registKeyBytes, let rp = keys.rpKeyBytes, let account = keys.accountIDBytes else {
+            throw StreamError.host("This console's Remote Play keys are missing. Register this Mac with it again.")
         }
+        withUnsafeMutableBytes(of: &c.regist_key) { $0.copyBytes(from: regist) }
+        withUnsafeMutableBytes(of: &c.rp_key) { $0.copyBytes(from: rp) }
+        withUnsafeMutableBytes(of: &c.account_id) { $0.copyBytes(from: account) }
         c.ps5 = ps5
         c.width = UInt32(width); c.height = UInt32(height); c.fps = UInt32(fps); c.bitrate = UInt32(bitrate)
         c.codec = codec
@@ -108,8 +98,6 @@ final class PlayStationSession: @unchecked Sendable {
         if dualSenseFeatures { haptics.start() }
 
         var error = [CChar](repeating: 0, count: 512)
-        // The session takes the PSN connection whether or not it starts.
-        c.psn = internet?.handOver()
         let made = address.withCString { a -> OpaquePointer? in
             c.address = a
             return nk_ps_session_start(&c, &cb, &error, error.count)
@@ -201,10 +189,8 @@ final class PlayStationSession: @unchecked Sendable {
         case Int(NK_PS_EVENT_CANT_DISPLAY):
             let cant = e.cant_display
             DispatchQueue.main.async { [weak self] in (self?.connection?.delegate as? PlayStationStreamDelegate)?.playStationCantDisplay(cant) }
-        case Int(NK_PS_EVENT_HOLEPUNCH):
-            connection?.playStationStage(e.finished ? "Connected through PSN. Starting the stream…" : "Opening the stream's path through the routers…")
         case Int(NK_PS_EVENT_QUIT):
-            let message: String? = e.quit_error ? Self.explain(text, internet: connection?.playStationOverInternet == true) : nil
+            let message: String? = e.quit_error ? Self.explain(text) : nil
             StreamLog.shared.add("Remote Play: ended (\(text))")
             connection?.playStationEnded(error: message)
         default: break
@@ -212,15 +198,8 @@ final class PlayStationSession: @unchecked Sendable {
     }
 
     /// The library's reasons in words a player can act on.
-    static func explain(_ reason: String, internet: Bool = false) -> String {
+    static func explain(_ reason: String) -> String {
         let r = reason.lowercased()
-        if internet {
-            if r.contains("in use") { return "Remote Play is already in use on the console (another device is connected). End it there, then try again." }
-            if r.contains("version") { return "The console's Remote Play version isn't supported by this version of Nokcandu. Check for a Nokcandu update." }
-            if r.contains("regist") || r.contains("psn") { return "The console didn't accept this Mac through PlayStation Network. Check that the console is signed in to the same PSN account and has Remote Play enabled, then sign in to PSN again on its page." }
-            if r.contains("disconnected") || r.contains("remote") || r.contains("timeout") { return "The connection to the console over the internet was lost. A wired connection or a stronger signal at either end helps; the console lowers the picture itself when it can." }
-            return "The stream over the internet ended: \(reason)."
-        }
         if r.contains("in use") { return "Remote Play is already in use on the console (another device is connected). End it there, then try again." }
         if r.contains("crash") { return "Remote Play stopped on the console. Restart Remote Play there (or the console), then try again." }
         if r.contains("version") { return "The console's Remote Play version isn't supported by this version of Nokcandu. Check for a Nokcandu update." }
@@ -497,98 +476,5 @@ final class PlayStationMicrophone: @unchecked Sendable {
             AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &addr, UInt32(MemoryLayout<CFString>.size), qp, &size, &id)
         }
         return ok == noErr && id != 0 ? id : nil
-    }
-}
-
-/// Remote Play over the internet: the PSN connection to a console, from signing in with a token to the moment a
-/// session takes it. `connect` blocks (seconds); `cancel` may come from another thread (the stream window closing).
-final class PlayStationPSNLink: @unchecked Sendable {
-    private let lock = NSLock()
-    private var handle: OpaquePointer?
-    private var cancelled = false
-
-    /// Prepares PSN with an access token; throws if it couldn't. `portGuessing`: offer the console many ports (for
-    /// routers that change the outside port for each connection).
-    init(token: String, portGuessing: Bool = false) throws {
-        guard let h = nk_ps_psn_open(token, Self.log, nil) else {
-            throw StreamError.host("Couldn't reach PlayStation Network. Check this Mac's internet connection, or sign in to PSN again on the console's page.")
-        }
-        handle = h
-        if portGuessing { nk_ps_psn_set_port_guessing(h, true) }
-    }
-
-    /// PSN's log, without this Mac's or the console's public addresses, account details or IDs (Streams.log goes
-    /// into bug reports).
-    static let log: nk_ps_log_fn = { _, _, line in
-        if let line { StreamLog.shared.add("Remote Play (PSN): " + PlayStationLogPrivacy.redact(String(cString: line))) }
-    }
-
-    /// Connecting failed after PSN and the console answered: no path through the routers opened.
-    struct NoPath: LocalizedError { let errorDescription: String? }
-
-    /// Asks PSN for a session with the console and opens the control path to it. Throws with the reason.
-    func connect(deviceID: String?, ps5: Bool) throws {
-        lock.lock(); let h = handle; let stop = cancelled; lock.unlock()
-        guard let h, !stop else { throw StreamError.cancelled }
-        var error = [CChar](repeating: 0, count: 512)
-        let rc: Int32
-        if let deviceID { rc = deviceID.withCString { nk_ps_psn_connect(h, $0, ps5, &error, error.count) } }
-        else { rc = nk_ps_psn_connect(h, nil, ps5, &error, error.count) }
-        guard rc == 0 else {
-            lock.lock(); let stopped = cancelled; lock.unlock()
-            if stopped { throw StreamError.cancelled }
-            let why = String(cString: error)
-            if rc == -2 { throw NoPath(errorDescription: why) }
-            throw StreamError.host(why.isEmpty ? "Couldn't connect to the console over the internet." : why)
-        }
-    }
-
-    func cancel() {
-        lock.lock(); defer { lock.unlock() }
-        cancelled = true
-        if let h = handle { nk_ps_psn_cancel(h) }
-    }
-
-    /// For the session, which owns it from then on.
-    fileprivate func handOver() -> OpaquePointer? {
-        lock.lock(); defer { lock.unlock() }
-        let h = handle
-        handle = nil
-        return h
-    }
-
-    /// Frees it if no session took it.
-    func close() {
-        lock.lock(); let h = handle; handle = nil; lock.unlock()
-        if let h { nk_ps_psn_free(h) }
-    }
-
-    deinit { if let h = handle { nk_ps_psn_free(h) } }
-
-    // MARK: The account's consoles
-
-    struct Device: Identifiable, Hashable {
-        var id: String { deviceID }
-        var name: String
-        var ps5: Bool
-        var remotePlay: Bool
-        var deviceID: String
-    }
-
-    /// The PS5s and PS4s on the signed-in account. Blocking (HTTPS to PSN). PSN lists PS4s rarely; a PS4 not listed
-    /// can still be added (it's found through PSN by the account alone).
-    static func devices(token: String) throws -> [Device] {
-        var all: [Device] = []
-        var failed = 0
-        for ps5 in [true, false] {
-            var list = [nk_ps_psn_device](repeating: nk_ps_psn_device(), count: 16)
-            let n = Int(nk_ps_psn_devices(token, ps5, &list, Int32(list.count), log, nil))
-            if n < 0 { failed += 1; continue }
-            for d in list.prefix(n) {
-                all.append(Device(name: PlayStationConsoles.cString(d.name), ps5: d.ps5, remotePlay: d.remote_play, deviceID: PlayStationConsoles.cString(d.duid)))
-            }
-        }
-        if failed == 2 { throw StreamError.host("PlayStation Network didn't list your consoles. Sign in again, or try again in a moment.") }
-        return all
     }
 }

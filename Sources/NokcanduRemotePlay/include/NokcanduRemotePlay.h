@@ -81,64 +81,6 @@ nk_ps_regist *nk_ps_regist_start(const char *address, bool broadcast, int target
 /// Stops (if running) and frees. Call once, after the callback or to cancel.
 void nk_ps_regist_free(nk_ps_regist *r);
 
-// MARK: Over the internet (PlayStation Network)
-
-/// A console on a PSN account.
-typedef struct {
-    bool ps5;
-    /// Remote Play is turned on for it (as PSN knows).
-    bool remote_play;
-    char name[33];
-    /// Its device ID (32 bytes, as 64 hexadecimal characters): what connecting over the internet names it by.
-    char duid[65];
-} nk_ps_psn_device;
-
-/// The PS5s (or PS4s) on a PSN account. `token`: an access token from Sony's sign-in. Blocking (HTTPS to PSN).
-/// Returns how many were written to `out`, or -1 if PSN couldn't be asked (the log says why; an expired or
-/// refused token is the usual reason).
-int nk_ps_psn_devices(const char *token, bool ps5, nk_ps_psn_device *out, int max, nk_ps_log_fn log, void *ctx);
-
-/// A new ID for this Mac as a Remote Play device on PSN (its form: "0000000700410080" and 32 hexadecimal
-/// characters). Sony's sign-in is asked with it (`duid=`), and PSN accepts that sign-in's token for Remote Play
-/// over the internet only then. `size` ≥ 49. 0 on success.
-int nk_ps_psn_client_duid(char *out, size_t size);
-
-/// The way to a console over the internet: PSN introduces the two, then both open a path through their routers.
-typedef struct nk_ps_psn nk_ps_psn;
-
-/// Prepares (and connects to PSN's notifications with) a sign-in's access token. NULL if it couldn't.
-nk_ps_psn *nk_ps_psn_open(const char *token, nk_ps_log_fn log, void *ctx);
-/// Asks PSN for a session with the console (`console_duid`: its device ID from nk_ps_psn_devices; a PS4 may pass
-/// NULL), and opens the control path to it. Blocking (seconds). 0 on success; otherwise `error` says why: -2 when
-/// PSN and the console answered but no path through the routers opened (a fresh connection with port guessing may
-/// get through), -1 for anything else. Then hand it to nk_ps_session_start (nk_ps_connect.psn).
-int nk_ps_psn_connect(nk_ps_psn *p, const char *console_duid, bool ps5, char *error, size_t error_size);
-/// Before connecting: offer the console many ports to try (chiaki-ng's port guessing), for routers that give each
-/// connection a different outside port (double NAT, many mobile hotspots).
-void nk_ps_psn_set_port_guessing(nk_ps_psn *p, bool on);
-
-/// What this Mac's side of the internet looks like to PSN, without a console: a PSN session is made, this Mac's
-/// outside address is asked for (STUN) and the router asked for a port (UPnP), then it's all undone.
-typedef struct {
-    /// 0 everything ran; 1 PSN didn't take the sign-in; 2 PSN didn't make a session; 3 this Mac's outside address
-    /// couldn't be found.
-    int failed_step;
-    /// The router answered UPnP (it can open a port for the stream itself).
-    bool upnp;
-    /// How the router picks outside ports: 0 the same as inside (best), more than 0 that many apart each time
-    /// (predictable), -1 not measured.
-    int32_t port_increment;
-    /// A different, unpredictable outside port each time (the hardest case: port guessing is needed).
-    bool random_ports;
-    char error[256];
-} nk_ps_psn_network;
-/// Blocking (several seconds). 0 when every step ran.
-int nk_ps_psn_check_network(const char *token, nk_ps_psn_network *out, nk_ps_log_fn log, void *ctx);
-/// Stops nk_ps_psn_connect from any thread (it returns soon after, failed). Not after it was given to a session.
-void nk_ps_psn_cancel(nk_ps_psn *p);
-/// Frees one that wasn't given to a session (ending its PSN session).
-void nk_ps_psn_free(nk_ps_psn *p);
-
 // MARK: Streaming
 
 enum {
@@ -165,9 +107,6 @@ typedef struct {
     bool dualsense;
     /// Let the console's on-screen keyboard be typed into from the Mac.
     bool keyboard;
-    /// Over the internet: a connection from nk_ps_psn_connect (then `address` and the keys aren't used: the console
-    /// is registered afresh through PSN each time). nk_ps_session_start takes it, whether or not the session starts.
-    nk_ps_psn *psn;
 } nk_ps_connect;
 
 enum {
@@ -187,8 +126,6 @@ enum {
     NK_PS_EVENT_TRIGGER_INTENSITY,
     NK_PS_EVENT_FEC_FAILURE,
     NK_PS_EVENT_CANT_DISPLAY,
-    /// Over the internet: the stream's own path through the routers is being opened (`finished` false), or is open.
-    NK_PS_EVENT_HOLEPUNCH,
 };
 
 typedef struct {
@@ -203,7 +140,6 @@ typedef struct {
     bool quit_error;
     bool pin_incorrect;
     bool cant_display;
-    bool finished;
     int32_t fec_frame;
     char text[512];
 } nk_ps_event;
@@ -281,12 +217,6 @@ uint64_t nk_ps_rtt_us(nk_ps_session *s);
 int nk_ps_selftest_ecdh(void);
 /// The library's own version string.
 const char *nk_ps_library_version(void);
-/// What internet sessions need, built in and working: curl with WebSockets and Mbed TLS, the Mac's root
-/// certificates, json-c, the event loop, a PSN client ID. 0 when all is well (`info` gets curl's version).
-int nk_ps_selftest_psn(char *info, size_t info_size);
-/// An HTTPS request with the internet sessions' curl, trusting the Mac's roots: 0 answered, 1 unreachable (no
-/// network), 2 certificate not trusted, 3 another failure (`error` says which).
-int nk_ps_selftest_https(const char *url, char *error, size_t error_size);
 
 #ifdef __cplusplus
 }

@@ -1,6 +1,6 @@
 # PlayStation Remote Play in Streams (PS5 and PS4) — plan
 
-Started December 4, 2026, for after 0.15.10 (first pre-release: 0.16.0-beta.1). Status: **stages 1–5 built (stage 5, Remote Play over the internet, on December 4); not yet verified with a console** (see Verification).
+Started December 4, 2026, for after 0.15.10 (first pre-release: 0.16.0-beta.1). Status: **home network built; not yet verified with a console** (stage 5, Remote Play over the internet, was built December 4 and removed December 5: see "Sony's terms and the risk to users") (see Verification).
 
 ## Sony's terms and the risk to users (December 5, 2026)
 
@@ -8,10 +8,17 @@ Reviewed after the Xbox work was scrapped over Microsoft's terms (docs/xbox-clou
 
 - The PS5 System Software License Agreement forbids using "unauthorized … software with System Software" and tools that get around its authentication, and forbids reverse engineering the system software.
 - The PSN Terms of Service (§10.3, §10.6) forbid reverse engineering Content and circumventing encryption or security, and §12.2 lets Sony restrict, suspend or terminate an account *and the console*, with or without notice, on a reasonable belief of a violation.
-- PSN sign-in and Remote Play over the internet use Sony's servers with **Sony's own PS Remote Play app client ID and secret** (`PlayStationAccount.clientID`/`clientSecret`), as chiaki-ng does. That identity can't be replaced without Sony's approval; it's the riskiest part.
+- PSN sign-in and Remote Play over the internet use Sony's servers with **Sony's own PS Remote Play app client ID and secret** (`PlayStationAccount.clientID`/`clientSecret`), as chiaki-ng does. That identity can't be replaced without Sony's approval; it was the riskiest part, so internet play was removed (below) and the sign-in is now a one-off for the account ID.
 - Home-network streaming with a typed account ID never contacts Sony's servers. It's still a reimplemented protocol, so it isn't clearly within the licence either, but it's the lowest-risk way to use the feature.
 
-Decision (Seth, December 5): keep PlayStation streams, with clear warnings. Nokcandu shows a one-time notice (`PlayStationRisk`, acknowledged in the `playstationRiskAcknowledged` default) before the first console is added, and on a console's page for anyone who added one before the notice existed. Every place that talks to Sony's servers (sign-in, Add from PlayStation Network, Over the internet) carries a short note. Revisit if Sony publishes terms for third-party clients or starts acting against them.
+Decision (Seth, December 5): keep PlayStation streams on the home network, make them as low-risk as possible without losing home features, and warn clearly:
+
+- **Remote Play over the internet removed** (0.16.1), since it's the part that uses Sony's servers as Sony's app every time. Gone: chiaki-ng's `holepunch.c` and `aia.c`, Nokcandu's `nk_ps_psn.c` and `nk_event.c`, curl, json-c and miniupnpc, the console page's Over the internet section, Add from PlayStation Network, Check Connection, the profile's Connection choice and the Away profile for consoles. `nk/nk_no_internet.c` stands in for the hole-punching functions chiaki-ng's session code still names (never called: sessions get no hole-punching session). The full implementation is in git history (see "Remote Play over the internet (removed)" below) for if Sony ever allows it.
+- **The PSN sign-in only reads the account ID** and keeps no tokens; 0.16.0's saved sign-in is deleted on launch (`PlayStationPSN.forgetOldSignIn`), keeping the account ID. Your own browser is the main way to sign in (the page inside Nokcandu, which presents itself as Safari, is the alternative), and typing the account ID never contacts Sony.
+- **Existing setups**: profiles of a console that were set to go over the internet connect on the home network (`StreamLibrary.keepPlayStationsAtHome`); a console that was added from PSN only shows "Register this Mac" until it's registered at home.
+- **Warnings**: a one-time notice (`PlayStationRisk`, acknowledged in the `playstationRiskAcknowledged` default) before the first console is added, and on a console's page for anyone who added one before the notice existed; **Risks…** (`PlayStationRiskButton`, on the console page and in Add PlayStation) shows it again any time; a short note beside the sign-in.
+
+Revisit if Sony publishes terms for third-party clients or starts acting against them.
 
 ## Goal
 
@@ -98,38 +105,9 @@ Each stage is tested on the real PS5 with a DualSense, USB and Bluetooth, before
 - Adaptive-trigger effects on a DualSense that Nokcandu reads itself (Controller takeover): they go through Apple's GameController framework, as for Sunshine streams.
 - Sound and Controller sections still show a few Sunshine-only choices (surround, play on host, send as) that a console ignores.
 
-## Remote Play over the internet (built December 4)
+## Remote Play over the internet (removed)
 
-How it works: PlayStation Network introduces this Mac and the console (its push-notification WebSocket and Remote Play session service), each side gathers its addresses (local, public through STUN, and a UPnP port mapping where the router allows), and both open a UDP path through their routers (hole punching) — first for control, then for the stream. The console registers this Mac through PSN in every internet session, so no home registration or keys are needed; only the PSN sign-in, the account ID and the console's PSN device ID. No port forwarding.
-
-| Part | Where |
-|---|---|
-| curl | `Sources/NokcanduCurl`: curl `75a2079` (8.11.1-DEV, chiaki-ng's pin), HTTP only with WS/WSS, Mbed TLS (Nokcandu's 3.6), hand-written `curl_config.h`. Every handle chiaki-ng makes gets the Mac's trusted roots (`SecTrustCopyAnchorCertificates` → PEM → `CURLOPT_CAINFO_BLOB`) and TLS 1.2 (`nk/nk_curl.c`, hooked in by `nk_curl_hook.h`). TLS 1.2 because Nokcandu's Mbed TLS is built without `MBEDTLS_THREADING_C` and TLS 1.3 goes through its shared PSA key store; enabling threading would add locks to the Moonlight streams' crypto. macOS's own libcurl (8.7.1, SecureTransport) wasn't used: WebSockets were experimental there and may be stubs. |
-| json-c, miniupnpc | `Sources/NokcanduJSONC` (0.17, MIT), `Sources/NokcanduMiniUPnPc` (2.2.8, BSD-3; `-UDEBUG` so SwiftPM's debug builds don't make it print its traffic). |
-| libevent | Not vendored: `NokcanduRemotePlay/nk/nk_event.c` provides the seven calls `holepunch.c` uses on `poll(2)`. Difference from libevent: each dispatch's timed exit is used up when it returns (libevent keeps an earlier one pending, which could end the next wait early). |
-| Wrapper | `nk/nk_ps_psn.c`: `nk_ps_psn_devices` (the account's PS5s/PS4s), `nk_ps_psn_open` / `_connect` (chiaki-ng's steps: UPnP, create, offer, start, punch the control hole) / `_cancel` / `_free`, `nk_ps_psn_client_duid`, self tests. `nk_ps_connect.psn` hands it to the session, which owns it from then on (also when it fails); an unopened one is refused. `NK_PS_EVENT_HOLEPUNCH` reports the stream's own hole. |
-| Sign-in | `PlayStationPSN` (`Streams/psn.json`, owner-only): this Mac's PSN device ID (made once, kept across sign-out), access and refresh tokens, expiry, account ID. Sony's sign-in is now asked with `duid=` (PSN only accepts a token for internet sessions from the device it was made for). `PlayStationAccount.freshAccessToken` renews it a minute before expiry (`grant_type=refresh_token`). |
-| Choosing the way | `StreamConnection.startPlayStation`: Over the internet → PSN; Automatic → this network if the console answers at its address, otherwise PSN when linked; This network → as before. Closing the window while PSN connects cancels it. |
-| UI | Console page: Over the internet section (signed-in state, Sign Out, Set Up / Link Again / Unlink). PSN console list sheet (PS5s from PSN; a "PS4 on this account" entry since PSN doesn't list PS4s — 32 'A's, as chiaki-ng sends). Add PlayStation: Add from PlayStation Network… (a console known only through PSN, with an Away profile). Profile editor: Connection (Automatic / This network / Over the internet (PSN)). Linking adds an Away profile (Home's picture, route remote) once. |
-
-### Failing safe, and security (December 4, second pass)
-
-- **Routers that change ports**: when PSN and the console answered but no path opened (`nk_ps_psn_connect` returns -2), the stream tries once more with a fresh PSN session and chiaki-ng's port guessing on (`nk_ps_psn_set_port_guessing`; chiaki-ng only offers it as a setting). The stream window says so.
-- **Check Connection…** (console page, Over the internet): the sign-in (renewed if needed), a verified TLS connection to Sony, the linked console on the account with Remote Play on, and this Mac's router (`nk_ps_psn_check_network`: a PSN session is made, STUN and UPnP are tried, then everything is undone) — each with a plain-language result, and **Copy Results** for reports (no addresses, IDs or account details). The result also goes to Streams.log.
-- **Stopping**: the window closing while a session is being set up can no longer leave a session running (the session is adopted, and checked after starting, under the same lock `stop()` takes).
-- **One token renewal at a time** (`PlayStationTokenGate`): Sony may rotate the refresh token, so two renewals at once could leave a used one saved.
-- **Logs**: every Remote Play log line goes through `PlayStationLogPrivacy.redact`: public IPv4/IPv6 addresses, PSN's JSON bodies (account and online IDs), device and session IDs are removed; home-network addresses stay. Tokens are never logged by chiaki-ng's code.
-- **TLS**: curl handles allow only `https` and `wss` (also for redirects), always verify the certificate and host name against the Mac's trusted roots, and cap answers at 16 MB. Verified on the Mac: Sony's server is trusted, a self-signed one refused.
-- **Sign-in page**: the code is taken only from exactly `https://remoteplay.dl.playstation.net/remoteplay/redirect` (scheme, host and path), and the web view refuses unencrypted pages; it keeps no cookies or data.
-- **Stored sign-in**: `Streams/psn.json`, owner-only (mode 600, written that way from the start), like the Remote Play keys. Not the Keychain: Nokcandu's builds are ad-hoc signed, so the Keychain would ask again after every update.
-- **UPnP**: the router mapping now has a one-day lease (see NOKCANDU-CHANGES.md); it's removed when the stream ends.
-- STUN servers: chiaki-ng fetches its list of public STUN servers from the always-online-stun project on GitHub (over HTTPS). A STUN server sees this Mac's public address, as with any such connection.
-- Adding a console from PSN that's already in Streams from home links that one instead of adding it twice.
-- The sidebar shows "Via PSN" for a linked console that isn't on this network, and its right-click menu registers and wakes a console through Remote Play (it offered Sunshine's pairing and Wake-on-LAN before).
-
-Known limits: networks that don't let UDP through or rewrite ports unpredictably (strict NAT, many mobile hotspots, some workplaces) may fail to punch; chiaki-ng's port-guessing options aren't exposed yet (chiaki-ng offers them as advanced settings). A VPN to home with This network is the fallback. Certificate-chain repair (`aia.c`'s OpenSSL part) isn't available with Mbed TLS; Sony's servers send full chains today.
-
-To test without a console: `RemotePlayLibraryTests` covers the libraries and TLS. With a PSN account and a PS5: sign in from a console's page, check the console list, then stream over a phone hotspot or another network.
+Built December 4, 2026 (0.16.0) and removed December 5 (0.16.1) over Sony's terms (see "Sony's terms and the risk to users" above). It used PlayStation Network to introduce this Mac and the console, then UDP hole punching (STUN, UPnP, port guessing) with curl, json-c and miniupnpc, a PSN sign-in kept with refresh tokens, a PSN console list, Check Connection and Away profiles. The code, its tests and its design notes are in the repository's history in the commits before "PlayStation streams: home network only" (on main, December 5, 2026), for if Sony ever allows third-party clients.
 
 ## DualSense haptics over Bluetooth
 

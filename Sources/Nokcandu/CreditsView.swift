@@ -106,11 +106,6 @@ struct CreditsSettings: View {
             Project(name: "nanopb", by: "Petteri Aimonen", what: "Reads and writes Remote Play's protocol messages.", license: "zlib", site: "https://jpa.kapsi.fi/nanopb/"),
             Project(name: "Jerasure and GF-Complete", by: "James S. Plank and contributors", what: "Error correction for PlayStation streams.", license: "BSD 3-Clause",
                     site: "https://github.com/ceph/jerasure"),
-            Project(name: "curl", by: "Daniel Stenberg and contributors", what: "Talks to PlayStation Network (HTTPS and WebSockets) for PlayStation streams over the internet.",
-                    license: "curl (MIT-style)", site: "https://curl.se"),
-            Project(name: "json-c", by: "json-c contributors", what: "Reads PlayStation Network's answers.", license: "MIT", site: "https://github.com/json-c/json-c"),
-            Project(name: "miniupnpc", by: "Thomas Bernard and contributors", what: "Asks the router for a temporary port for PlayStation streams over the internet, where it allows that.",
-                    license: "BSD 3-Clause", site: "https://miniupnp.tuxfamily.org"),
         ]),
         Group(title: "Game stores", projects: [
             Project(name: "gogdl", by: "Heroic Games Launcher",
