@@ -16,6 +16,7 @@ struct AddPlayStationSheet: View {
     @State private var pin = ""
     @State private var passcode = ""
     @State private var signingIn = false
+    @State private var signInMode = PSNSignInSheet.Mode.here
     @State private var typedAccount = ""
     @State private var showTyped = false
     @State private var fromPSN = false
@@ -27,7 +28,7 @@ struct AddPlayStationSheet: View {
         .padding(24)
         .frame(width: 500)
         .onAppear { c.start() }
-        .sheet(isPresented: $signingIn) { PSNSignInSheet() }
+        .sheet(isPresented: $signingIn) { PSNSignInSheet(mode: signInMode) }
         .sheet(isPresented: $fromPSN, onDismiss: { if m.selectedHost.map({ m.host($0)?.isPlayStation == true }) == true, c.registration == nil { dismiss() } }) {
             PSNConsolesSheet(hostID: nil)
         }
@@ -39,6 +40,14 @@ struct AddPlayStationSheet: View {
             Text("Stream your PS5 or PS4 to this Mac with Remote Play, using your controller profiles. First, on the console: Settings › System › Remote Play › Enable Remote Play.")
                 .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             Text("Found on this network").font(.headline)
+            if c.localNetworkBlocked {
+                VStack(alignment: .leading, spacing: 6) {
+                    SettingNote("macOS is blocking Nokcandu from devices on your network, so it can't see consoles. Turn on Nokcandu in System Settings › Privacy & Security › Local Network.", warning: true)
+                    Button("Open Local Network Settings") {
+                        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_LocalNetwork")!)
+                    }
+                }
+            }
             if c.found.isEmpty {
                 HStack(spacing: 8) { ProgressView().controlSize(.small); Text("Looking… (the console must be on, or resting with Remote Play allowed)").foregroundStyle(.secondary) }
             } else {
@@ -76,11 +85,17 @@ struct AddPlayStationSheet: View {
             Text("Add it from your PlayStation Network account and stream over the internet. No port forwarding: PSN introduces this Mac and the console, and the stream goes directly between them.")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             Button("Add from PlayStation Network…") { fromPSN = true }
-            HStack { Spacer(); Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction) }
+            HStack { StreamLogButton(); Spacer(); Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction) }
         }
     }
 
     private func look() { c.look(at: address) }
+
+    private func useTyped() {
+        guard let id = PlayStationAccount.bytes(typedAccount) else { return }
+        StreamLog.shared.add("Remote Play: account ID entered by hand")
+        c.accountID = id
+    }
 
     @ViewBuilder private func registrationView(_ r: PlayStationConsoles.Registration) -> some View {
         switch r.stage {
@@ -111,20 +126,36 @@ struct AddPlayStationSheet: View {
                         Text("1. Your PlayStation Network account").font(.headline)
                         if let id = c.accountID {
                             HStack {
-                                Label("Signed in", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
-                                Text("account ID \(id.base64EncodedString())").font(.caption.monospaced()).foregroundStyle(.secondary).textSelection(.enabled)
+                                let fromSignIn = PlayStationPSN.load().accountIDBytes == id
+                                Label(fromSignIn ? "Signed in" : "Account ID entered", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+                                Text(id.base64EncodedString()).font(.caption.monospaced()).foregroundStyle(.secondary).textSelection(.enabled)
                                 Spacer()
-                                Button("Use Another Account") { c.accountID = nil }
+                                Button("Change…") { c.accountID = nil; typedAccount = "" }
                             }
                         } else {
                             Text("Sign in with the account you use on this console. Your password goes to Sony, not Nokcandu. Nokcandu keeps the account's ID (what Remote Play links to) and the sign-in Sony gives back, readable only by you, for Remote Play over the internet.")
                                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                            Button("Sign In with PlayStation Network…") { signingIn = true }.buttonStyle(.borderedProminent)
+                            HStack {
+                                Button("Sign In with PlayStation Network…") { signInMode = .here; signingIn = true }.buttonStyle(.borderedProminent)
+                                Button("Use Your Browser…") { signInMode = .browser; signingIn = true }
+                                    .help("Sign in on Sony's page in your own browser (passkeys, two-step verification and password managers work there), then paste the address it ends on.")
+                            }
                             DisclosureGroup("Or enter the account ID", isExpanded: $showTyped) {
-                                HStack {
-                                    TextField("Account ID (base64, from another Remote Play app)", text: $typedAccount).textFieldStyle(.roundedBorder)
-                                    Button("Use") { c.accountID = PlayStationAccount.bytes(typedAccount) }
-                                        .disabled(PlayStationAccount.bytes(typedAccount) == nil)
+                                VStack(alignment: .leading, spacing: 4) {
+                                    HStack {
+                                        TextField("Account ID, e.g. x5/Ab0xnI3w=", text: $typedAccount).textFieldStyle(.roundedBorder)
+                                            .onSubmit(useTyped)
+                                        Button("Use", action: useTyped).disabled(PlayStationAccount.bytes(typedAccount) == nil)
+                                    }
+                                    switch PlayStationAccount.entry(typedAccount) {
+                                    case .empty:
+                                        Text("The 12-character code other Remote Play apps show (ending in =), or Sony's long numeric user ID. Not the online ID (your PSN name).")
+                                            .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                                    case .valid:
+                                        Label("Looks right. Press Use.", systemImage: "checkmark.circle").font(.caption).foregroundStyle(.green)
+                                    case .problem(let why):
+                                        SettingNote(why, warning: true)
+                                    }
                                 }
                             }
                             .font(.caption)
@@ -142,7 +173,9 @@ struct AddPlayStationSheet: View {
                     }
                     .padding(6).frame(maxWidth: .infinity, alignment: .leading)
                 }
-                if case .failed(let why) = r.stage { SettingNote(why, warning: true) }
+                if case .failed(let why) = r.stage {
+                    HStack(alignment: .top) { SettingNote(why, warning: true); Spacer(); StreamLogButton() }
+                }
                 HStack {
                     Button("Back") { c.cancelRegistration() }
                     Spacer()
@@ -156,69 +189,396 @@ struct AddPlayStationSheet: View {
     }
 }
 
-/// Sony's own sign-in page; Nokcandu reads only the code Sony gives back, then the account's ID with it, and keeps
-/// the sign-in (tokens, owner-only) for Remote Play over the internet.
+/// Signing in to PlayStation Network, two ways: Sony's page here, or Sony's page in the user's own browser (for
+/// passkeys, two-step verification, password managers, or whenever the page here stops with an error) with the
+/// address it ends on pasted back. Either way Nokcandu reads only the code Sony gives back, then the account's ID with
+/// it, and keeps the sign-in (tokens, owner-only) for Remote Play over the internet. The log gets what happened (pages'
+/// paths and HTTP statuses, never addresses' queries, codes or tokens).
 struct PSNSignInSheet: View {
+    enum Mode { case here, browser }
     @Environment(\.dismiss) private var dismiss
+    @State var mode: Mode = .here
     @State private var error: String?
     @State private var working = false
+    @State private var loading = true
+    @State private var sonyError: String?
+    @State private var reload = 0
+    @State private var popups = 0
+    @State private var closePopup = 0
+    @State private var pasted = ""
+    @State private var used = Set<String>()
+    @State private var openedBrowser = false
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack {
-                Text("Sign in to PlayStation Network").font(.headline)
+            HStack(spacing: 8) {
+                if mode == .here, popups > 0 { Button("Back") { closePopup += 1 }.help("Close the window Sony opened") }
+                Text(mode == .here ? "Sign in to PlayStation Network" : "Sign in with your browser").font(.headline)
                 Spacer()
-                if working { ProgressView().controlSize(.small) }
-                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+                if working || (mode == .here && loading) { ProgressView().controlSize(.small) }
+                if mode == .here { Button("Reload") { start() }.help("Start Sony's sign-in again") }
+                Button("Cancel") { PSNSignInLog.add("cancelled"); dismiss() }.keyboardShortcut(.cancelAction)
             }
             .padding(12)
-            if let error { SettingNote(error, warning: true).padding(.horizontal, 12) }
-            PSNWebView { code in
-                working = true
-                Task { @MainActor in
-                    do {
-                        PlayStationConsoles.shared.accountID = try await PlayStationAccount.accountID(code: code)
-                        dismiss()
-                    } catch {
-                        self.error = error.localizedDescription
-                        working = false
+            if let note = error ?? sonyError {
+                VStack(alignment: .leading, spacing: 6) {
+                    SettingNote(note, warning: true)
+                    HStack {
+                        if mode == .here { Button("Sign In with Your Browser Instead") { switchToBrowser() }.buttonStyle(.borderedProminent) }
+                        Spacer()
+                        StreamLogButton()
                     }
                 }
+                .padding(.horizontal, 12).padding(.bottom, 8)
+            }
+            switch mode {
+            case .here:
+                PSNWebView(reload: reload, closePopup: closePopup) { event in handle(event) }
+                HStack(spacing: 6) {
+                    Text("Passkey, security key or two-step sign-in not working here?").font(.caption).foregroundStyle(.secondary)
+                    Button("Use Your Browser") { switchToBrowser() }.buttonStyle(.link).font(.caption)
+                    Spacer()
+                }
+                .padding(.horizontal, 12).padding(.vertical, 8)
+            case .browser:
+                browserSteps
             }
         }
-        .frame(width: 520, height: 680)
+        .frame(width: 540, height: mode == .here ? 700 : 560)
+        .onAppear { PSNSignInLog.add(mode == .here ? "started (page in Nokcandu)" : "started (in the browser)") }
+    }
+
+    // MARK: In the browser
+
+    private var browserApp: String {
+        NSWorkspace.shared.urlForApplication(toOpen: URL(string: "https://www.playstation.com")!)
+            .flatMap { FileManager.default.displayName(atPath: $0.path).replacingOccurrences(of: ".app", with: "") } ?? "your browser"
+    }
+
+    private var browserSteps: some View {
+        let state = PlayStationAccount.pasted(pasted)
+        return ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                step(1, "Sign in on Sony's page") {
+                    Text("Opens Sony's own sign-in in \(browserApp). Passkeys, security keys, two-step verification and password managers all work there.")
+                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    Button(openedBrowser ? "Open Sony's Sign-In Again" : "Open Sony's Sign-In in \(browserApp)") {
+                        openedBrowser = true
+                        PSNSignInLog.add("opened Sony's sign-in in the browser")
+                        NSWorkspace.shared.open(PlayStationAccount.signInURL)
+                    }
+                    .buttonStyle(.borderedProminent)
+                }
+                step(2, "Copy the address you land on") {
+                    Text("After signing in, the browser shows a blank or “page not found” page at remoteplay.dl.playstation.net. That's expected: its address holds the sign-in code. Click the address bar (or press ⌘L), then copy it (⌘C).")
+                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+                step(3, "Paste it here") {
+                    HStack {
+                        TextField("https://remoteplay.dl.playstation.net/remoteplay/redirect?code=…", text: $pasted)
+                            .textFieldStyle(.roundedBorder).disabled(working)
+                            .onSubmit { useIfReady() }
+                        Button("Paste") {
+                            if let s = NSPasteboard.general.string(forType: .string) { pasted = s }
+                        }
+                        .disabled(working)
+                    }
+                    switch state {
+                    case .empty:
+                        Text("Nokcandu continues as soon as the address is pasted. The code works once, for a few minutes.").font(.caption).foregroundStyle(.secondary)
+                    case .code:
+                        if working { Label("Signing in…", systemImage: "hourglass").font(.caption).foregroundStyle(.secondary) }
+                    case .refused(let why), .problem(let why):
+                        SettingNote(why, warning: true)
+                    }
+                }
+                HStack {
+                    Button("Sign In Here Instead") { mode = .here; error = nil; sonyError = nil; start() }.buttonStyle(.link)
+                    Spacer()
+                }
+            }
+            .padding(16)
+        }
+        .onChange(of: pasted) { useIfReady() }
+    }
+
+    private func step<C: View>(_ n: Int, _ title: String, @ViewBuilder _ content: () -> C) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            Text("\(n)").font(.headline.monospacedDigit()).frame(width: 24, height: 24)
+                .background(Color.accentColor.opacity(0.2), in: Circle())
+            VStack(alignment: .leading, spacing: 6) { Text(title).font(.headline); content() }
+            Spacer(minLength: 0)
+        }
+    }
+
+    private func useIfReady() {
+        switch PlayStationAccount.pasted(pasted) {
+        case .code(let code):
+            guard !working, !used.contains(code) else { return }
+            used.insert(code)
+            PSNSignInLog.add("got a sign-in code from the pasted address")
+            exchange(code)
+        case .refused(let why):
+            PSNSignInLog.add("the pasted address says Sony stopped: \(why)")
+        case .problem, .empty: break
+        }
+    }
+
+    private func switchToBrowser() {
+        PSNSignInLog.add("switched to signing in with the browser")
+        error = nil; sonyError = nil; mode = .browser
+    }
+
+    // MARK: Here
+
+    private func start() {
+        error = nil; sonyError = nil; popups = 0; loading = true; reload += 1
+    }
+
+    private func handle(_ e: PSNWebView.Event) {
+        switch e {
+        case .loading(let l): loading = l
+        case .popups(let n): popups = n
+        case .code(let code):
+            PSNSignInLog.add("got a sign-in code from Sony's redirect")
+            exchange(code)
+        case .refused(let why):
+            PSNSignInLog.add("Sony's redirect says it stopped: \(why)")
+            error = why
+        case .failedToLoad(let why):
+            error = "Sony's sign-in page didn't load (\(why)). Check the internet connection, then Reload, or sign in with your browser."
+        case .sonyError(let detail):
+            sonyError = "Sony's page stopped with an error\(detail.map { " (\($0))" } ?? ""). This happens to some accounts inside apps, often with passkeys or two-step verification. Signing in with your browser works around it and takes a minute."
+        }
+    }
+
+    private func exchange(_ code: String) {
+        working = true
+        error = nil
+        Task { @MainActor in
+            do {
+                PlayStationConsoles.shared.accountID = try await PlayStationAccount.accountID(code: code)
+                PSNSignInLog.add("signed in; the account ID was read and kept")
+                dismiss()
+            } catch {
+                PSNSignInLog.add("couldn't finish: \(error.localizedDescription)")
+                self.error = error.localizedDescription
+                working = false
+            }
+        }
     }
 }
 
+/// Sign-in steps in Streams.log: what Sony's pages did (host, path, HTTP status), never queries, codes or tokens.
+enum PSNSignInLog {
+    static func add(_ s: String) { StreamLog.shared.add("PSN sign-in: " + s) }
+    static func page(_ url: URL?) -> String { url.map { ($0.host ?? "?") + $0.path } ?? "?" }
+}
+
 private struct PSNWebView: NSViewRepresentable {
-    let gotCode: (String) -> Void
-    func makeCoordinator() -> Coordinator { Coordinator(gotCode: gotCode) }
-    func makeNSView(context: Context) -> WKWebView {
+    enum Event { case loading(Bool), popups(Int), code(String), refused(String), failedToLoad(String), sonyError(String?) }
+    let reload: Int
+    let closePopup: Int
+    let events: (Event) -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(events: events) }
+
+    func makeNSView(context: Context) -> NSView {
+        let container = NSView()
+        let c = context.coordinator
+        c.container = container
         let cfg = WKWebViewConfiguration()
         cfg.websiteDataStore = .nonPersistent()        // nothing of the sign-in is kept
-        let w = WKWebView(frame: .zero, configuration: cfg)
-        w.navigationDelegate = context.coordinator
-        w.load(URLRequest(url: PlayStationAccount.signInURL))
-        return w
+        cfg.userContentController.addUserScript(WKUserScript(source: Coordinator.watchScript, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
+        cfg.userContentController.add(WeakScriptHandler(c), name: "nokPSN")
+        c.main = c.add(configuration: cfg)
+        c.reload = reload; c.closePopup = closePopup
+        c.start()
+        return container
     }
-    func updateNSView(_ nsView: WKWebView, context: Context) {}
-    final class Coordinator: NSObject, WKNavigationDelegate {
-        let gotCode: (String) -> Void
+
+    func updateNSView(_ v: NSView, context: Context) {
+        let c = context.coordinator
+        if c.reload != reload { c.reload = reload; c.start() }
+        if c.closePopup != closePopup { c.closePopup = closePopup; c.closeTopPopup() }
+    }
+
+    static func dismantleNSView(_ v: NSView, coordinator: Coordinator) { coordinator.tearDown() }
+
+    /// Safari's own description of itself: Sony's sign-in treats an unknown embedded browser differently.
+    static var userAgent: String {
+        let v = ["/Applications/Safari.app", "/System/Cryptexes/App/System/Applications/Safari.app"].lazy
+            .compactMap { Bundle(path: $0)?.infoDictionary?["CFBundleShortVersionString"] as? String }.first ?? "26.0"
+        return "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/\(v) Safari/605.1.15"
+    }
+
+    final class WeakScriptHandler: NSObject, WKScriptMessageHandler {
+        weak var target: Coordinator?
+        init(_ t: Coordinator) { target = t }
+        func userContentController(_ u: WKUserContentController, didReceive m: WKScriptMessage) { MainActor.assumeIsolated { target?.script(m.body) } }
+    }
+
+    @MainActor final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
+        let events: (Event) -> Void
+        weak var container: NSView?
+        var main: WKWebView?
+        private var popups: [WKWebView] = []
+        var reload = 0, closePopup = 0
         private var done = false
-        init(gotCode: @escaping (String) -> Void) { self.gotCode = gotCode }
+        private var reportedSonyError = false
+        init(events: @escaping (Event) -> Void) { self.events = events }
+
+        /// Watches Sony's page for its error message (it can appear without a new page loading) and reports the
+        /// message's error code if it shows one. Only the code leaves the page, never the page's text.
+        static let watchScript = """
+        (function(){ if (window.__nokWatch) return; window.__nokWatch = 1; var sent = false, t = 0;
+          function check(){ if (sent || !document.body) return; var s = document.body.innerText || '';
+            if (/something went wrong|an error (has )?occurred|unable to sign in/i.test(s)) { sent = true;
+              var m = s.match(/(?:error code|code)[:：\\s]*([A-Z0-9][A-Z0-9-]{2,15})/i);
+              window.webkit.messageHandlers.nokPSN.postMessage(m ? m[1] : ''); } }
+          new MutationObserver(function(){ clearTimeout(t); t = setTimeout(check, 400); })
+            .observe(document.documentElement, {childList: true, subtree: true, characterData: true});
+          check(); })();
+        """
+
+        func add(configuration: WKWebViewConfiguration) -> WKWebView {
+            let w = WKWebView(frame: container?.bounds ?? .zero, configuration: configuration)
+            w.autoresizingMask = [.width, .height]
+            w.customUserAgent = PSNWebView.userAgent
+            w.navigationDelegate = self
+            w.uiDelegate = self
+            container?.addSubview(w)
+            return w
+        }
+
+        func start() {
+            for p in popups { p.removeFromSuperview() }
+            popups = []
+            events(.popups(0))
+            done = false; reportedSonyError = false
+            PSNSignInLog.add("opening Sony's sign-in (en_US)")
+            main?.load(URLRequest(url: PlayStationAccount.signInURL))
+        }
+
+        func closeTopPopup() {
+            guard let p = popups.popLast() else { return }
+            p.removeFromSuperview()
+            events(.popups(popups.count))
+        }
+
+        func tearDown() {
+            main?.configuration.userContentController.removeScriptMessageHandler(forName: "nokPSN")
+            for w in popups + [main].compactMap({ $0 }) { w.stopLoading(); w.navigationDelegate = nil; w.uiDelegate = nil }
+        }
+
+        func script(_ body: Any) {
+            guard !reportedSonyError else { return }
+            reportedSonyError = true
+            let raw = (body as? String) ?? ""
+            let code = raw.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-") }) && !raw.isEmpty ? raw : nil
+            PSNSignInLog.add("Sony's page shows an error" + (code.map { " (code \($0))" } ?? "") + " on \(PSNSignInLog.page(main?.url))")
+            events(.sonyError(code.map { "code \($0)" }))
+        }
+
         func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void) {
-            if let url = action.request.url, let code = PlayStationAccount.code(fromRedirect: url) {
+            if let url = action.request.url, let r = PlayStationAccount.redirect(url) {
                 decisionHandler(.cancel)
-                if !done { done = true; gotCode(code) }
+                guard !done else { return }
+                switch r {
+                case .code(let c): done = true; events(.code(c))
+                case .refused(let why), .problem(let why): events(.refused(why))
+                case .empty: break
+                }
                 return
             }
             // Encrypted pages only (Sony's sign-in is all HTTPS): nothing typed here can go out unencrypted.
             if let scheme = action.request.url?.scheme?.lowercased(), scheme != "https", scheme != "about", scheme != "blob", scheme != "data" {
+                PSNSignInLog.add("blocked a non-HTTPS page (\(scheme))")
                 decisionHandler(.cancel)
                 return
             }
             decisionHandler(.allow)
         }
+
+        func webView(_ webView: WKWebView, decidePolicyFor response: WKNavigationResponse, decisionHandler: @escaping @MainActor (WKNavigationResponsePolicy) -> Void) {
+            if response.isForMainFrame, let http = response.response as? HTTPURLResponse, http.statusCode >= 400 {
+                PSNSignInLog.add("\(PSNSignInLog.page(http.url)) answered HTTP \(http.statusCode)")
+            }
+            decisionHandler(.allow)
+        }
+
+        func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) { if webView === main { events(.loading(true)) } }
+
+        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            if webView === main { events(.loading(false)) }
+            PSNSignInLog.add("showed \(PSNSignInLog.page(webView.url))")
+        }
+
+        func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { failed(webView, error) }
+        func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { failed(webView, error) }
+
+        private func failed(_ webView: WKWebView, _ error: Error) {
+            if webView === main { events(.loading(false)) }
+            let e = error as NSError
+            // Cancelled here (the redirect is caught before it loads) or replaced by the next page: not failures.
+            if e.code == NSURLErrorCancelled || (e.domain == "WebKitErrorDomain" && e.code == 102) { return }
+            PSNSignInLog.add("a page didn't load (\(e.domain) \(e.code))")
+            if webView === main, !done { events(.failedToLoad(e.localizedDescription)) }
+        }
+
+        func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+            PSNSignInLog.add("the page's web process stopped; reloading")
+            if webView === main { start() }
+        }
+
+        // Windows Sony opens (some sign-in steps do): shown over the page, closed when Sony closes them or with Back.
+        func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for action: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
+            let w = add(configuration: configuration)
+            popups.append(w)
+            PSNSignInLog.add("Sony opened a window (\(PSNSignInLog.page(action.request.url)))")
+            events(.popups(popups.count))
+            return w
+        }
+
+        func webViewDidClose(_ webView: WKWebView) {
+            if webView === main {
+                // Sony's own close button (its page is made for a pop-up window): start over rather than leave it blank.
+                PSNSignInLog.add("Sony's page closed itself; starting again")
+                start()
+                return
+            }
+            guard let i = popups.firstIndex(where: { $0 === webView }) else { return }
+            popups.remove(at: i).removeFromSuperview()
+            events(.popups(popups.count))
+        }
+
+        func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String, initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping @MainActor () -> Void) {
+            let a = NSAlert(); a.messageText = "PlayStation Network"; a.informativeText = message
+            if let w = webView.window { a.beginSheetModal(for: w) { _ in completionHandler() } } else { a.runModal(); completionHandler() }
+        }
+
+        func webView(_ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String, initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping @MainActor (Bool) -> Void) {
+            let a = NSAlert(); a.messageText = "PlayStation Network"; a.informativeText = message
+            a.addButton(withTitle: "OK"); a.addButton(withTitle: "Cancel")
+            if let w = webView.window { a.beginSheetModal(for: w) { completionHandler($0 == .alertFirstButtonReturn) } } else { completionHandler(a.runModal() == .alertFirstButtonReturn) }
+        }
+    }
+}
+
+/// Copies the end of Streams.log, cleaned so it's safe to post anywhere (Discord, GitHub, forums).
+struct StreamLogButton: View {
+    var title = "Copy Log"
+    @State private var copied = false
+    var body: some View {
+        Button {
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(StreamLog.shareableText(), forType: .string)
+            copied = true
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { copied = false }
+        } label: {
+            Label(copied ? "Copied" : title, systemImage: copied ? "checkmark" : "doc.on.doc")
+        }
+        .help("Copies what Nokcandu logged about signing in, finding consoles, registering and streams. Names, account IDs, codes, keys and internet addresses are taken out, so it's safe to post publicly, e.g. on Discord or GitHub.")
     }
 }
 
@@ -250,6 +610,7 @@ struct PlayStationHostSummary: View {
                         c.beginRegistration(f); c.showAdd = true
                     }
                     Spacer()
+                    StreamLogButton()
                     Button("Remove Console…", role: .destructive) { confirmRemove = true }.disabled(m.running?.hostID == host.id)
                 }
                 .confirmationDialog("Remove \(host.name)?", isPresented: $confirmRemove) {
@@ -585,6 +946,7 @@ struct PSNConsolesSheet: View {
     @State private var loading = false
     @State private var devices: [PlayStationPSNLink.Device]?
     @State private var error: String?
+    @State private var signInMode = PSNSignInSheet.Mode.here
     @State private var chosen: String?
 
     private var host: StreamHost? { hostID.flatMap { m.host($0) } }
@@ -595,7 +957,11 @@ struct PSNConsolesSheet: View {
             if !psn.signedIn {
                 Text("Sign in with the PlayStation Network account used on the console. Your password goes to Sony, not Nokcandu; Nokcandu keeps the sign-in Sony gives back (readable only by you) so each stream can ask PSN for the console.")
                     .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                Button("Sign In with PlayStation Network…") { signingIn = true }.buttonStyle(.borderedProminent)
+                HStack {
+                    Button("Sign In with PlayStation Network…") { signInMode = .here; signingIn = true }.buttonStyle(.borderedProminent)
+                    Button("Use Your Browser…") { signInMode = .browser; signingIn = true }
+                        .help("Sign in on Sony's page in your own browser (passkeys, two-step verification and password managers work there), then paste the address it ends on.")
+                }
             } else if loading {
                 HStack(spacing: 8) { ProgressView().controlSize(.small); Text("Asking PlayStation Network for your consoles…").foregroundStyle(.secondary) }
             } else if let devices {
@@ -607,7 +973,7 @@ struct PSNConsolesSheet: View {
                 }
                 Text("PSN doesn't list PS4s: choose the PS4 entry for one, and PSN finds it by the account.").font(.caption).foregroundStyle(.secondary)
             }
-            if let error { SettingNote(error, warning: true) }
+            if let error { HStack(alignment: .top) { SettingNote(error, warning: true); Spacer(); StreamLogButton() } }
             HStack {
                 if psn.signedIn, !loading { Button("Refresh") { load() } }
                 Spacer()
@@ -623,7 +989,7 @@ struct PSNConsolesSheet: View {
         .sheet(isPresented: $signingIn, onDismiss: {
             psn = PlayStationPSN.load()
             if psn.signedIn { load() }
-        }) { PSNSignInSheet() }
+        }) { PSNSignInSheet(mode: signInMode) }
     }
 
     private func row(_ d: PlayStationPSNLink.Device) -> some View {

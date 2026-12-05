@@ -30,6 +30,8 @@ import NokcanduRemotePlay
     @Published private(set) var found: [Found] = []
     @Published var registration: Registration?
     @Published var showAdd = false
+    /// macOS is stopping Nokcandu from reaching devices on the network (Local Network privacy turned off for it).
+    @Published private(set) var localNetworkBlocked = false
     /// The PSN account ID used last (8 bytes), so a second console doesn't need another sign-in. An identifier,
     /// not a secret: Sony's Remote Play apps show it.
     @Published var accountID: Data? = UserDefaults.standard.data(forKey: "playStationAccountID") {
@@ -53,9 +55,11 @@ import NokcanduRemotePlay
     /// stream (nothing extra on the network while playing).
     func start() {
         guard AppFeatures.current.contains(.streams), StreamsModel.shared.running == nil, discovery == nil else { return }
+        Self.discoveryLogState.reset()
         let ctx = Unmanaged.passRetained(DiscoveryContext(key: ""))
         contexts[""] = ctx
-        discovery = nk_ps_discovery_start(nil, Self.discovered, nil, ctx.toOpaque())
+        discovery = nk_ps_discovery_start(nil, Self.discovered, Self.discoveryLog, ctx.toOpaque())
+        if discovery == nil { StreamLog.shared.add("Remote Play: couldn't start looking for consoles on this network") }
         for h in StreamsModel.shared.library.hosts where h.isPlayStation { for a in h.candidates() { look(at: a) } }
     }
 
@@ -64,9 +68,12 @@ import NokcanduRemotePlay
         let a = address.trimmingCharacters(in: .whitespaces)
         guard !a.isEmpty, discovery != nil, manual[a] == nil else { return }
         let ctx = Unmanaged.passRetained(DiscoveryContext(key: a))
-        guard let d = nk_ps_discovery_start(a, Self.discovered, nil, ctx.toOpaque()) else { ctx.release(); return }
+        guard let d = nk_ps_discovery_start(a, Self.discovered, Self.discoveryLog, ctx.toOpaque()) else {
+            ctx.release(); StreamLog.shared.add("Remote Play: couldn't look for a console at \(a)"); return
+        }
         contexts[a] = ctx
         manual[a] = d
+        StreamLog.shared.add("Remote Play: looking for a console at \(a)")
     }
 
     func stop() {
@@ -94,6 +101,46 @@ import NokcanduRemotePlay
         }
     }
 
+    /// What the console search logs. It searches every half second, and on a Mac some network interfaces (AirDrop's,
+    /// VPNs, an unplugged Ethernet port) refuse broadcasts every time, so each distinct line is written once per visit
+    /// to Streams instead of filling the log. macOS's Local Network privacy shows as the main broadcast itself failing
+    /// with "No route to host" / "Operation not permitted" (a refused extra interface is normal and says nothing).
+    private final class DiscoveryLogState: @unchecked Sendable {
+        private let lock = NSLock()
+        private var seen = Set<String>()
+        private var lastError = ""
+        func reset() { lock.lock(); seen = []; lastError = ""; lock.unlock() }
+        /// Whether to write the line, and whether it shows the Mac blocking local network access.
+        func take(_ line: String, broadcast: Bool) -> (write: Bool, blocked: Bool) {
+            lock.lock(); defer { lock.unlock() }
+            let lower = line.lowercased()
+            var blocked = false
+            if lower.hasPrefix("discovery failed to send") { lastError = lower }
+            else if broadcast, lower.contains("failed to send ping for ps"), !lower.contains("extra") {
+                blocked = lastError.contains("no route to host") || lastError.contains("operation not permitted")
+            }
+            let write = seen.count < 100 && seen.insert(line).inserted
+            return (write, blocked)
+        }
+    }
+    private nonisolated static let discoveryLogState = DiscoveryLogState()
+
+    private nonisolated static let discoveryLog: nk_ps_log_fn = { ctx, _, line in
+        guard let line else { return }
+        let text = PlayStationLogPrivacy.redact(String(cString: line))
+        let broadcast = ctx.map { Unmanaged<DiscoveryContext>.fromOpaque($0).takeUnretainedValue().key.isEmpty } ?? false
+        let r = discoveryLogState.take(text, broadcast: broadcast)
+        if r.write { StreamLog.shared.add("Remote Play discovery: " + text + " (further repeats not logged)") }
+        if r.blocked {
+            DispatchQueue.main.async { MainActor.assumeIsolated {
+                if !PlayStationConsoles.shared.localNetworkBlocked {
+                    StreamLog.shared.add("Remote Play: macOS seems to block Nokcandu from the local network (the console search can't be sent)")
+                }
+                PlayStationConsoles.shared.localNetworkBlocked = true
+            } }
+        }
+    }
+
     private nonisolated static let discovered: nk_ps_discovery_fn = { ctx, consoles, count in
         guard let ctx else { return }
         let key = Unmanaged<DiscoveryContext>.fromOpaque(ctx).takeUnretainedValue().key
@@ -110,12 +157,17 @@ import NokcanduRemotePlay
     private func merge(_ list: [Found], from key: String) {
         guard contexts[key] != nil else { return }          // a looker that has since stopped
         bySource[key] = list
+        if !list.isEmpty { localNetworkBlocked = false }
         var all: [Found] = []
         // A console's own address answers best (it's asked directly), then broadcast.
         for source in bySource.keys.sorted(by: { a, b in a.isEmpty ? false : b.isEmpty ? true : a < b }) {
             for f in bySource[source] ?? [] where !all.contains(where: { $0.id == f.id || $0.address == f.address }) { all.append(f) }
         }
-        found = all.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        let sorted = all.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        for f in sorted where !found.contains(where: { $0.id == f.id && $0.state == f.state && $0.address == f.address }) {
+            StreamLog.shared.add("Remote Play: found \(f.name) (\(f.model) at \(f.address), \(f.state == 1 ? "on" : f.state == 2 ? "resting" : "not answering"), system \(f.systemVersion.isEmpty ? "?" : f.systemVersion))")
+        }
+        found = sorted
         // Saved consoles: status where every Streams view looks, and a new address followed.
         for h in StreamsModel.shared.library.hosts {
             guard let pc = h.playstation else { continue }
@@ -171,6 +223,8 @@ import NokcanduRemotePlay
         let target = Int32(nk_ps_target(r.console.ps5, r.console.systemVersion))
         let ctx = Unmanaged.passRetained(RegistContext(account: account))
         registContext = ctx
+        let fromSignIn = PlayStationPSN.load().accountIDBytes == account
+        StreamLog.shared.add("Remote Play: registering with \(r.console.name) (\(r.console.model) at \(r.console.address), \(r.console.stateText), system \(r.console.systemVersion.isEmpty ? "?" : r.console.systemVersion)); account ID \(fromSignIn ? "from the PSN sign-in" : "entered by hand"); console passcode \(console == 0 ? "not given" : "given")")
         regist = account.withUnsafeBytes { a in
             nk_ps_regist_start(r.console.address, false, target, a.bindMemory(to: UInt8.self).baseAddress, p, console, { ctx, result, reg in
                 guard let ctx else { return }
@@ -188,24 +242,38 @@ import NokcanduRemotePlay
                 DispatchQueue.main.async {
                     MainActor.assumeIsolated { PlayStationConsoles.shared.registered(result: result, keys: keys, mac: mac, nickname: nickname, target: Int(target)) }
                 }
-            }, { _, _, line in if let line { StreamLog.shared.add("Remote Play registration: " + String(cString: line)) } }, ctx.toOpaque())
+            }, { ctx, _, line in
+                guard let line else { return }
+                let text = PlayStationLogPrivacy.redact(String(cString: line))
+                if let ctx { Unmanaged<RegistContext>.fromOpaque(ctx).takeUnretainedValue().append(text) }
+                StreamLog.shared.add("Remote Play registration: " + text)
+            }, ctx.toOpaque())
         }
         if regist == nil { registered(result: 1, keys: nil, mac: "", nickname: "", target: 0) }
     }
 
     private final class RegistContext: @unchecked Sendable {
         let account: Data
+        private let lock = NSLock()
+        private var lines: [String] = []
         init(account: Data) { self.account = account }
+        func append(_ s: String) { lock.lock(); if lines.count < 200 { lines.append(s) }; lock.unlock() }
+        var logged: [String] { lock.lock(); defer { lock.unlock() }; return lines }
     }
 
     private func registered(result: Int32, keys: PlayStationKeys?, mac: String, nickname: String, target: Int) {
         // The registration's thread has finished (this ran after its callback): free it off the main thread.
         let old = regist, oldCtx = registContext
+        let logged = oldCtx?.takeUnretainedValue().logged ?? []
         regist = nil; registContext = nil
         DispatchQueue.global().async { if let old { nk_ps_regist_free(old) }; oldCtx?.release() }
         guard var r = registration else { return }
         guard result == 0, let keys else {
-            r.stage = result == 2 ? .entering : .failed("The console didn't accept the registration. Check the PIN (it changes each time Link Device opens, and expires after a few minutes), that the PSN account signed in here is a user on that console, and its passcode if it has one.")
+            if result != 2 {
+                let why = PlayStationRegistrationHelp.reason(fromLog: logged)
+                StreamLog.shared.add("Remote Play: registration failed" + (why.map { ": \($0)" } ?? " (no reason given by the console)"))
+                r.stage = .failed(why ?? "The console didn't accept the registration. Check the PIN (it changes each time Link Device opens, and expires after a few minutes), that the PSN account used here is a user on that console, and its passcode if it has one.")
+            } else { r.stage = .entering }
             registration = r
             return
         }

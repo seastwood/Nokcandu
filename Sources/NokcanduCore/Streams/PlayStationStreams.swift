@@ -195,7 +195,9 @@ public enum PlayStationAccount {
         c.queryItems = [
             .init(name: "service_entity", value: "urn:service-entity:psn"), .init(name: "response_type", value: "code"),
             .init(name: "client_id", value: clientID), .init(name: "redirect_uri", value: redirect), .init(name: "scope", value: scope),
-            .init(name: "request_locale", value: Locale.current.identifier.replacingOccurrences(of: "-", with: "_")),
+            // en_US as Sony's own Remote Play app and chiaki-ng ask: Sony's sign-in can stop with "Something went wrong"
+            // for a language/region pair it doesn't have (en_DE, or a Mac region override like en_US@rg=gbzzzz).
+            .init(name: "request_locale", value: "en_US"),
             .init(name: "ui", value: "pr"), .init(name: "service_logo", value: "ps"), .init(name: "layout_type", value: "popup"),
             .init(name: "smcid", value: "remoteplay"), .init(name: "prompt", value: "always"), .init(name: "PlatformPrivacyWs1", value: "minimal"),
             .init(name: "duid", value: duid),
@@ -204,26 +206,138 @@ public enum PlayStationAccount {
     }
     /// The code in Sony's redirect after signing in, if this is it.
     public static func code(fromRedirect url: URL) -> String? {
+        if case .code(let c)? = redirect(url) { return c }
+        return nil
+    }
+
+    /// What Sony's redirect page says: the sign-in's code, or why Sony stopped. Nil for any other address.
+    public static func redirect(_ url: URL) -> Pasted? {
         // Exactly Sony's redirect page (scheme, host and path), not merely an address that starts like it.
-        guard url.scheme == "https", url.host?.lowercased() == "remoteplay.dl.playstation.net", url.path == "/remoteplay/redirect" else { return nil }
-        return URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "code" }?.value.flatMap { $0.isEmpty ? nil : $0 }
+        guard url.scheme?.lowercased() == "https", url.host?.lowercased() == "remoteplay.dl.playstation.net", url.path == "/remoteplay/redirect" else { return nil }
+        let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+        func value(_ n: String) -> String? { items.first { $0.name == n }?.value.flatMap { $0.isEmpty ? nil : $0 } }
+        if let c = value("code") { return .code(c) }
+        if let e = value("error") {
+            let why = value("error_description") ?? e
+            return .refused(e == "access_denied" ? "The sign-in was cancelled." : "Sony stopped the sign-in: \(why).")
+        }
+        return .problem("That's the page after signing in, but its address has no code. Copy the whole address, all the way to the end.")
+    }
+
+    /// Something pasted after signing in with a browser.
+    public enum Pasted: Equatable, Sendable {
+        case empty
+        /// Sony's sign-in code, ready to use (once, within a few minutes).
+        case code(String)
+        /// Sony's redirect said why it stopped.
+        case refused(String)
+        /// Not usable, with what to do instead.
+        case problem(String)
+    }
+
+    /// Reads what the user pasted after signing in with a browser: the whole address of the page Sony leaves them on
+    /// (with or without "https://", in quotes or angle brackets), or just its code.
+    public static func pasted(_ text: String) -> Pasted {
+        let s = text.trimmingCharacters(in: .whitespacesAndNewlines.union(CharacterSet(charactersIn: "\"'`<>“”‘’")))
+        if s.isEmpty { return .empty }
+        let lower = s.lowercased()
+        if lower.contains("://") || lower.hasPrefix("remoteplay.") || lower.hasPrefix("www.") || lower.contains(".com/") || lower.contains(".net/") {
+            let withScheme = lower.contains("://") ? s : "https://" + s
+            guard let url = URL(string: withScheme.filter { !$0.isWhitespace }), let host = url.host?.lowercased() else {
+                return .problem("That isn't a whole address. Copy it again from the browser's address bar.")
+            }
+            if let r = redirect(url) { return r }
+            if host.hasSuffix("sonyentertainmentnetwork.com") || host.hasSuffix("sony.com") || host.hasSuffix("playstation.com") {
+                return .problem("That's Sony's sign-in page itself. Finish signing in first, then copy the address of the page the browser lands on (it starts with remoteplay.dl.playstation.net).")
+            }
+            return .problem("That address isn't from Sony's sign-in. After signing in, the browser lands on remoteplay.dl.playstation.net; copy that page's address.")
+        }
+        // Just the code.
+        if s.count >= 4, s.count <= 512, s.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || "._~-".contains($0)) }) { return .code(s) }
+        return .problem("That doesn't look like the page's address. Copy the whole address from the browser's address bar.")
     }
     /// The account ID from Sony's numeric user ID: the number as 8 bytes, least significant first.
     public static func bytes(userID: String) -> Data? {
         guard let n = UInt64(userID.trimmingCharacters(in: .whitespaces)), n != 0 else { return nil }
         return withUnsafeBytes(of: n.littleEndian) { Data($0) }
     }
-    /// An account ID typed or pasted as base64 (as chiaki-ng and other Remote Play apps show it).
-    public static func bytes(_ base64: String) -> Data? {
-        guard let d = Data(base64Encoded: base64.trimmingCharacters(in: .whitespacesAndNewlines)), d.count == 8, d != Data(count: 8) else { return nil }
-        return d
+    /// An account ID typed or pasted, in any form `entry` reads.
+    public static func bytes(_ text: String) -> Data? {
+        if case .valid(let d) = entry(text) { return d }
+        return nil
+    }
+
+    /// What a typed or pasted account ID is.
+    public enum Entry: Equatable, Sendable {
+        case empty
+        case valid(Data)
+        /// Not an account ID, with why and what to do.
+        case problem(String)
+    }
+
+    static let example = "x5/Ab0xnI3w="
+
+    /// Reads an account ID however people find it written: base64 as chiaki-ng and other Remote Play apps and
+    /// websites show it (with or without the closing "=", or in URL-safe form, with stray spaces or quotes), Sony's
+    /// numeric user ID, or the 16-character hexadecimal form some tools show. Anything else gets a reason the user
+    /// can act on: most often an online ID (the PSN name), which Remote Play can't use.
+    public static func entry(_ text: String) -> Entry {
+        let s = text.trimmingCharacters(in: .whitespacesAndNewlines.union(CharacterSet(charactersIn: "\"'`“”‘’")))
+        if s.isEmpty { return .empty }
+        let compact = s.filter { !$0.isWhitespace }
+        func checked(_ d: Data) -> Entry {
+            d == Data(count: 8) ? .problem("That's all zeros, which isn't anyone's account. Use Sign In above to get the right ID.") : .valid(d)
+        }
+        let digits = compact.allSatisfy { $0.isASCII && $0.isNumber }
+        // Sony's numeric user ID (19 or 20 digits as Sony shows them; base64 is never this long for 8 bytes).
+        if digits && compact.count >= 13 {
+            guard let d = bytes(userID: compact) else { return .problem("That number is too large to be a PSN user ID. Check it was copied whole.") }
+            return checked(d)
+        }
+        // Hexadecimal, as some tools show the ID (least significant byte first once converted, like the numeric one).
+        if compact.count == 16, compact.allSatisfy(\.isHexDigit), compact.contains(where: \.isLetter), let n = UInt64(compact, radix: 16) {
+            return checked(withUnsafeBytes(of: n.littleEndian) { Data($0) })
+        }
+        if let d = base64(compact) {
+            if d.count == 8 { return checked(d) }
+            if !looksLikeOnlineID(compact) {
+                return .problem("That's \(d.count) byte\(d.count == 1 ? "" : "s") once decoded; an account ID is 8: 12 characters ending in =, like \(example). Check it was copied whole.")
+            }
+        }
+        if looksLikeOnlineID(compact) {
+            return .problem("That looks like an online ID (the PSN name people see). Remote Play needs the account ID instead, a code like \(example). Sign In above fills it in for you.")
+        }
+        return .problem("That isn't an account ID. It's 12 characters ending in =, like \(example), or Sony's long numeric user ID. Sign In above fills it in for you.")
+    }
+
+    /// PSN online IDs: 3–16 letters, digits, hyphens and underscores, starting with a letter.
+    static func looksLikeOnlineID(_ s: String) -> Bool {
+        (3...16).contains(s.count) && s.first?.isLetter == true && s.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_") }
+    }
+
+    /// Base64, standard or URL-safe, with or without padding. For 8 bytes (11 characters before "="), the last
+    /// character carries only 4 bits, so one whose low bits are set (most of an online ID's last letters) isn't base64
+    /// of 8 bytes at all.
+    static func base64(_ s: String) -> Data? {
+        var t = s.replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
+        while t.hasSuffix("=") { t.removeLast() }
+        guard !t.isEmpty, t.count % 4 != 1, t.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "+" || $0 == "/") }) else { return nil }
+        let alphabet = Array("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/")
+        if let last = t.last, let v = alphabet.firstIndex(of: last) {
+            if t.count % 4 == 3, v & 0b11 != 0 { return nil }
+            if t.count % 4 == 2, v & 0b1111 != 0 { return nil }
+        }
+        t += String(repeating: "=", count: (4 - t.count % 4) % 4)
+        return Data(base64Encoded: t)
     }
     /// Signs in with the code from the redirect, reads the account's ID, and keeps the sign-in (in psn.json) for
     /// Remote Play over the internet. Returns the account ID. Sony's requests, as its own Remote Play app makes them.
     public static func accountID(code: String, session: URLSession = .shared, file: URL = PlayStationPSN.file) async throws -> Data {
         let tokens: (access: String?, refresh: String?, expires: Date?)
         do { tokens = try await self.tokens(form: [.init(name: "grant_type", value: "authorization_code"), .init(name: "code", value: code)], session: session) }
-        catch is SignInRefused { throw NokError("PlayStation Network didn't accept the sign-in. Try signing in again.") }
+        catch let r as SignInRefused {
+            throw NokError("Sony didn't accept the sign-in code (HTTP \(r.status)). Each code works once, for a few minutes: sign in again.")
+        }
         guard let access = tokens.access else { throw NokError("PlayStation Network didn't accept the sign-in. Try signing in again.") }
         let id = try await accountID(accessToken: access, session: session)
         var psn = PlayStationPSN.load(from: file)
@@ -262,7 +376,7 @@ public enum PlayStationAccount {
         return access
     }
 
-    struct SignInRefused: Error {}
+    struct SignInRefused: Error { var status = 0 }
 
     /// Sony's token request (a code from the sign-in, or a refresh token).
     private static func tokens(form items: [URLQueryItem], session: URLSession) async throws -> (access: String?, refresh: String?, expires: Date?) {
@@ -275,7 +389,7 @@ public enum PlayStationAccount {
         token.httpBody = (form.percentEncodedQuery ?? "").replacingOccurrences(of: "+", with: "%2B").data(using: .utf8)
         let (data, response) = try await session.data(for: token)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-        if status == 400 || status == 401 { throw SignInRefused() }
+        if status == 400 || status == 401 { throw SignInRefused(status: status) }
         guard status == 200, let json = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             throw NokError("PlayStation Network didn't answer the sign-in (\(status)). Try again in a moment.")
         }
@@ -289,9 +403,9 @@ public enum PlayStationAccount {
         info.setValue(basicAuth, forHTTPHeaderField: "Authorization")
         info.setValue("application/json", forHTTPHeaderField: "Content-Type")
         let (data2, response2) = try await session.data(for: info)
-        guard (response2 as? HTTPURLResponse)?.statusCode == 200,
-              let json2 = try JSONSerialization.jsonObject(with: data2) as? [String: Any] else {
-            throw NokError("Couldn't read your PlayStation Network account. Try signing in again.")
+        let status2 = (response2 as? HTTPURLResponse)?.statusCode ?? 0
+        guard status2 == 200, let json2 = try JSONSerialization.jsonObject(with: data2) as? [String: Any] else {
+            throw NokError("Signed in, but Sony didn't give the account's details (HTTP \(status2)). Try signing in again.")
         }
         let user = (json2["user_id"] as? String) ?? (json2["user_id"] as? NSNumber)?.stringValue ?? ""
         guard let id = bytes(userID: user) else { throw NokError("PlayStation Network didn't give an account ID.") }
@@ -415,5 +529,43 @@ extension StreamLibrary {
         hosts.append(h)
         profiles.append(StreamProfile.playStationAway(hostID: h.id, ps5: ps5))
         return h.id
+    }
+}
+
+/// Why a registration failed, in words the user can act on, from what the Remote Play library logged during it
+/// (the console's own reason code where it sent one). Nil when nothing specific is known.
+public enum PlayStationRegistrationHelp {
+    public static func reason(fromLog lines: [String]) -> String? {
+        let text = lines.joined(separator: "\n").lowercased()
+        if let r = text.range(of: "application reason: 0x") {
+            let code = String(text[r.upperBound...].prefix(while: \.isHexDigit))
+            switch code {
+            case "80108b02":
+                return "The console doesn't know this PSN account. Use the account of a user on that console (it must have signed in to PSN on the console at least once). If you typed the account ID, check it's that user's."
+            case "80108b09":
+                return "The console didn't accept the PIN. It changes every time Link Device opens and lasts a few minutes: open Link Device again and type the new one."
+            case "80108b10":
+                return "Remote Play is already in use on the console (another device is connected). End it there, then try again."
+            case "80108b11":
+                return "The console and Nokcandu don't agree on the Remote Play version. Update the console's system software; if it's already current, please report it."
+            case "80108b15":
+                return "Remote Play stopped on the console. Restart the console, then try again."
+            default:
+                return "The console refused the registration (reason 0x\(code)). Open Link Device again for a fresh PIN and check the account."
+            }
+        }
+        if text.contains("refused the registration search") {
+            return "The console wasn't waiting for a device. Keep its Link Device screen (with the PIN) open while you press Register."
+        }
+        if text.contains("operation not permitted") || text.contains("no route to host") {
+            return "macOS blocked Nokcandu from reaching devices on your network. Turn on Nokcandu in System Settings › Privacy & Security › Local Network, then try again."
+        }
+        if text.contains("timed out waiting for search response") || text.contains("failed to connect") || text.contains("tried all addresses") {
+            return "The console didn't answer. Check it's on (not resting), on the same network as this Mac (no VPN or guest Wi-Fi in between), and that its Link Device screen is open."
+        }
+        if text.contains("received http code 403") || text.contains("received http code 401") {
+            return "The console didn't accept the PIN or the account. Open Link Device again for a fresh PIN, and check it's the account of a user on that console."
+        }
+        return nil
     }
 }

@@ -75,6 +75,12 @@ Each stage is tested on the real PS5 with a DualSense, USB and Bluetooth, before
 - Internet sessions (December 4): `RemotePlayLibraryTests` on the Mac: curl reports `ws`/`wss` and Mbed TLS, the Mac's roots load, json-c pointers and the poll event loop work (`nk_ps_selftest_psn`); a real HTTPS request to Sony's sign-in server (`auth.api.sonyentertainmentnetwork.com`) is trusted through the Mac's roots and a self-signed server is refused (`nk_ps_selftest_https`); a bad token fails cleanly; a cancelled connection and a session given an unopened connection free everything. On Linux (VM): the whole PSN path built with `-Werror=implicit-function-declaration`, 24 concurrent HTTPS requests through the Mbed TLS curl from 8 threads, and the cancel/refuse paths under AddressSanitizer with no leaks (after fixing upstream's `chiaki_holepunch_session_fini` leak). `PlayStationStreamsTests`: the PSN sign-in kept owner-only with this Mac's device ID (kept across sign-out), token expiry, the sign-in URL's `duid`, linking adds one Away profile, consoles added from PSN only.
 - **Not verified yet (needs a PS5/PS4 and a PSN account)**: the PSN sign-in's token working for internet sessions (it now asks with `duid`), the account's console list, hole punching through real routers, the PSN registration each internet session makes, latency over the internet. Also: registration, waking, the stream itself (picture, sound, HDR), controller input (buttons, sticks, touchpad, motion), rumble, adaptive triggers, USB DualSense haptics, microphone, the on-screen keyboard, the login passcode prompt, latency. These are the pre-release's checklist.
 
+## Setup and troubleshooting (0.16.0-beta.3)
+
+- Sign-in: Sony's page in Nokcandu (Safari user agent, `en_US`, Sony's pop-ups shown, its error page noticed) or **Use Your Browser** (paste the redirect address back; Nokcandu continues on paste). Typed account IDs in any common form, with a reason when it isn't one.
+- Registration failures say why (the console's reason code). A Local Network warning with a button to the setting when macOS blocks the console search.
+- **Copy Log** (Add PlayStation, console page, sign-in errors) and Stream › Copy Stream Log: Streams.log cleaned so it can be posted publicly; see engineering-learnings (December 4, 2026).
+
 ## Not built yet
 
 - DualSense haptics over Bluetooth (played as rumble for now).

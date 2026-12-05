@@ -585,9 +585,29 @@ final class StreamLog: @unchecked Sendable {
         #endif
     }
     private func writeRepeat(_ s: String, count: Int) { write(count < 3 ? s : "\(s) (×\(count))") }
+    private static let identity = ShareableLog.Identity.current
+    /// Names people gave their computers and consoles (saved hosts, hosts found on the network): taken out of the log
+    /// too, since they can carry a person's name. Sony's default console names (PS5-123) say nothing and stay.
+    private static let namesLock = NSLock()
+    nonisolated(unsafe) private static var names = Set<String>()
+    static func privateNames(_ more: [String]) {
+        let add = more.map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { $0.count >= 3 && $0.range(of: #"^PS[45]-[0-9]+$"#, options: .regularExpression) == nil }
+            .filter { !["sunshine", "apollo", "desktop", "localhost", "steam", "windows", "linux", "playstation", "ps5", "ps4"].contains($0.lowercased()) }
+        namesLock.lock(); names.formUnion(add); namesLock.unlock()
+    }
+    static var identityWithNames: ShareableLog.Identity {
+        namesLock.lock(); defer { namesLock.unlock() }
+        var i = identity
+        i.otherNames = names.sorted { $0.count > $1.count }      // longer first, so a name inside another goes with it
+        return i
+    }
     private func write(_ s: String) {
-        let line = "\(ISO8601DateFormatter().string(from: Date())) \(s)\n"
+        let date = ISO8601DateFormatter().string(from: Date())
         fileQueue.async {
+            // Safe to share as written: personal details are taken out of every line before it reaches the file.
+            StreamLog.retireUncleanedLogs()
+            let line = "\(date) \(ShareableLog.cleanLine(s, identity: StreamLog.identityWithNames))\n"
             let url = StreamLog.file
             try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
             if let h = try? FileHandle(forWritingTo: url) {
@@ -604,6 +624,45 @@ final class StreamLog: @unchecked Sendable {
             } else { try? Data(line.utf8).write(to: url) }
         }
     }
+    /// Logs written before lines were cleaned as they're written are removed once (they may hold personal details).
+    private static var retired = false
+    private static func retireUncleanedLogs() {
+        guard !retired else { return }
+        retired = true
+        let key = "streamsLogCleanedV2"
+        guard !UserDefaults.standard.bool(forKey: key) else { return }
+        for name in ["Streams.log", "Streams.previous.log"] {
+            try? FileManager.default.removeItem(at: file.deletingLastPathComponent().appendingPathComponent(name))
+        }
+        UserDefaults.standard.set(true, forKey: key)
+    }
+
+    /// The log's end, ready to post anywhere: a header saying what this is, then the last lines of Streams.log,
+    /// each cleaned again (whatever wrote them).
+    static func shareableText(maxLines: Int = 400) -> String {
+        var body = ""
+        StreamLog.shared.fileQueue.sync {
+            retireUncleanedLogs()
+            if let h = try? FileHandle(forReadingFrom: file) {
+                let size = (try? h.seekToEnd()) ?? 0
+                try? h.seek(toOffset: size > 300_000 ? size - 300_000 : 0)
+                body = String(decoding: h.readDataToEndOfFile(), as: UTF8.self)
+                try? h.close()
+            }
+        }
+        var lines = body.split(separator: "\n", omittingEmptySubsequences: true).map(String.init)
+        if body.count >= 300_000, !lines.isEmpty { lines.removeFirst() }   // the first line may be cut in half
+        lines = Array(lines.suffix(maxLines))
+        let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?"
+        let header = [
+            "Nokcandu \(version) · macOS \(ProcessInfo.processInfo.operatingSystemVersionString) · \(ProblemReport.machine())",
+            "Streams log (sign-in, finding consoles, registering, streams). Personal details removed: safe to share.",
+            "",
+        ]
+        let text = lines.isEmpty ? "(Nothing logged yet. Try the step that fails, then copy the log again.)" : lines.joined(separator: "\n")
+        return ShareableLog.clean((header + [text]).joined(separator: "\n"), identity: identityWithNames)
+    }
+
     var text: String { lock.lock(); defer { lock.unlock() }; return lines.joined(separator: "\n") }
     func clear() { lock.lock(); lines.removeAll(); lock.unlock(); add("— new stream —") }
 }

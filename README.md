@@ -1,3 +1,5 @@
+<p align="center"><img src="Resources/AppIcon.png" width="160" alt="Nokcandu icon: a Roman cornu wrapped around a controller"></p>
+
 # Nokcandu
 
 **A controller remapper, game-streaming client and Windows game launcher for Apple silicon Macs, in one app.**

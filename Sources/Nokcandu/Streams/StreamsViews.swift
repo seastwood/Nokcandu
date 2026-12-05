@@ -867,6 +867,12 @@ struct StreamCommands: View {
         Button("End Stream") { m.endStream(quitApp: false) }.disabled(m.running == nil)
             .keyboardShortcut("q", modifiers: [.control, .option, .shift])
         Button("End App on Host") { m.endStream(quitApp: true) }.disabled(m.running == nil)
+        Divider()
+        Button("Copy Stream Log (Safe to Share)") {
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(StreamLog.shareableText(), forType: .string)
+        }
+        Button("Show Stream Log in Finder") { NSWorkspace.shared.activateFileViewerSelecting([StreamLog.file]) }
     }
 }
 

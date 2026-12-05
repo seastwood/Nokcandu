@@ -7,7 +7,7 @@ import NokcanduCore
 @MainActor final class StreamsModel: ObservableObject {
     static let shared = StreamsModel()
 
-    @Published private(set) var library = StreamLibrary.load()
+    @Published private(set) var library = StreamLibrary.load() { didSet { StreamLog.privateNames(library.hosts.map(\.name)) } }
     @Published var selectedHost: String?
     @Published var selectedProfile: String?
     @Published private(set) var status: [String: HostStatus] = [:]
@@ -70,6 +70,7 @@ import NokcanduCore
     private var refreshTimer: Timer?
 
     private init() {
+        StreamLog.privateNames(library.hosts.map(\.name))
         StreamClient.log = { StreamLog.shared.add($0) }
         StreamMetalRenderer.log = { StreamLog.shared.add($0) }
         selectedHost = library.hosts.first?.id
@@ -324,6 +325,7 @@ import NokcanduCore
                         let m = StreamsModel.shared
                         m.resolving.removeAll { $0 === c }
                         if !m.discovered.contains(where: { $0.address == address }) {
+                            StreamLog.privateNames([name])
                             StreamLog.shared.add("Found \(name) on this network at \(address)")
                             m.discovered.append(Discovered(name: name, address: address))
                         }
