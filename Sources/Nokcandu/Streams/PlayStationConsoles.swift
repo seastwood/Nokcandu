@@ -263,7 +263,8 @@ import NokcanduRemotePlay
 
     private func registered(result: Int32, keys: PlayStationKeys?, mac: String, nickname: String, target: Int) {
         // The registration's thread has finished (this ran after its callback): free it off the main thread.
-        let old = regist, oldCtx = registContext
+        nonisolated(unsafe) let old = regist   // freed once, off the main thread, after nothing else holds it
+        let oldCtx = registContext
         let logged = oldCtx?.takeUnretainedValue().logged ?? []
         regist = nil; registContext = nil
         DispatchQueue.global().async { if let old { nk_ps_regist_free(old) }; oldCtx?.release() }
@@ -294,7 +295,8 @@ import NokcanduRemotePlay
     }
 
     private func cancelRegistrationRequest() {
-        let old = regist, oldCtx = registContext
+        nonisolated(unsafe) let old = regist   // freed once, off the main thread, after nothing else holds it
+        let oldCtx = registContext
         regist = nil; registContext = nil
         if old != nil || oldCtx != nil { DispatchQueue.global().async { if let old { nk_ps_regist_free(old) }; oldCtx?.release() } }
     }

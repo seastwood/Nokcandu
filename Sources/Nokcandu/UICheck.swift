@@ -133,6 +133,7 @@ enum UICheck {
         return [
             ("stream profile page", AnyView(StreamProfileEditor(profile: stream, host: host))),
             ("controller profile editor", AnyView(ControllerProfileEditor(profile: pad, own: false, gameName: "", all: [pad], embedded: true) { _ in })),
+            ("PlayStation risk notice", AnyView(PlayStationRiskNotice(onCancel: {}))),
         ]
     }
 

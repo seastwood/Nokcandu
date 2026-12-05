@@ -2,6 +2,17 @@
 
 Started December 4, 2026, for after 0.15.10 (first pre-release: 0.16.0-beta.1). Status: **stages 1–5 built (stage 5, Remote Play over the internet, on December 4); not yet verified with a console** (see Verification).
 
+## Sony's terms and the risk to users (December 5, 2026)
+
+Reviewed after the Xbox work was scrapped over Microsoft's terms (docs/xbox-cloud-gaming.md, section 11). Sony has no public programme for third-party Remote Play clients, and its terms don't mention them. But:
+
+- The PS5 System Software License Agreement forbids using "unauthorized … software with System Software" and tools that get around its authentication, and forbids reverse engineering the system software.
+- The PSN Terms of Service (§10.3, §10.6) forbid reverse engineering Content and circumventing encryption or security, and §12.2 lets Sony restrict, suspend or terminate an account *and the console*, with or without notice, on a reasonable belief of a violation.
+- PSN sign-in and Remote Play over the internet use Sony's servers with **Sony's own PS Remote Play app client ID and secret** (`PlayStationAccount.clientID`/`clientSecret`), as chiaki-ng does. That identity can't be replaced without Sony's approval; it's the riskiest part.
+- Home-network streaming with a typed account ID never contacts Sony's servers. It's still a reimplemented protocol, so it isn't clearly within the licence either, but it's the lowest-risk way to use the feature.
+
+Decision (Seth, December 5): keep PlayStation streams, with clear warnings. Nokcandu shows a one-time notice (`PlayStationRisk`, acknowledged in the `playstationRiskAcknowledged` default) before the first console is added, and on a console's page for anyone who added one before the notice existed. Every place that talks to Sony's servers (sign-in, Add from PlayStation Network, Over the internet) carries a short note. Revisit if Sony publishes terms for third-party clients or starts acting against them.
+
 ## Goal
 
 A PS5 (or PS4) as a stream host beside Sunshine hosts, with everything Sony's Remote Play protocol can carry, and Nokcandu's controller profiles working in full. Because Nokcandu sends the controller state over the network itself, profiles, layers, gyro to stick and every controller Nokcandu reads (Steam Controller, Switch Pro, DS4, Xbox…) reach the console as a DualSense. No macOS virtual controller is involved, so Apple's virtual-device entitlement isn't needed.

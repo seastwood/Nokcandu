@@ -6,6 +6,42 @@ import NokcanduRemotePlay
 import SwiftUI
 import WebKit
 
+// MARK: Risk notice
+
+/// Nokcandu's Remote Play isn't Sony's, and Sony's terms let it act against an account or console. Shown once, before
+/// the first console is added (and on a console's page for anyone who added one before the notice existed).
+enum PlayStationRisk {
+    static let key = "playstationRiskAcknowledged"
+    static let title = "Before you use PlayStation Remote Play"
+    static let summary = "Nokcandu's Remote Play isn't made, endorsed or approved by Sony. It's an independent, open-source reimplementation (from chiaki-ng). Sony's PS5 System Software License Agreement doesn't allow unauthorized software to be used with the console, and Sony can restrict, suspend or ban a PlayStation Network account, and the console itself, for breaking its terms, with or without notice."
+    static let psn = "Signing in to PlayStation Network and streaming over the internet carry the most risk: they use Sony's servers, and Nokcandu identifies itself to them as Sony's own PS Remote Play app. Streaming only on your home network, with your account ID typed in instead of signing in, never contacts Sony's servers."
+    static let closing = "Use it only if you accept that risk."
+    /// Short note beside each part that talks to Sony's servers.
+    static let serverNote = "Uses Sony's servers as Sony's own PS Remote Play app, which Sony hasn't approved for other apps. This carries more risk to your PSN account and console than streaming on your home network."
+}
+
+struct PlayStationRiskNotice: View {
+    var onCancel: (() -> Void)?
+    @AppStorage(PlayStationRisk.key) private var acknowledged = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Label(PlayStationRisk.title, systemImage: "exclamationmark.triangle.fill").font(.headline).foregroundStyle(.orange)
+            ForEach([PlayStationRisk.summary, PlayStationRisk.psn, PlayStationRisk.closing], id: \.self) {
+                Text($0).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            HStack {
+                Spacer()
+                if let onCancel { Button("Cancel", action: onCancel).keyboardShortcut(.cancelAction) }
+                Button("I Understand") { acknowledged = true }.buttonStyle(.borderedProminent)
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 10).fill(Color.orange.opacity(0.1)))
+    }
+}
+
 // MARK: Adding a console
 
 struct AddPlayStationSheet: View {
@@ -20,10 +56,14 @@ struct AddPlayStationSheet: View {
     @State private var typedAccount = ""
     @State private var showTyped = false
     @State private var fromPSN = false
+    @AppStorage(PlayStationRisk.key) private var riskAcknowledged = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            if let r = c.registration { registrationView(r) } else { chooser }
+            if !riskAcknowledged {
+                Text("Add a PlayStation").font(.title2.bold())
+                PlayStationRiskNotice(onCancel: { if c.registration != nil { c.cancelRegistration() }; dismiss() })
+            } else if let r = c.registration { registrationView(r) } else { chooser }
         }
         .padding(24)
         .frame(width: 500)
@@ -84,6 +124,7 @@ struct AddPlayStationSheet: View {
             Text("Away from the console?").font(.headline)
             Text("Add it from your PlayStation Network account and stream over the internet. No port forwarding: PSN introduces this Mac and the console, and the stream goes directly between them.")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            SettingNote(PlayStationRisk.serverNote, warning: true)
             Button("Add from PlayStation Network…") { fromPSN = true }
             HStack { StreamLogButton(); Spacer(); Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction) }
         }
@@ -135,6 +176,7 @@ struct AddPlayStationSheet: View {
                         } else {
                             Text("Sign in with the account you use on this console. Your password goes to Sony, not Nokcandu. Nokcandu keeps the account's ID (what Remote Play links to) and the sign-in Sony gives back, readable only by you, for Remote Play over the internet.")
                                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                            SettingNote("Signing in uses Sony's servers as Sony's own PS Remote Play app, which Sony hasn't approved for other apps, so it carries more risk to your PSN account and console. Streaming only on your home network doesn't need it: enter the account ID instead.", warning: true)
                             HStack {
                                 Button("Sign In with PlayStation Network…") { signInMode = .here; signingIn = true }.buttonStyle(.borderedProminent)
                                 Button("Use Your Browser…") { signInMode = .browser; signingIn = true }
@@ -589,6 +631,7 @@ struct PlayStationHostSummary: View {
     @ObservedObject var m = StreamsModel.shared
     @ObservedObject var c = PlayStationConsoles.shared
     @State private var confirmRemove = false
+    @AppStorage(PlayStationRisk.key) private var riskAcknowledged = false
 
     var body: some View {
         let found = c.console(for: host)
@@ -617,6 +660,7 @@ struct PlayStationHostSummary: View {
                     Button("Remove Console and Its Stream Profiles", role: .destructive) { m.removeHost(host.id) }
                 } message: { Text("Its stream profiles and Remote Play keys are removed. To use it again, add it and register again.") }
                 if !host.isPaired { SettingNote("Register this Mac with \(host.name) to stream.", warning: true) }
+                if !riskAcknowledged { PlayStationRiskNotice() }
                 StreamQuietNotice()
                 StreamWiFiNotice()
                 SettingsSection(title: "Console") {
@@ -760,6 +804,7 @@ struct PlayStationInternetSection: View {
     var body: some View {
         let console = host.playstation
         SettingsSection(title: "Over the internet", info: "Stream from this console anywhere: PlayStation Network introduces this Mac and the console, then both open a path through their routers and the stream goes directly between them. No port forwarding. Use a stream profile whose Connection is Over the internet (or Automatic, which goes over the internet when the console isn't on this network).") {
+            SettingNote(PlayStationRisk.serverNote, warning: true)
             if psn.signedIn {
                 LabeledContent("PlayStation Network") {
                     HStack {

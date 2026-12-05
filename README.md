@@ -52,7 +52,7 @@
 - **Steam Controller (2015 and 2026), read directly:** both trackpads (mouse, trackball, stick, mouse-like stick, scroll wheel, zones), back grips, gyro and haptics. No Steam needed.
 - **Emulated controllers:** present any controller as an Xbox, DualShock 4 or Switch Pro Controller, with your mappings applied.
 - **Streaming client** for Sunshine, Apollo and GameStream hosts: H.264, HEVC and AV1 up to 120 fps, your controller profile, keyboard, mouse and Mac microphone sent to the PC.
-- **PlayStation streams:** play your PS5 or PS4 with Remote Play, at home or over the internet (no port forwarding), with your controller profiles sent as a DualSense, adaptive triggers, haptics and voice chat.
+- **PlayStation streams:** play your PS5 or PS4 with Remote Play, at home or over the internet (no port forwarding), with your controller profiles sent as a DualSense, adaptive triggers, haptics and voice chat. Not made or approved by Sony: Sony's terms allow it to act against a PSN account or console for unauthorized software, so use it at your own risk (signing in to PSN and playing over the internet carry the most).
 - **Windows games as Mac apps (experimental),** built on Wine: install from a disc, installer, folder, Steam, GOG, Epic, Amazon or Battle.net, keep them on an external drive, and fix them with one click.
 
 ## How the remapper works
