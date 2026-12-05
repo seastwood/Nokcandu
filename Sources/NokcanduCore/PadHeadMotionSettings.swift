@@ -13,6 +13,19 @@ public struct PadHeadMotionSettings: Codable, Hashable, Sendable {
         public var title: String { switch self { case .mouse: "Mouse"; case .leftStick: "Left stick mappings"; case .rightStick: "Right stick mappings"; case .directions: "Its own directions (radial menu)" } }
     }
     public var output: Output
+    /// Where head motion comes from: the Mac's headphones (AirPods and the like), or opentrack-format UDP from a
+    /// phone app (SmoothTrack and others), opentrack itself or another head tracker.
+    public enum Source: String, Codable, CaseIterable, Sendable {
+        case headphones, openTrack
+        public var title: String { switch self { case .headphones: "AirPods / headphones"; case .openTrack: "opentrack UDP (phone app or opentrack)" } }
+    }
+    public var source: Source = .headphones
+    /// The UDP port opentrack-format packets arrive on (opentrack's own default is 4242).
+    public var udpPort: Int = 4242
+    /// Response curve: 1 is linear; higher makes small head motions finer and large ones bigger.
+    public var curve: Double = 1
+    /// Adaptive smoothing (One Euro filter) instead of plain smoothing: steady when still, no lag on quick turns.
+    public var adaptive: Bool = false
     /// Radians from center to full stick deflection.
     public var stickRange: Double
     public var activation: Activation
@@ -39,7 +52,7 @@ public struct PadHeadMotionSettings: Codable, Hashable, Sendable {
         self.included = included; self.enabled = enabled; self.sensitivity = sensitivity; self.smoothing = smoothing
         self.deadZone = deadZone; self.invertX = invertX; self.invertY = invertY
     }
-    private enum CodingKeys: String, CodingKey { case included, enabled, sensitivity, smoothing, deadZone, invertX, invertY, activation, activationButton, activationLayer, output, stickRange, sectors, selectAt, settleTime }
+    private enum CodingKeys: String, CodingKey { case included, enabled, sensitivity, smoothing, deadZone, invertX, invertY, activation, activationButton, activationLayer, output, stickRange, sectors, selectAt, settleTime, source, udpPort, curve, adaptive }
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         self.init(included: try c.decodeIfPresent(Bool.self, forKey: .included) ?? true,
@@ -57,6 +70,10 @@ public struct PadHeadMotionSettings: Codable, Hashable, Sendable {
         sectors = (try? c.decodeIfPresent(Int.self, forKey: .sectors)).flatMap { $0 } == 8 ? 8 : 4
         settleTime = (try? c.decodeIfPresent(Double.self, forKey: .settleTime)).flatMap { $0 }.map { min(20, max(0.5, $0)) }
         selectAt = min(0.95, max(0.1, (try? c.decodeIfPresent(Double.self, forKey: .selectAt)).flatMap { $0 } ?? 0.5))
+        source = (try? c.decodeIfPresent(Source.self, forKey: .source)).flatMap { $0 } ?? .headphones
+        udpPort = (try? c.decodeIfPresent(Int.self, forKey: .udpPort)).flatMap { $0 } ?? 4242
+        curve = (try? c.decodeIfPresent(Double.self, forKey: .curve)).flatMap { $0 } ?? 1
+        adaptive = (try? c.decodeIfPresent(Bool.self, forKey: .adaptive)).flatMap { $0 } ?? false
     }
     /// Gate only headphone output; controller gyro and the button's mapping stay independent.
     public func permitsMotion(held: Set<PadProfiles.Input>, layer: String?) -> Bool {
@@ -81,6 +98,10 @@ public struct PadHeadMotionSettings: Codable, Hashable, Sendable {
         s.sectors = sectors == 8 ? 8 : 4
         s.selectAt = bound(selectAt, 0.1...0.95, 0.5)
         s.settleTime = settleTime.map { bound($0, 0.5...20, 3) }
+        s.source = source
+        s.udpPort = (1024...65535).contains(udpPort) ? udpPort : 4242
+        s.curve = bound(curve, PadHeadCurve.range, 1)
+        s.adaptive = adaptive
         return s
     }
 }

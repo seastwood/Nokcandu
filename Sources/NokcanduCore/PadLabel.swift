@@ -46,6 +46,7 @@ public enum PadLabel {
         case .rumble: return "≋"
         case .overlayMappings: return "Map"
         case .recenterHead: return "⊕"
+        case .headPrecision: return "Fine"
         case .nothing: return "–"
         }
     }

@@ -41,7 +41,7 @@
 #define MAX_MENUS 8
 
 enum { O_NONE, O_PAD, O_TRIG, O_KEY, O_MOUSE, O_WHEEL, O_GYRO_ON, O_GYRO_OFF, O_GYRO_TOGGLE, O_LAYER_HOLD, O_LAYER_TOGGLE,
-       O_MACRO, O_MENU, O_KEYBOARD, O_CALIBRATE, O_RUMBLE, O_KEY_TOGGLE, O_MOUSE_TOGGLE, O_PAD_TOGGLE, O_TRIG_TOGGLE, O_OVERLAY, O_HEAD_CENTER,
+       O_MACRO, O_MENU, O_KEYBOARD, O_CALIBRATE, O_RUMBLE, O_KEY_TOGGLE, O_MOUSE_TOGGLE, O_PAD_TOGGLE, O_TRIG_TOGGLE, O_OVERLAY, O_HEAD_CENTER, O_HEAD_PRECISE,
        O_HWHEEL, O_LAYER_BASE };
 #define MAX_CYCLE 4
 typedef struct { unsigned char kind; short code; } out_t;
@@ -277,6 +277,7 @@ static bool parse_out(const char *s, out_t *o) {
     if (!strcmp(buf, "keyboard")) { o->kind = O_KEYBOARD; return true; }
     if (!strcmp(buf, "overlay")) { o->kind = O_OVERLAY; return true; }
     if (!strcmp(buf, "headcenter")) { o->kind = O_HEAD_CENTER; return true; }
+    if (!strcmp(buf, "headprecise")) { o->kind = O_HEAD_PRECISE; return true; }
     if (!strcmp(buf, "calibrate")) { o->kind = O_CALIBRATE; return true; }
     if (!strcmp(buf, "rumble")) { o->kind = O_RUMBLE; return true; }
     if (!v) return false;
@@ -703,6 +704,7 @@ static void out_set(pe_engine *e, out_t o, bool down) {
     case O_RUMBLE: if (down && e->sink.menu) e->sink.menu(e->sink.ctx, PE_RUMBLE_MENU, 1); break;
     case O_OVERLAY: if (e->sink.menu) e->sink.menu(e->sink.ctx, PE_OVERLAY_MENU, down ? 1 : 0); break;
     case O_HEAD_CENTER: if (down && e->sink.menu) e->sink.menu(e->sink.ctx, PE_HEAD_CENTER_MENU, 1); break;
+    case O_HEAD_PRECISE: if (e->sink.menu) e->sink.menu(e->sink.ctx, PE_HEAD_PRECISE_MENU, down ? 1 : 0); break;
     default: break;
     }
     if (o.kind == O_LAYER_HOLD || o.kind == O_LAYER_TOGGLE || o.kind == O_LAYER_BASE) apply_layers(e);

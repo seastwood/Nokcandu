@@ -744,6 +744,7 @@ final class DesktopPad: ObservableObject {
         if m == Int(PE_RUMBLE_MENU) { rumbleMain(strong: true); return }
         if m == Int(PE_OVERLAY_MENU) { ControllerOverlay.shared.mappingsButton(down: slice == 1); return }
         if m == Int(PE_HEAD_CENTER_MENU) { PadHeadTracking.shared.recenter(); return }
+        if m == Int(PE_HEAD_PRECISE_MENU) { PadHeadTracking.shared.precise = slice == 1; return }
         if m == Int(PE_KEYBOARD_MENU) {
             let held = Set(lastButtons.filter(\.value).compactMap { PadProfiles.Input(rawValue: String(cString: pe_input_name(Int32($0.key)))) })
             OnScreenKeyboard.shared.type = { DesktopPad.shared.typeText($0) }

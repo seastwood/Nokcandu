@@ -686,6 +686,7 @@ struct ControllerProfileEditor: View {
         case .rumble: return "Rumble"
         case .overlayMappings: return "Map"
         case .recenterHead: return "⊕"
+        case .headPrecision: return "Fine"
         case .nothing: return "—"
         }
     }
@@ -1453,6 +1454,7 @@ struct OutputMenu: View {
         Button("On-screen keyboard") { pick(.keyboard) }
         Button("Show mappings on the overlay") { pick(.overlayMappings) }
         Button("Recenter head motion") { pick(.recenterHead) }
+        Button("Precise head motion while held") { pick(.headPrecision) }
         if !layers.isEmpty {
             Menu("Layer") {
                 ForEach(layers, id: \.self) { n in

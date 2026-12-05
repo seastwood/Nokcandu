@@ -152,6 +152,7 @@ public enum PadProfiles {
         case rumble                                     // buzz the controller
         case overlayMappings                            // the controller overlay shows what buttons do
         case recenterHead                               // headphone motion: where the head points now is the centre
+        case headPrecision                              // head motion moves less while held (fine aiming or looking)
         case nothing
 
         /// Outputs that can remain down between two physical presses.
@@ -194,6 +195,7 @@ public enum PadProfiles {
             case .macro(let id): "macro:\(id)"; case .menu(let id): "menu:\(id)"; case .keyboard: "keyboard"; case .calibrate: "calibrate"; case .rumble: "rumble"
             case .overlayMappings: "overlay"
             case .recenterHead: "headcenter"
+            case .headPrecision: "headprecise"
             case .nothing: "none"
             }
         }
@@ -209,6 +211,7 @@ public enum PadProfiles {
             case "rumble": self = .rumble
             case "overlay": self = .overlayMappings
             case "headcenter": self = .recenterHead
+            case "headprecise": self = .headPrecision
             case "hwheel": self = .hwheel(right: v != "left")
             case "trig": self = .trigger(right: v == "r")
             case "padtoggle": guard let i = Input(rawValue: v), Input.padButtons.contains(i) else { return nil }; self = .padToggle(i)
@@ -263,6 +266,7 @@ public enum PadProfiles {
             case .macro: "Macro"; case .menu: "On-screen menu"; case .keyboard: "On-screen keyboard"; case .calibrate: "Calibrate the gyro"; case .rumble: "Rumble"
             case .overlayMappings: "Show mappings on the overlay"
             case .recenterHead: "Recenter head motion"
+            case .headPrecision: "Precise head motion while held"
             case .nothing: "Nothing"
             }
         }

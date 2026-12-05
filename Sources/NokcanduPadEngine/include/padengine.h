@@ -122,7 +122,7 @@ double pe_next_deadline(const pe_engine *e);
 bool pe_uses_gyro(const pe_engine *e);
 /// Steering-wheel turn (degrees, right +) from which way is up in the controller's terms (SDL axes).
 double pe_wheel_angle(const double up[3]);
-enum { PE_KEYBOARD_MENU = 255, PE_RUMBLE_MENU = 254, PE_OVERLAY_MENU = 253, PE_HEAD_CENTER_MENU = 252 };   // PE_OVERLAY_MENU: slice 1 pressed, 0 let go   // sink.menu ids: the on-screen keyboard, a rumble
+enum { PE_KEYBOARD_MENU = 255, PE_RUMBLE_MENU = 254, PE_OVERLAY_MENU = 253, PE_HEAD_CENTER_MENU = 252, PE_HEAD_PRECISE_MENU = 251 };   // PE_OVERLAY_MENU: slice 1 pressed, 0 let go   // sink.menu ids: the on-screen keyboard, a rumble
 /// The touchpad: finger 0 or 1 touching (or lifted), at x, y 0…1 (y down).
 void pe_touch(pe_engine *e, int finger, bool down, float x, float y, double now);
 // A trackpad direction, edge, tap or zone input (PE_LPAD_UP…PE_RPAD_ZC5) held or let go.

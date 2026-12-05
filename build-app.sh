@@ -218,7 +218,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   </dict></array>
   <key>NSMotionUsageDescription</key><string>Use compatible headphone head motion as an optional controller input.</string>
   <key>NSMicrophoneUsageDescription</key><string>Games started from Nokcandu, and streams you choose to send it to, can use your microphone for voice chat.</string>
-  <key>NSLocalNetworkUsageDescription</key><string>Streams finds and connects to computers on your network that stream games to this Mac.</string>
+  <key>NSLocalNetworkUsageDescription</key><string>Streams finds and connects to computers and consoles on your network that stream games to this Mac, and head motion can come from a head-tracking app on a phone on your network.</string>
   <key>NSBonjourServices</key><array><string>_nvstream._tcp</string></array>
   <key>NSDocumentsFolderUsageDescription</key><string>Nokcandu reads and adjusts some games' settings in your Documents folder.</string>
   <key>NSDownloadsFolderUsageDescription</key><string>Nokcandu installs games from installers and disc images you choose in Downloads.</string>

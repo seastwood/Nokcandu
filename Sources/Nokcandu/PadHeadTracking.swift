@@ -1,9 +1,11 @@
 import AppKit
 import CoreMotion
+import Network
 import SwiftUI
 import NokcanduCore
 
-/// Experimental profile-selected source. Does not change pairing or audio configuration.
+/// Experimental profile-selected source: the Mac's headphones (AirPods and the like) or opentrack-format UDP (a phone
+/// app such as SmoothTrack, opentrack itself, or another head tracker). Does not change pairing or audio configuration.
 @MainActor
 final class PadHeadTracking: ObservableObject {
     static let shared = PadHeadTracking()
@@ -12,12 +14,14 @@ final class PadHeadTracking: ObservableObject {
     @Published private(set) var profileID: String?
     private var settings: PadHeadMotionSettings?
     private var motionActive = false
+    /// Held by a "Precise head motion while held" button: head motion moves about a third as far.
+    var precise = false
+    static let preciseScale = 0.3
     /// Refresh after input/layer transitions too, even if no headphone sample arrives between them.
     @discardableResult func refreshActivation() -> Bool {
         let active = enabled && settings.map { DesktopPad.shared.headMotionAllowed(settings: $0) } == true
         if active != motionActive {
-            transform.recenter(); stickTransform.recenter(); motionActive = active
-            DesktopPad.shared.releaseHeadStick()
+            resetTransforms(); motionActive = active
         }
         return active
     }
@@ -25,8 +29,10 @@ final class PadHeadTracking: ObservableObject {
         let next = settings?.included == true ? settings?.normalized : nil
         guard self.profileID != profileID || self.settings != next else { return }
         let sourceChanged = self.profileID != profileID || self.settings?.enabled != next?.enabled
+            || self.settings?.source != next?.source || self.settings?.udpPort != next?.udpPort
         self.profileID = profileID; self.settings = next
-        transform.recenter(); stickTransform.recenter(); DesktopPad.shared.releaseHeadStick(); lastPID = nil
+        resetTransforms(); lastPID = nil
+        if profileID == nil { precise = false }
         if sourceChanged { setEnabled(profileID != nil && next?.enabled == true) }
     }
     func retry() {
@@ -34,32 +40,40 @@ final class PadHeadTracking: ObservableObject {
         setEnabled(true)
     }
     private var manager: CMHeadphoneMotionManager?
+    private var udp: NWListener?
+    private var senders: [NWConnection] = []
+    private var lastUDP: (yaw: Double, pitch: Double, time: Double)?
     private var sessionID = UUID()
     private var transform = PadHeadMotion()
     private var stickTransform = PadHeadStick()
     /// Where the head points for the overlay's head-motion picture, active or not.
     private var shownTransform = PadHeadStick()
     private var directions = PadHeadDirections()
+    private var poseFilter = PadHeadPoseFilter()
     private var lastPID: pid_t?
-    /// Headphones going away (disconnected, out of the ear, taken off): nothing held stays held. macOS tells us when
-    /// they disconnect; if updates just stop, the watchdog lets go after half a second.
+    /// The source going away (headphones disconnected, out of the ear, taken off; a phone app stopping): nothing held
+    /// stays held. macOS tells us when headphones disconnect; if updates just stop, the watchdog lets go after half a
+    /// second.
     private let link = HeadphoneLink()
     private var watchdog: Timer?
     private var lastSample = 0.0, lostSince: Double?
     static let silence = 0.5
-    /// Settling after a start, a restart or the headphones coming back: the centre is taken once the head has been
+    /// Settling after a start, a restart or the source coming back: the centre is taken once the head has been
     /// still for a moment (putting earbuds in, the head is usually turned or tipped), up to a few seconds; nothing
     /// is pressed or moved until then.
     private var settlingSince: Double?, stillSince: Double?
     static let stillFor = 0.4, settleAtMost = 3.0, stillRate = 0.35   // seconds, seconds, radians a second
 
-    /// True while settling: the sample only keeps the centre unset.
-    private func settling(_ motion: CMDeviceMotion, now: Double) -> Bool {
-        guard let since = settlingSince else { return false }
-        let r = motion.rotationRate, rate = (r.x * r.x + r.y * r.y + r.z * r.z).squareRoot()
-        if rate < Self.stillRate { stillSince = stillSince ?? now } else { stillSince = nil }
-        transform.recenter(); stickTransform.recenter(); shownTransform.recenter(); directions.reset()
+    private func resetTransforms() {
+        transform.recenter(); stickTransform.recenter(); shownTransform.recenter(); directions.reset(); poseFilter.reset()
         DesktopPad.shared.releaseHeadStick()
+    }
+
+    /// True while settling: the sample only keeps the centre unset. `rate`: how fast the head turns (radians a second).
+    private func settling(rate: Double, now: Double) -> Bool {
+        guard let since = settlingSince else { return false }
+        if rate < Self.stillRate { stillSince = stillSince ?? now } else { stillSince = nil }
+        resetTransforms()
         if now - since > Self.settleAtMost || (stillSince.map { now - $0 >= Self.stillFor } ?? false) {
             settlingSince = nil; stillSince = nil          // the next sample is the centre
         }
@@ -69,20 +83,40 @@ final class PadHeadTracking: ObservableObject {
     private func lose(_ why: String) {
         guard lostSince == nil else { return }
         lostSince = CACurrentMediaTime()
-        transform.recenter(); stickTransform.recenter(); shownTransform.recenter(); directions.reset()
-        DesktopPad.shared.releaseHeadStick()
+        resetTransforms()
         HeadMotionOverlay.shared.moved(nil)
         status = why
+    }
+
+    private func stopSources() {
+        manager?.stopDeviceMotionUpdates(); manager?.delegate = nil; manager = nil
+        udp?.cancel(); udp = nil
+        senders.forEach { $0.cancel() }; senders = []
+        lastUDP = nil
     }
 
     private func setEnabled(_ on: Bool) {
         sessionID = UUID()
         watchdog?.invalidate(); watchdog = nil; lostSince = nil; lastSample = 0
         settlingSince = on ? CACurrentMediaTime() : nil; stillSince = nil
-        manager?.stopDeviceMotionUpdates(); manager?.delegate = nil; manager = nil
-        enabled = false; motionActive = false; transform.recenter(); stickTransform.recenter(); shownTransform.recenter(); DesktopPad.shared.releaseHeadStick(); lastPID = nil
+        stopSources()
+        enabled = false; motionActive = false; resetTransforms(); lastPID = nil
         HeadMotionOverlay.shared.moved(nil)
         guard on else { status = "Off"; return }
+        let session = sessionID
+        let silent = settings?.source == .openTrack ? "No opentrack packets for a moment: waiting for them" : "Headphone motion stopped: waiting for it"
+        watchdog = Timer.scheduledTimer(withTimeInterval: 0.2, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, self.sessionID == session, self.lastSample > 0,
+                      CACurrentMediaTime() - self.lastSample > Self.silence else { return }
+                self.lose(silent)
+            }
+        }
+        if settings?.source == .openTrack { startUDP(port: settings?.udpPort ?? 4242, session: session) }
+        else { startHeadphones(session: session) }
+    }
+
+    private func startHeadphones(session: UUID) {
         guard Bundle.main.object(forInfoDictionaryKey: "NSMotionUsageDescription") != nil else {
             status = "Requires a packaged build with a motion permission description"; return
         }
@@ -91,69 +125,121 @@ final class PadHeadTracking: ObservableObject {
         self.manager = manager
         guard manager.isDeviceMotionAvailable else { status = "No compatible headphone motion available"; return }
         enabled = true; status = "Waiting for headphone motion"
-        let session = sessionID
         link.disconnected = { [weak self] in
             guard let self, self.sessionID == session else { return }
             self.lose("Headphones disconnected: waiting for them")
         }
         manager.delegate = link
-        watchdog = Timer.scheduledTimer(withTimeInterval: 0.2, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated {
-                guard let self, self.sessionID == session, self.lastSample > 0,
-                      CACurrentMediaTime() - self.lastSample > Self.silence else { return }
-                self.lose("Headphone motion stopped: waiting for it")
-            }
-        }
         manager.startDeviceMotionUpdates(to: .main) { [weak self] motion, error in
             MainActor.assumeIsolated {
                 guard let self, self.enabled, self.sessionID == session else { return }
                 guard let motion, error == nil else {
                     self.setEnabled(false); self.status = "Headphone motion stopped or permission unavailable"; return
                 }
-                let now = CACurrentMediaTime()
-                self.lastSample = now
-                if self.lostSince != nil { self.lostSince = nil; self.settlingSince = now; self.stillSince = nil }
-                if self.settling(motion, now: now) { return }
-                guard let settings = self.settings, settings.enabled else { return }
-                let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier
-                if self.lastPID != pid { self.transform.recenter(); self.stickTransform.recenter(); self.shownTransform.recenter(); DesktopPad.shared.releaseHeadStick(); self.lastPID = pid }
-                let active = self.refreshActivation()
-                if settings.output == .mouse {
-                    let (x, y) = self.transform.sample(yaw: motion.attitude.yaw, pitch: motion.attitude.pitch,
-                        sensitivity: settings.sensitivity, deadZone: settings.deadZone, smoothing: settings.smoothing, active: active)
-                    if x != 0 || y != 0 { DesktopPad.shared.headMovement(settings.invertX ? -x : x, settings.invertY ? -y : y) }
-                } else if settings.output == .directions {
-                    let (x, y) = self.stickTransform.sample(yaw: motion.attitude.yaw, pitch: motion.attitude.pitch,
-                        range: settings.stickRange, deadZone: settings.deadZone, smoothing: settings.smoothing, active: active,
-                        settleTime: settings.settleTime ?? 0, settleBelow: settings.selectAt * 0.8, now: motion.timestamp)
-                    let pick = active ? self.directions.update(x: settings.invertX ? -x : x, y: settings.invertY ? y : -y,
-                                                               sectors: settings.sectors, selectAt: settings.selectAt) : nil
-                    if !active { self.directions.reset() }
-                    DesktopPad.shared.headDirection(pick)
-                } else {
-                    let (x,y) = self.stickTransform.sample(yaw:motion.attitude.yaw,pitch:motion.attitude.pitch,
-                        range:settings.stickRange,deadZone:settings.deadZone,smoothing:settings.smoothing,active:active,
-                        settleTime:settings.settleTime ?? 0,settleBelow:0.2,now:motion.timestamp)
-                    if active { DesktopPad.shared.headStick(settings.invertX ? -x:x,settings.invertY ? -y:y,right:settings.output == .rightStick) }
-                    else { DesktopPad.shared.releaseHeadStick() }
-                }
-                if HeadMotionOverlay.shared.wanted {
-                    let range = settings.output == .mouse ? 0.35 : settings.stickRange
-                    let (sx, sy) = self.shownTransform.sample(yaw: motion.attitude.yaw, pitch: motion.attitude.pitch,
-                        range: range, deadZone: settings.deadZone, smoothing: 1, active: true,
-                        settleTime: settings.output == .mouse ? 0 : settings.settleTime ?? 0,
-                        settleBelow: settings.output == .directions ? settings.selectAt * 0.8 : 0.2, now: motion.timestamp)
-                    // The picture's y is up; the stick's is down.
-                    HeadMotionOverlay.shared.moved(.init(x: settings.invertX ? -sx : sx, y: settings.invertY ? sy : -sy,
-                        dead: settings.output == .directions ? settings.selectAt : min(1, settings.deadZone / max(0.001, range)),
-                        active: active, output: settings.output, sectors: settings.sectors))
-                }
-                let status = self.motionActive ? "Headphone motion active" : "Headphone motion paused / waiting for activation"
-                if self.status != status { self.status = status }
+                let r = motion.rotationRate
+                self.sample(yaw: motion.attitude.yaw, pitch: motion.attitude.pitch, rate: (r.x * r.x + r.y * r.y + r.z * r.z).squareRoot(),
+                            time: motion.timestamp, source: "Headphone motion")
             }
         }
     }
-    func recenter() { transform.recenter(); stickTransform.recenter(); shownTransform.recenter(); directions.reset(); DesktopPad.shared.releaseHeadStick() }
+
+    /// opentrack-format UDP on `port`, from any sender (a phone on the network, or opentrack on this Mac). Only while
+    /// a profile using it is active.
+    private func startUDP(port: Int, session: UUID) {
+        guard let p = NWEndpoint.Port(rawValue: UInt16(clamping: port)) else { status = "Choose a UDP port from 1024 to 65535"; return }
+        let params = NWParameters.udp
+        params.allowLocalEndpointReuse = true
+        guard let listener = try? NWListener(using: params, on: p) else { status = "Couldn't listen on UDP port \(port) (another app may be using it)"; return }
+        udp = listener
+        enabled = true; status = "Waiting for opentrack packets on UDP port \(port)"
+        listener.stateUpdateHandler = { [weak self] state in
+            guard case .failed(let error) = state else { return }
+            DispatchQueue.main.async { MainActor.assumeIsolated {
+                guard let self, self.sessionID == session else { return }
+                self.stopSources(); self.enabled = false
+                self.status = "Couldn't listen on UDP port \(port): \(error.localizedDescription)"
+            } }
+        }
+        listener.newConnectionHandler = { [weak self] connection in
+            DispatchQueue.main.async { MainActor.assumeIsolated {
+                guard let self, self.sessionID == session else { connection.cancel(); return }
+                // A few senders at most (a phone that changed address, opentrack restarting): the oldest goes.
+                if self.senders.count >= 4 { self.senders.removeFirst().cancel() }
+                self.senders.append(connection)
+                connection.start(queue: .main)
+                self.receive(connection, session: session)
+            } }
+        }
+        listener.start(queue: .main)
+    }
+
+    private func receive(_ connection: NWConnection, session: UUID) {
+        connection.receiveMessage { [weak self] data, _, _, error in
+            MainActor.assumeIsolated {
+                guard let self, self.sessionID == session, self.enabled else { return }
+                if let data, let pose = OpenTrackPacket.parse(data) {
+                    let now = CACurrentMediaTime()
+                    var rate = 0.0
+                    if let last = self.lastUDP, now > last.time {
+                        let dy = atan2(sin(pose.yaw - last.yaw), cos(pose.yaw - last.yaw)), dp = pose.pitch - last.pitch
+                        rate = (dy * dy + dp * dp).squareRoot() / max(0.001, now - last.time)
+                    }
+                    self.lastUDP = (pose.yaw, pose.pitch, now)
+                    self.sample(yaw: pose.yaw, pitch: pose.pitch, rate: rate, time: now, source: "opentrack")
+                }
+                if error == nil { self.receive(connection, session: session) }
+            }
+        }
+    }
+
+    /// One head pose from either source (radians; yaw positive to the left, pitch positive up).
+    private func sample(yaw rawYaw: Double, pitch rawPitch: Double, rate: Double, time: Double, source: String) {
+        let now = CACurrentMediaTime()
+        lastSample = now
+        if lostSince != nil { lostSince = nil; settlingSince = now; stillSince = nil }
+        if settling(rate: rate, now: now) { return }
+        guard let settings, settings.enabled else { return }
+        let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier
+        if lastPID != pid { resetTransforms(); lastPID = pid }
+        let active = refreshActivation()
+        // Adaptive smoothing filters the pose itself; the transforms then follow it directly.
+        var yaw = rawYaw, pitch = rawPitch, smoothing = settings.smoothing
+        if settings.adaptive { (yaw, pitch) = poseFilter.filter(yaw: rawYaw, pitch: rawPitch, at: time, response: settings.smoothing); smoothing = 1 }
+        let fine = precise ? Self.preciseScale : 1
+        if settings.output == .mouse {
+            let (x, y) = transform.sample(yaw: yaw, pitch: pitch, sensitivity: settings.sensitivity * fine, deadZone: settings.deadZone,
+                                          smoothing: smoothing, active: active, curve: settings.curve, now: time)
+            if x != 0 || y != 0 { DesktopPad.shared.headMovement(settings.invertX ? -x : x, settings.invertY ? -y : y) }
+        } else if settings.output == .directions {
+            let (x, y) = stickTransform.sample(yaw: yaw, pitch: pitch, range: settings.stickRange, deadZone: settings.deadZone,
+                                               smoothing: smoothing, active: active, settleTime: settings.settleTime ?? 0,
+                                               settleBelow: settings.selectAt * 0.8, now: time)
+            let pick = active ? directions.update(x: settings.invertX ? -x : x, y: settings.invertY ? y : -y,
+                                                  sectors: settings.sectors, selectAt: settings.selectAt) : nil
+            if !active { directions.reset() }
+            DesktopPad.shared.headDirection(pick)
+        } else {
+            var (x, y) = stickTransform.sample(yaw: yaw, pitch: pitch, range: settings.stickRange, deadZone: settings.deadZone,
+                                               smoothing: smoothing, active: active, settleTime: settings.settleTime ?? 0,
+                                               settleBelow: 0.2, now: time)
+            x = PadHeadCurve.stick(x, curve: settings.curve) * fine; y = PadHeadCurve.stick(y, curve: settings.curve) * fine
+            if active { DesktopPad.shared.headStick(settings.invertX ? -x : x, settings.invertY ? -y : y, right: settings.output == .rightStick) }
+            else { DesktopPad.shared.releaseHeadStick() }
+        }
+        if HeadMotionOverlay.shared.wanted {
+            let range = settings.output == .mouse ? 0.35 : settings.stickRange
+            let (sx, sy) = shownTransform.sample(yaw: yaw, pitch: pitch, range: range, deadZone: settings.deadZone, smoothing: 1, active: true,
+                                                 settleTime: settings.output == .mouse ? 0 : settings.settleTime ?? 0,
+                                                 settleBelow: settings.output == .directions ? settings.selectAt * 0.8 : 0.2, now: time)
+            // The picture's y is up; the stick's is down.
+            HeadMotionOverlay.shared.moved(.init(x: settings.invertX ? -sx : sx, y: settings.invertY ? sy : -sy,
+                dead: settings.output == .directions ? settings.selectAt : min(1, settings.deadZone / max(0.001, range)),
+                active: active, output: settings.output, sectors: settings.sectors))
+        }
+        let status = motionActive ? "\(source) active" : "\(source) paused / waiting for activation"
+        if self.status != status { self.status = status }
+    }
+    func recenter() { resetTransforms() }
 }
 
 struct PadHeadTrackingSettings: View {
@@ -186,8 +272,19 @@ struct PadHeadProfileSettings: View {
     var editInput: (PadProfiles.Input) -> AnyView = { _ in AnyView(EmptyView()) }
     @ObservedObject private var head = PadHeadTracking.shared
     var body: some View {
-        Section("AirPods / Headphones") {
+        Section("Head Motion") {
             Toggle("Use head motion in this profile", isOn: $settings.enabled)
+            Picker("Source", selection: $settings.source) {
+                ForEach(PadHeadMotionSettings.Source.allCases, id: \.self) { Text($0.title).tag($0) }
+            }
+            if settings.source == .openTrack {
+                HStack {
+                    Text("UDP port")
+                    TextField("4242", value: $settings.udpPort, format: .number.grouping(.never)).frame(width: 70).multilineTextAlignment(.trailing)
+                }
+                Text("Send opentrack-format UDP to this Mac's address on this port: from a head-tracking phone app (SmoothTrack, for example), from opentrack's \"UDP over network\" output, or from another tracker. Nokcandu listens only while this profile is active.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
             Text("Head motion can move the mouse, feed this profile’s left/right stick mappings, or work as its own radial menu: each direction you turn to is an input you can set to anything (keys, mouse buttons, macros, layers, with tap, hold and toggle). Requires compatible motion-capable headphones selected by macOS and Motion permission. Adding this source opts this profile in; it starts when this profile becomes active. This does not create a Windows controller or change audio settings.")
                 .font(.caption).foregroundStyle(.secondary)
             if settings.enabled {
@@ -233,20 +330,28 @@ struct PadHeadProfileSettings: View {
                 }
                 if settings.output == .mouse { SettledSlider(value: $settings.sensitivity, in: 100...5000) { Text("Sensitivity") } }
                 SettledSlider(value: $settings.smoothing, in: 0.05...1) { Text("Response") }
+                Toggle("Adaptive smoothing", isOn: $settings.adaptive)
+                Text(settings.adaptive ? "Steady when your head is still, and no lag on quick turns (One Euro filter). Response sets how steady it is at rest." : "Off: Response smooths every movement the same.")
+                    .font(.caption).foregroundStyle(.secondary)
+                if settings.output != .directions {
+                    SettledSlider(value: $settings.curve, in: PadHeadCurve.range) { Text("Response curve") }
+                    Text(settings.curve <= 1.001 ? "Linear: head motion maps one to one." : String(format: "%.1f: small head motions are finer and big ones go further.", settings.curve))
+                        .font(.caption).foregroundStyle(.secondary)
+                }
                 SettledSlider(value: $settings.deadZone, in: 0...0.01) { Text("Dead zone") }
                 Toggle("Invert left / right", isOn: $settings.invertX)
                 Toggle("Invert up / down", isOn: $settings.invertY)
             }
-            Text("Gyro off while held pauses controller and headset motion together. Mouse output uses the foreground application’s capture rule. Hardware and audio coexistence need testing.")
+            Text("Map a button to Recenter head motion, or to Precise head motion while held (about a third as far, for fine aiming). Gyro off while held pauses controller and headset motion together. Mouse output uses the foreground application’s capture rule. Hardware and audio coexistence need testing.")
                 .font(.caption).foregroundStyle(.secondary)
             if head.profileID == profileID {
                 Text(head.status).font(.caption)
                 Button("Recenter Head Motion") { head.recenter() }.disabled(!head.enabled)
-                if !head.enabled && settings.enabled { Button("Retry Headphone Motion") { head.retry() } }
+                if !head.enabled && settings.enabled { Button("Retry Head Motion") { head.retry() } }
             } else {
-                Text("This profile is not currently active. Its headphone source is saved for when you use it.").font(.caption).foregroundStyle(.secondary)
+                Text("This profile is not currently active. Its head motion source is saved for when you use it.").font(.caption).foregroundStyle(.secondary)
             }
-            Button("Remove Headphone Source", role: .destructive, action: remove)
+            Button("Remove Head Motion", role: .destructive, action: remove)
         }
     }
 }
