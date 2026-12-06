@@ -1,8 +1,8 @@
 # Xbox Cloud Gaming and Xbox console streaming in Streams: implementation spec
 
-Written December 5, 2026, after 0.16.1, for a new session to build in one go. Status: **scrapped** (December 5, 2026). A native client isn't allowed under Microsoft's terms (section 11), so the code was removed and the `xbox` branch deleted. This file is kept for when Nokcandu has Microsoft's permission or Apple's virtual-controller entitlement (`com.apple.developer.hid.virtual.device`). With the entitlement, Microsoft's own client in a browser could receive full controller profiles. Sections 10–11 record what was built and tested before it was dropped.
+Written December 5, 2026, after 0.16.1. Status: **scrapped** (December 5, 2026). A native client isn't allowed under Microsoft's terms (section 11), so the code was removed and the `xbox` branch deleted. This file is kept for when Nokcandu has Microsoft's permission or Apple's virtual-controller entitlement (`com.apple.developer.hid.virtual.device`). With the entitlement, Microsoft's own client in a browser could receive full controller profiles. Sections 10–11 record what was built and tested before it was dropped.
 
-Read this whole file first, then the Nokcandu files in "Read before writing code". Everything below was checked against the sources named in "Sources" on December 5, 2026. Where the sources disagree or nobody has confirmed something, this file says so and says what to do.
+Implementers should read this whole file first, then the Nokcandu files in "Read before writing code". Everything below was checked against the sources named in "Sources" on December 5, 2026. Where the sources disagree or nobody has confirmed something, this file says so and says what to do.
 
 ---
 
@@ -15,7 +15,7 @@ Two new kinds of stream host beside Sunshine hosts and PlayStation consoles:
 
 Both are **native**: Nokcandu talks to Microsoft's servers itself. Video goes into the existing VideoToolbox decoder and Metal renderer, sound into the existing stream audio, and controllers go through Nokcandu's own controller profiles. There is no web view, Electron app or browser Gamepad API anywhere in the stream.
 
-### Seth's requirements (from his saved preferences and this conversation)
+### Requirements
 
 - **Controller profiles must be fully functional.** Every controller Nokcandu reads (Steam Controller 2015/2026 trackpads and grips, Switch Pro with gyro, DualSense/DS4, Xbox, …), with layers, gyro modes, macros, sequences, radial menus and co-op player profiles, reaches the game as an Xbox controller. Section 6.4 covers this in detail.
 - **Microphone input if at all possible**: the Mac's microphone (or a USB DualSense's own microphone) to the game and party chat, with the same mute controls as PlayStation streams. Section 6.6.
@@ -435,9 +435,9 @@ Consoles: Wake Up (4.3) when it's asleep before streaming, waiting up to 45 s an
 6. **Consoles (xHome):** list, wake, stream.
 7. **Docs, credits, release notes, 0.17.0-beta.1.**
 
-## 8. The stage 2 gate (Seth tests, the session reads the log)
+## 8. The stage 2 gate
 
-A stream from Xbox Cloud Gaming on Seth's MacBook Air over 5 GHz Wi-Fi, 1440 asked, 10 minutes, must:
+A 10-minute stream from Xbox Cloud Gaming on an Apple silicon MacBook Air over 5 GHz Wi-Fi, with 1440p requested, must:
 
 - deliver **at least 1080p and at least 15 Mbit/s** on average, with frames lost under 0.5%;
 - show the input round trip in the statistics;
@@ -461,7 +461,7 @@ Verified:
 - On the Mac (`swift test`): depacketizing (H.264 single/STAP-A/FU-A and HEVC single/AP/FU across sequence wrap, reordering, duplicates, NACK and recovery, dropping to the next key frame after an unrecovered loss, joining mid-frame, NACK and TWCC packet formats) and the loopback (301 frames, 5% loss: 299 delivered byte-identical, 2 reported lost and recovered by a PLI key frame, 54 packets recovered by NACK/RTX, 30 TWCC feedback packets that parse, 6 receiver reports, audio in order, 25 microphone packets).
 - On Linux (aarch64 VM, GCC 11): the same tests under AddressSanitizer and UndefinedBehaviorSanitizer: no errors, no leaks (`~/work/Makefile` in the VM builds the target's files as one library with the same definitions; not part of the repository).
 - ThreadSanitizer was tried and isn't usable there: GCC 11's TSan doesn't intercept `pthread_cond_clockwait`, which libstdc++'s `condition_variable::wait_for` uses, so every lock re-taken after a timed wait looks unheld (hundreds of reports, mostly inside libstdc++'s `shared_ptr` and `std::future`, and "double lock" on mutexes that are correctly paired). The reports in Nokcandu's own code were all on state used only under the session's receive lock. Worth repeating with Clang's TSan.
-- Every existing test still passes with `MBEDTLS_SSL_DTLS_SRTP` on (Sunshine pairing, PSN, Remote Play crypto): 1146 tests, 0 failures, and the UI check, on Seth's Mac (M4, macOS 27.2, Xcode 27.2).
+- Every existing test still passes with `MBEDTLS_SSL_DTLS_SRTP` on (Sunshine pairing, PSN, Remote Play crypto): 1146 tests, 0 failures, and the UI check (M4 Mac, macOS 27.2, Xcode 27.2).
 - Size: an arm64 binary that makes every `nk_xb` call (not the self tests), stripped, is 1.88 MB larger than an empty one; that includes the Mbed TLS (DTLS, certificates) and Opus encoder code it pulls in, much of which the app already has. The app itself doesn't call the library until stage 2, so its real growth is measured there.
 
 ### Stage 2 (December 5, 2026): sign-in and a first stream
@@ -476,26 +476,26 @@ Built:
 
 Left for later stages, as planned: other players and `gamepadChanged` for them, rumble (logged, not played), names and artwork (title IDs for now), the region picker, live resolution changes (the resolution applies at the next stream), greyed controls in place of the note, keyboard and mouse, the microphone, consoles.
 
-### How to run the stage 2 gate (Seth)
+### How to run the stage 2 gate
 
-On the MacBook Air (5 GHz Wi-Fi; Do Not Disturb and the Steadier Wi-Fi helper as usual):
+On a MacBook Air on 5 GHz Wi-Fi, with Do Not Disturb and the Steadier Wi-Fi helper on:
 1. The dev watcher has installed the `xbox` branch's build as ~/Applications/Nokcandu.app (it still says 0.16.1; to go back, rebuild from `main`). Open Streams, **Add Xbox…** (bottom of the sidebar), Sign In with Microsoft, enter the code at microsoft.com/link, then **Add and Choose a Game…** and pick a game you can play in the cloud.
 2. On the new profile: Resolution **1440p (1440)**, a controller profile if you like, Statistics **Detailed** (Window section).
 3. Stream for **10 minutes** of real play (not a menu), then end the stream normally (⌃⌥⇧Q or close the window).
-4. In Streams, the Xbox host's page: **Copy Log** (or keep `~/Library/Logs/Nokcandu/Streams.log`), and say how input felt against a Sunshine stream.
+4. In Streams, the Xbox host's page: **Copy Log** (or keep `~/Library/Logs/Nokcandu/Streams.log`), and note how input felt compared with a Sunshine stream.
 
-What the session reads in the log: `Xbox stats:` lines every 5 s (Mbit/s, delivered size and codec, packets lost/recovered, frames lost, TWCC on/off, input round trip), `Video stats` (fps, decode → screen), the channel versions and input mode, and how the session ended.
+What to check in the log: `Xbox stats:` lines every 5 s (Mbit/s, delivered size and codec, packets lost/recovered, frames lost, TWCC on/off, input round trip), `Video stats` (fps, decode → screen), the channel versions and input mode, and how the session ended.
 
 ## 11. Terms of service review (December 5, 2026): why this is on hold
 
-Seth tested stage 2 on his MacBook Air. A free-with-ads game first failed with `HTTP 400, code NoEntitlement` (the game had to be claimed on xbox.com first); after claiming it, it streamed, but **the picture froze while ads played**. Microsoft's own client plays those ads; Nokcandu doesn't, so it was using the ad-supported service without its ads. Seth asked for everything to be fully legal and within Microsoft's terms. This is what Microsoft's terms say (Microsoft Services Agreement, published July 30, 2025, effective September 30, 2025, read December 5, 2026). It's an engineer's reading, not legal advice.
+Stage 2 was tested on a MacBook Air. A free-with-ads game first failed with `HTTP 400, code NoEntitlement` (the game had to be claimed on xbox.com first); after claiming it, it streamed, but **the picture froze while ads played**. Microsoft's own client plays those ads; Nokcandu doesn't, so it was using the ad-supported service without its ads. The project requires the feature to stay fully within Microsoft's terms. This is what Microsoft's terms say (Microsoft Services Agreement, published July 30, 2025, effective September 30, 2025, read December 5, 2026). It's an engineer's reading, not legal advice.
 
 - **§8.b, Software License.** You may not enable access to the Services by unauthorized third-party applications (item vii). You may not reverse engineer the software except where copyright law expressly allows it (item ii), and you may not circumvent technological protection measures (item i). Xbox Cloud Gaming and console streaming (xHome) run through Microsoft's servers, so a client Microsoft hasn't authorized is an unauthorized third-party application accessing the Services. That holds even though Nokcandu reimplements the protocol rather than copying Microsoft's code.
 - **§3.a.vi, Code of Conduct.** You may not circumvent restrictions on access to, use of, or availability of the Services. Two parts of this design run into that: presenting Nokcandu as Microsoft's web client (`www.xbox.com`, version 29.19.17, the browser user agent, the web client's access key) so the service gives it 1440p, and streaming the ad-supported tier without its ads.
-- **Enforcement (§4.b.iv).** Microsoft may limit features, stop providing Services, or close the Microsoft account. The risk falls on each user's account, Seth's included, and the project would be distributing a tool whose purpose is to break those terms.
+- **Enforcement (§4.b.iv).** Microsoft may limit features, stop providing Services, or close the Microsoft account. The risk falls on each user's account, and the project would be distributing a tool whose purpose is to break those terms.
 - **What the borrowed projects say doesn't change this.** Better xCloud's FAQ reporting that xCloud developers don't ban third-party clients is hearsay, not a licence. Greenlight, xal-node and CloudNow being public isn't authorization either.
 
-**Conclusion:** neither native route is within Microsoft's terms. That covers cloud games (Game Pass and free with ads) and Seth's own console, since console streaming uses the same servers and the same restricted access.
+**Conclusion:** neither native route is within Microsoft's terms. That covers cloud games (Game Pass and free with ads) and a user's own console, since console streaming uses the same servers and the same restricted access.
 
 **What is within the terms:** Microsoft's own web client. Cloud gaming runs at xbox.com/play in Edge, Chrome or Safari (mouse and keyboard only in Edge or Chrome on a Mac), and console remote play runs at xbox.com/play/consoles. Nokcandu could open those in the user's browser. It can't take over or feed that stream the way it does for Sunshine and PlayStation, so controller profiles reach it only as keyboard and mouse, or through a controller the browser sees directly. The other legitimate route to a native client is Microsoft's permission (an agreement like those it makes with TV and device partners).
 

@@ -48,6 +48,6 @@ BF2 runs DXVK 3.1.1 (gplasync) on KosmicKrisp. Every DXVK game's launcher forced
 
 ### Paused, November 12 (late)
 
-CS2 network investigation paused at the user's request before any in-match data was recorded; the background recorder was removed unused. Nothing about CS2's jitter is concluded. Starting point when resumed: record a CS2 online match (UDP full-buffer drops, router and internet latency, CS2 and wineserver CPU every ~2 s) and compare with the internet-side jitter measured above.
+CS2 network investigation paused at the tester's request before any in-match data was recorded; the background recorder was removed unused. Nothing about CS2's jitter is concluded. Starting point when resumed: record a CS2 online match (UDP full-buffer drops, router and internet latency, CS2 and wineserver CPU every ~2 s) and compare with the internet-side jitter measured above.
 
 Battlefield 2 performance is also paused. Measured so far: under 10 FPS, down to about 2, in busy scenes on DXVK 3.1 + KosmicKrisp with frame latency left to DXVK (the shared fix in 0.12.18); MoltenVK (DXVK 1.10 / D9VK 2.3) made the menu slower; dgVoodoo2 + DXMT crashed at start (below). Next step when resumed: measure CPU and GPU in a busy scene to tell a Rosetta/CPU limit from a GPU or translation limit.

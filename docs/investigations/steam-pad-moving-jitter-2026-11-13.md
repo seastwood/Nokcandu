@@ -3,8 +3,8 @@
 Follows the resting-thumb fix of the same day (`handoff-2026-11-13.md`). Report: "Now it only jiggles while I move
 my thumb on the trackpad. Stays still while still", and it must stay "a very responsive trackpad".
 
-Scope: `PadSteamTrackpad` (both pads, trackball and trackpad mouse, every profile). Status: the filter is **confirmed by the user** ("it is smoother… the jiggling is gone"); the Mac-pointer
-fix further down is **confirmed by the user** too ("Smooth now").
+Scope: `PadSteamTrackpad` (both pads, trackball and trackpad mouse, every profile). Status: the filter is **confirmed by the tester** ("it is smoother… the jiggling is gone"); the Mac-pointer
+fix further down is **confirmed by the tester** too ("Smooth now").
 
 ## Evidence
 
@@ -97,4 +97,4 @@ external 120 Hz; the pad reports every 8 or 12 ms (about 111 a second).
   replaces the 2.5 px test in `DesktopPad.move`.
 - Considered and not the cause: the display refresh against the report rate (it would affect the stream the same
   way); main-thread delays (pointer changes followed reports within about 0.5 ms throughout).
-- The user confirmed the Mac pointer is smooth after installing the fix. No recording was made after it.
+- The tester confirmed the Mac pointer is smooth after installing the fix. No recording was made after it.

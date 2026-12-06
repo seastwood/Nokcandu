@@ -28,7 +28,7 @@ public struct ControllerRoster: Codable, Equatable, Sendable {
         public var productID: Int
         /// The product name the controller gives itself.
         public var productName: String
-        /// A name the person gave it ("Seth's Pro"); nil: the product name.
+        /// A name the person gave it ("Living room Pro"); nil: the product name.
         public var customName: String?
         public var seat: Seat = .auto
         /// The profile it uses in apps and games that have no profile of their own choice (nil: none).

@@ -2,7 +2,7 @@
 
 ## Authorization and scope
 
-The user requested a new release once verification passes, prioritizing complete profile application. This release collects changes since 0.12.3: complete component profiles, shared-launcher component isolation, catalog parity, pending settings on environment exit, independent icon editing and installer-label cleanup. User-facing scope and unresolved microphone/fullscreen issues are disclosed in release-notes/v0.12.4.md.
+The tester requested a new release once verification passes, prioritizing complete profile application. This release collects changes since 0.12.3: complete component profiles, shared-launcher component isolation, catalog parity, pending settings on environment exit, independent icon editing and installer-label cleanup. User-facing scope and unresolved microphone/fullscreen issues are disclosed in release-notes/v0.12.4.md.
 
 ## Verification
 

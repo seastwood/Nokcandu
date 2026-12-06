@@ -23,10 +23,10 @@ final class ControllerRosterTests: XCTestCase {
     func testSeeingAControllerRemembersItOnce() {
         var r = ControllerRoster()
         let k = r.saw(vendorID: 0x054C, productID: 0x05C4, serial: "aa-bb-cc-dd-ee-ff", nth: 0, name: "Wireless Controller")
-        r.update(k) { $0.customName = "Seth's DS4"; $0.seat = .player(2) }
+        r.update(k) { $0.customName = "Player 2 DS4"; $0.seat = .player(2) }
         XCTAssertEqual(r.saw(vendorID: 0x054C, productID: 0x05C4, serial: "AABBCCDDEEFF", nth: 3, name: "Wireless Controller"), k)
         XCTAssertEqual(r.controllers.count, 1)
-        XCTAssertEqual(r.controller(k)?.name, "Seth's DS4")
+        XCTAssertEqual(r.controller(k)?.name, "Player 2 DS4")
         XCTAssertEqual(r.controller(k)?.seat, .player(2))
         XCTAssertFalse(r.controller(k)!.byOrder)
         let twin = r.saw(vendorID: 0x054C, productID: 0x05C4, serial: nil, nth: 1, name: "Wireless Controller")

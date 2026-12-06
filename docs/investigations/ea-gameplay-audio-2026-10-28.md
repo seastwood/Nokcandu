@@ -13,11 +13,11 @@ Historical investigation snapshot. Settings and test counts below describe Octob
 
 **Delivered:** Shared EA installation/recovery improvements, per-game EA settings, correct external-installation size reporting, persistent elevation-flag repair, safer launcher restarts, last-played startup selection, native-helper loading, and engine/audio rollback safeguards. The final full suite ran 145 tests with 5 skipped and no failures. Those tests verify infrastructure; they do not establish that the audio or fullscreen issues are solved.
 
-This record combines the conversation, retained project documentation, diagnostic results, and a final read of saved settings. Later audio comparisons were primarily conducted in **BC2**. Do not assume each comparison was also repeated in DAO.
+This record combines test notes, retained project documentation, diagnostic results, and a final read of saved settings. Later audio comparisons were primarily conducted in **BC2**. Do not assume each comparison was also repeated in DAO.
 
 ## Symptoms to reproduce
 
-- Both BC2 and DAO: the user reports short fragments of gameplay sounds repeating several times, with delayed effects such as gunshots. The result is severe enough to make the sound unplayable.
+- Both BC2 and DAO: the tester reports short fragments of gameplay sounds repeating several times, with delayed effects such as gunshots. The result is severe enough to make the sound unplayable.
 - Menus sound substantially better; the repetition is not readily noticeable there.
 - The user says the games otherwise run reasonably well, and other games have not shown this same problem.
 - BC2 fullscreen: the image can open oversized, be cut off at the top/right, or move upward with a black area below it. Command-Tab sometimes helps and sometimes makes it worse.
@@ -57,7 +57,7 @@ BC2 remains windowed for continued diagnosis. This is a usable testing state, **
 | 6 | Disable extra Wine synchronization in the EA environment | Temporarily set `WINEMSYNC=0` and `WINEESYNC=0` for the client/game. Corrected helper launch ordering so it received the same settings | Still repeated. Restored normal synchronization. One launch did not immediately reach BC2; the actual game process was checked before treating the comparison as ready. |
 | 7 | Force stereo with `SpeakerCount=2` and DirectX 9 | Confirmed the saved speaker value before the test | Still repeated. Stereo alone was not a solution. Original speaker setting restored. |
 | 8 | Check output devices and EA overlay/XAudio usage | Mac default output and system output were MacBook Air Speakers; default input was the built-in microphone. BC2's mapped modules showed DirectSound, no XAudio, and no detected EA overlay module in that inspected process | Did not establish an XAudio problem. Blanket `xaudio2_7`, `xaudio2_8`, or `xaudio2_9` overrides were **not** applied. |
-| 9 | Change the physical speakers from 44.1 kHz to 48 kHz; restart EA and BC2 with overlay off | Audio MIDI Setup showed 44,100 Hz initially, 48,000 Hz for the comparison, then restoration to 44,100 Hz. The user had disabled EA's overlay | Still repeated. Original 44.1 kHz restored. A 96 kHz default was not the observed condition on this Mac. |
+| 9 | Change the physical speakers from 44.1 kHz to 48 kHz; restart EA and BC2 with overlay off | Audio MIDI Setup showed 44,100 Hz initially, 48,000 Hz for the comparison, then restoration to 44,100 Hz. The tester had disabled EA's overlay | Still repeated. Original 44.1 kHz restored. A 96 kHz default was not the observed condition on this Mac. |
 | 10 | Combine stereo, medium sound quality, DirectX 9, and sound-system profile value 2 | Changed the actual `GameSettings.ini`, under `[GstAudio]`, plus `settings.ini`. Saved backups first | Still repeated. Restored original quality/profile/speaker values. Do not promote the combination to a recommendation. |
 | 11 | Compare with the older bundled DirectX 9 renderer | Live mappings confirmed the older renderer. Its runtime log actually reported `DXVK-Sikarugir: v1.10.3-async` | Audio still repeated and graphics struggled more. Restored the working renderer. The app's description was corrected to avoid incorrectly calling this bundled renderer “DXVK 2.3.” |
 | 12 | Check a newer Wine 11.0 revision 1 engine separately | Official package checksum and `--version` passed. A separate scratch prefix failed `cmd /c ver` with exit 1. Nokcandu already had a prior failed-test record for this runtime | EA was **not upgraded**. Existing Wine 10 engine and game installations remained in place. |
@@ -73,16 +73,16 @@ BC2 remains windowed for continued diagnosis. This is a usable testing state, **
 
 ## BC2 display and mouse trials
 
-1. **Windowed DirectX 9:** made the game playable/visible, but the user wanted fullscreen or borderless presentation.
+1. **Windowed DirectX 9:** made the game playable/visible, but the tester wanted fullscreen or borderless presentation.
 2. **Generic borderless resizing:** filled the screen, but menu clicks were offset by roughly a constant amount. The pointer appeared above and left of the location the game selected.
 3. **Raw Mouse Capture on and off:** did not correct the menu offset.
 4. **Command-Tab:** did not fix the earlier constant click offset.
 5. **DPI-awareness experiment in the Windows borderless helper:** did not fix the offset. Source/helper experiment was reverted.
-6. **BC2's own fullscreen at the logical desktop size, with DirectX 9:** the user initially confirmed aligned clicks and working Command-Tab. A desktop-size recipe was implemented and shared.
+6. **BC2's own fullscreen at the logical desktop size, with DirectX 9:** the tester initially confirmed aligned clicks and working Command-Tab. A desktop-size recipe was implemented and shared.
 7. **Subsequent launches:** exposed oversized/cropped/shifted presentation again. This invalidated any claim that the fullscreen recipe was consistently solved.
 8. **Smaller window for audio tests:** allowed Singleplayer to remain accessible without relying on fullscreen recovery. The final saved size read for this report was 1280 × 800, windowed.
 
-Additional observations: one inspection, after the user had centered the image, showed an onscreen game window at `(0,0)` with bounds 1280 × 800, on a display with logical size 1280 × 800 and physical size 2560 × 1600. Renderer logs also contained repeated swapchain recreation/suboptimal messages and periods with a very small reported surface. These observations need correlation with a reproducible bad launch; they are not a confirmed explanation.
+Additional observations: one inspection, after the tester had centered the image, showed an onscreen game window at `(0,0)` with bounds 1280 × 800, on a display with logical size 1280 × 800 and physical size 2560 × 1600. Renderer logs also contained repeated swapchain recreation/suboptimal messages and periods with a very small reported surface. These observations need correlation with a reproducible bad launch; they are not a confirmed explanation.
 
 ## Successful fixes retained in Nokcandu
 
@@ -99,7 +99,7 @@ Additional observations: one inspection, after the user had centered the image, 
 - It runs at EA startup, hosted-game startup, and after successful manual setup recovery.
 - A prefix-local watcher checks for flags restored by install/repair while EA is open, and exits after EA closes.
 
-**Verification:** the user confirmed Populous appears without the permission prompt. A simulated restored flag was removed again automatically. A separate temporary registry test retained `WIN7RTM` and `HIGHDPIAWARE`, while an unrelated program kept its elevation flag.
+**Verification:** the tester confirmed Populous appears without the permission prompt. A simulated restored flag was removed again automatically. A separate temporary registry test retained `WIN7RTM` and `HIGHDPIAWARE`, while an unrelated program kept its elevation flag.
 
 ### Fully applying settings in shared launchers
 
@@ -149,7 +149,7 @@ These are retained project findings from the preceding work, rather than new aud
 
 Included for continuity; the detailed retained implementation is in the repository documentation.
 
-- **BF1942:** shared DirectX 8/9 compatibility and Microsoft shader components; game-specific allowlisted video configuration edits; verified copies for menu-size and mod-restart correction; borderless presentation. The user confirmed mod activation and a match subsequently loaded after the missing shader libraries were installed. These are separate from the unresolved BC2/DAO audio issue.
+- **BF1942:** shared DirectX 8/9 compatibility and Microsoft shader components; game-specific allowlisted video configuration edits; verified copies for menu-size and mod-restart correction; borderless presentation. The tester confirmed mod activation and a match subsequently loaded after the missing shader libraries were installed. These are separate from the unresolved BC2/DAO audio issue.
 - **BF1942 mod/video errors:** an observed profile had 2560 × 1600 in 16-bit color while the receipt still recorded 1280 × 800. The repair used the selected 32-bit gameplay mode and preserved the corrected executable across mod restart. A later shader-creation failure required the shared shader component, not another restart-name patch.
 - **OpenUA invisible window:** `gfx.vbo = off` in `NUCLEUS.INI` made the intro/menu visible. Windowed-only experimentation did not solve the original rendering failure.
 - **OpenUA tiny menu:** provide supported custom modes, preserve its 640 × 480 menu mode, and use `menu.windowed = off`. The built-in recipe is restricted to the matching OpenUA installation and supports saved/shared profiles.

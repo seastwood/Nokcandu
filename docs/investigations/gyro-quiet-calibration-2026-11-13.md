@@ -7,7 +7,7 @@ its calibration randomly... like it already had it calibrated really well".
 
 Scope: the shared profile engine (`Sources/NokcanduPadEngine/padengine.c`: every controller with a gyro, the Mac
 desktop, streams and Windows games), `DesktopPad` (carry-over), two labels. Status: **built and tested; not yet
-confirmed by the user.**
+confirmed by the tester.**
 
 ## Evidence
 
@@ -28,7 +28,7 @@ Offline trial of rules on that recording (gyro only):
 | 5 s, within 0.8 | 0 | — |
 | 3 s, within 1.0 | 5 | one at +1.74 +0.14 −0.08 (wrong by 1.3), the others within 0.3 of each other |
 
-The user was not trying to hold still in this recording, so one acceptance in 300 s is the careless-use rate, not
+The tester was not trying to hold still in this recording, so one acceptance in 300 s is the careless-use rate, not
 the rate when the controller is held or put down for 5 s on purpose (synthetic tests cover that).
 
 ## Built
@@ -54,5 +54,5 @@ See engineering-learnings, "Gyro drift: a hand is not a table". Constants in `pa
   measurement, then exactly 5 s put down) failed: recovery had gone from 3 s to more than 5. The quick
   measurement was restored for a controller that is really put down (`TABLE_RANGE` 1 degree/s over its 1.5 s,
   gravity steady), every 5 s at most.
-- The user also asked why the layer changes on a window switch: a separate cause in the same engine
+- The tester also asked why the layer changes on a window switch: a separate cause in the same engine
   (`pe_release_all` on focus change); see engineering-learnings, "A window switch lets go of outputs".

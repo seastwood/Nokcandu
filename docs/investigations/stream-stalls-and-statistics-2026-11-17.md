@@ -2,10 +2,10 @@
 
 ## Reported regression and evidence
 
-The user reports brief streaming freezes every few seconds over both Ethernet and Wi-Fi, independent of
+The tester reports brief streaming freezes every few seconds over both Ethernet and Wi-Fi, independent of
 bitrate and with AWDL disabled. VoidLink Extreme behaves better against the same host. Attaching a controller
 appears to stop the freezes. This supersedes AWDL/channel hopping as a sufficient explanation for this report.
-The user later found **Frames to buffer = 2**, a separate explanation for some cursor latency. A frame reserve
+The tester later found **Frames to buffer = 2**, a separate explanation for some cursor latency. A frame reserve
 trades responsiveness for smoothing (a frame is 16.7 ms at 60 fps, 8.3 ms at 120 fps). The saved value is preserved.
 Neither the original freeze nor improvement from this change has been physically reproduced here.
 
@@ -78,7 +78,7 @@ RTT variation is the core's transport estimate, not independently measured one-w
 Frame-number gaps can include recovery/intentional upstream discards and are not proof of a bad network.
 A still desktop can legitimately have long frame-arrival gaps. No per-frame history is retained.
 
-At the user's request the text is 9-point monospaced, with zero extra line spacing, 3-point section spacing,
+At the tester's request the text is 9-point monospaced, with zero extra line spacing, 3-point section spacing,
 5-point padding and a 32%-opaque black background (more transparent so gameplay shows through). Charts use
 small type, 2-point section spacing and 50-point plot height. They do not intercept input. Final live appearance
 has not been inspected on screen.
@@ -92,7 +92,7 @@ has not been inspected on screen.
 - Broader streaming run aborted in the pre-existing HTTP fixture (`StreamTests.swift`, local listener/port
   creation followed by a force unwrap, signal 5). HTTP, pairing and clipboard fixture classes were excluded
   from the offline check. This is not a full-suite or live-network pass.
-- At the initial checkpoint no signed update had been installed; the user subsequently built and installed
+- At the initial checkpoint no signed update had been installed; the tester subsequently built and installed
   it from Terminal. An exact comparison confirmed the installed executable matches `build/Nokcandu.app`.
   No settings, games, saves or launchers were rewritten. Fresh and existing installs use the same session
   protection next launch; missing `window.graphs` decodes false. Undo is the previous app/source; disabling
@@ -107,7 +107,7 @@ with VoidLink Extreme.
 
 ## Follow-up: activity protection did not stop the freezes
 
-The user installed the build and still observed periodic freezes with the controller disconnected. This
+The tester installed the build and still observed periodic freezes with the controller disconnected. This
 supersedes activity protection as a sufficient fix; it remains appropriate session hygiene. The installed
 stream log confirms the new metrics were running. During the receiver-disconnected window, RTT was usually
 1 ms, decode averages about 3–4 ms, and recorded network/decode/pacing drops were zero. Display callback
@@ -149,7 +149,7 @@ mock HID probe blocked while proving the main queue progresses, reject overlappi
 responding slot, and reject stale results after stop/restart. Additional timing tests distinguish a stalled
 display callback from healthy arrival/enqueue cadence and preserve enqueue gaps across sample rolls. The
 final incremental debug build also validates the native reader wiring. Existing lease/identity/restore tests
-are included. The user subsequently installed this candidate and confirmed the streaming freeze is fixed
+are included. The tester subsequently installed this candidate and confirmed the streaming freeze is fixed
 (“You fixed it!!!”). This is acceptance of the reported receiver/controller-dependent stream freeze;
 it does not establish every codec, display or network configuration. The next separately reported issue is
 native macOS Steam competing with Nokcandu for Steam Controller mode ownership, including capture staying

@@ -2,7 +2,7 @@
 
 ## Request and scope
 
-The compatibility component installer unconditionally rejected Steam, Battle.net, EA and Ubisoft game shortcuts because they did not own private Windows environments. The user asked for systematic support across launchers, not a one-game override. The originally mentioned EA BF1942 installation had intentionally been uninstalled; its stale records and another discovered copy were left untouched. Verification uses disposable fixtures, not the user's game content.
+The compatibility component installer unconditionally rejected Steam, Battle.net, EA and Ubisoft game shortcuts because they did not own private Windows environments. The tester asked for systematic support across launchers, not a one-game override. The originally mentioned EA BF1942 installation had intentionally been uninstalled; its stale records and another discovered copy were left untouched. Verification uses disposable fixtures, not the user's game content.
 
 The existing private component path remains. A shared-game backend now resolves a game's registered installation and program, installs applicable local components beside that program, and records ownership in the game's small Nokcandu app. It uses the same pinned component downloads, extraction, PE checks, file/settings journals, pending queue and profile IDs. Neither client executables nor global DLL override settings are modified.
 

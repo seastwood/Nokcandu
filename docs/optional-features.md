@@ -48,7 +48,7 @@ cached releases. A failed network check preserves the last successful result.
 
 ## Validation and remaining acceptance
 
-November 18 release acceptance: the user tested hiding features and confirmed that it works. This confirms
+November 18 release acceptance: the tester tested hiding features and confirmed that it works. This confirms
 the reported UI behavior; it does not establish the remaining live-session and update-notification checks below.
 
 Focused automated checks cover all eight feature combinations, preference round trips and existing-user

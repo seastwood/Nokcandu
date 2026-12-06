@@ -2,7 +2,7 @@
 
 ## Confirmed cause
 
-The user selected Elements for Battlefront II (2005). `CustomInstall.PrepareFiles`
+The tester selected Elements for Battlefront II (2005). `CustomInstall.PrepareFiles`
 prepared a linked `C:\Games\Battlefront II (2005)` folder, but the interactive GOG
 installer defaulted to `C:\GOG Games\Star Wars - Battlefront 2`. The acquisition
 handoff passed only the setup path, so the prepared folder went unused. The shared

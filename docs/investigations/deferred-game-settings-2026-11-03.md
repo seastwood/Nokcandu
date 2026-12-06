@@ -2,7 +2,7 @@
 
 ## Confirmed problem and corrected interpretation
 
-The shared `AppModel.changeSetting` path previously offered only Apply and Restart or Cancel. It coupled saving desired values to stopping/reopening an entire Windows environment. The user reported this for Wine on a closed Falconeer game and for other settings. `WineTools.environmentIsRunning` also treated any failed/slow 0.3-second `wineserver -w` probe as running. That conflates a slow command, idle infrastructure and actual gameplay; an owned native process must still be respected.
+The shared `AppModel.changeSetting` path previously offered only Apply and Restart or Cancel. It coupled saving desired values to stopping/reopening an entire Windows environment. The tester reported this for Wine on a closed Falconeer game and for other settings. `WineTools.environmentIsRunning` also treated any failed/slow 0.3-second `wineserver -w` probe as running. That conflates a slow command, idle infrastructure and actual gameplay; an owned native process must still be respected.
 
 The new settings path never asks to restart, closes an active game, or reopens a closed game. Existing explicit restart commands and their unsaved-progress confirmations remain available. The earlier restart-only flow documented in settings/engine investigations is superseded for ordinary setting saves.
 

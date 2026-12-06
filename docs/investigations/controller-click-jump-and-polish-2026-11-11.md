@@ -1,10 +1,10 @@
 # Controller click jump, Steam pad feel and library/editor polish — November 11, 2026 (late)
 
-Continues the [controller handoff](controller-handoff-2026-11-11.md). Status words are deliberate: **verified** means tested here or confirmed by the user; **hypothesis** means reasoned from source and not yet confirmed on hardware.
+Continues the [controller handoff](controller-handoff-2026-11-11.md). Status words are deliberate: **verified** means tested here or confirmed by the tester; **hypothesis** means reasoned from source and not yet confirmed on hardware.
 
 ## Click makes the cursor jump (BF1942 and other older games)
 
-### What the user reported
+### What the tester reported
 
 - Any controller profile with gyro/stick as mouse: pressing the button for left click moved the cursor to one particular place. Worst in the virtual screen / resizable window.
 - The same with a physical mouse, only with raw mouse capture on.
@@ -16,7 +16,7 @@ Continues the [controller handoff](controller-handoff-2026-11-11.md). Status wor
 2. **The Steam Controller click was not Nokcandu's click at all (verified from the saved profile; hardware acceptance pending).** The user's Steam Controller profile maps no button to a mouse click. The click came from the controller's own built-in action (trigger = mouse click). Nokcandu's capture set both pads to NONE and lizard mode off, but the built-in *button* actions are "digital mappings", a separate table those settings don't touch. A real HID click lands at the Mac pointer, which Nokcandu's relative pad movement never moves — so the game's cursor jumped to it. The Pro has no such built-in click, which is why it behaved.
    - Fix: on verified capture, send Valve's `ID_CLEAR_DIGITAL_MAPPINGS` (0x81); on a verified restore of our own lease, send `ID_SET_DEFAULT_DIGITAL_MAPPINGS` (0x85). Both volatile and both what Valve's SDL driver does. A refused clear is logged and capture continues as before. Another owner's changed mode is still never overwritten (no 0x85 in that case).
    - Consequence the user must know: an unmapped trigger no longer clicks. Map the trigger (or pad click) to Left click in the profile.
-   - This supersedes the earlier "no digital mapping commands" rule in the handoff; the user asked for all built-in Mac controls to be off while Nokcandu has the controller.
+   - This supersedes the earlier "no digital mapping commands" rule in the handoff; the tester asked for all built-in Mac controls to be off while Nokcandu has the controller.
 3. **Raw mouse capture with a physical mouse (source-verified; game acceptance pending).** While aiming, the Mac pointer is frozen mid-window and Wine's cursor moves by relative events, but winemac still stamped each click with the frozen pointer's position. The helper now rewrites a click made while aiming to the same position-free encoding (buttons 0–4) when the driver supports it. The older opt-in "tracked game cursor" rewrite remains only as the fallback for drivers without it.
 
 ### A fourth divergence closed in the driver (hypothesis for the reported symptom; the mechanism is verified in Wine's source)

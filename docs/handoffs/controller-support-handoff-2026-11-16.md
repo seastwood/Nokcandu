@@ -1,6 +1,6 @@
 # Handoff: new controller support (for review and release)
 
-Written November 16, 2026, at the end of the session that added it. Scope: only the new controller support,
+Written November 16, 2026, when the work was completed. Scope: only the new controller support,
 commits `7c9b6a5`…`d36be36` on `main` (after v0.14.2). Version is still 0.14.2; no release notes yet.
 
 **Nothing here has touched real hardware** except the original Steam Controller (unchanged paths). Every driver

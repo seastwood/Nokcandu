@@ -2,7 +2,7 @@
 
 ## Request and current evidence
 
-The user reports that Rage of Mages II cannot use IPX and does not find TCP/IP games. They cannot perform the cross-machine test until later and note that the host may also be responsible. Do not equate installing IPX support with a verified multiplayer fix.
+The tester reports that Rage of Mages II cannot use IPX and does not find TCP/IP games. They cannot perform the cross-machine test until later and note that the host may also be responsible. Do not equate installing IPX support with a verified multiplayer fix.
 
 The installed GOG `allods2.exe` is 32-bit and imports `WSOCK32.dll`. Its shipped README documents TCP/IP ports 8000 and 8001 and says those ports are hard-coded. Its Wine prefix already has legacy DirectPlay IPX/TCP provider registrations pointing to `dpwsockx.dll`.
 
@@ -55,7 +55,7 @@ Temporary trace/probe processes had finished; no process held the temporary diag
 
 ## Hosting crash correction (supersedes initialization-only readiness)
 
-The user's actual ROM2 host attempt crashed reading address zero. The report's
+The tester's actual ROM2 host attempt crashed reading address zero. The report's
 DirectPlay return address maps to Wine 11 `dplayx_messages.c` calling the unset
 `SendToGroupEx` callback. IPXWrapper 0.7.2 `src/directplay.c:SPInit` supplies legacy
 `Send`, not `SendEx`/`SendToGroupEx`. Initialization and socket loopback therefore
@@ -135,15 +135,15 @@ launcher fingerprint is unchanged. A new profile includes `borderless` and
 both passed provider initialization, host-session creation, host-player creation,
 destruction and close. This closes the reproduced NULL callback regression at the
 DirectPlay layer; actual ROM2 hosting, cross-machine discovery, joining and gameplay
-still need the user's test. No claim that remote TCP/IP discovery is fixed yet.
+still need the tester's test. No claim that remote TCP/IP discovery is fixed yet.
 
 The running Nokcandu app had an unfinished Battlefront II installation open.
 Its disk version remains 0.12.1; the signed corrected 0.12.2 app is ready under
 `build/Nokcandu.app`. App replacement was deferred to preserve the active installer;
-the user was asked to report when it is finished/closed. ROM2's component migration
+the tester was asked to report when it is finished/closed. ROM2's component migration
 is already installed independently through the shared API. Do not replace or quit
 the app until that installation can be safely left closed. Do not launch a fullscreen
-ROM2 test over the user's ongoing installation.
+ROM2 test over the tester's ongoing installation.
 
 
 App replacement subsequently completed after Battlefront's automatic file transfer
@@ -156,11 +156,11 @@ pending the user's gameplay test.
 
 ### User cross-machine test: host and TCP/IP confirmed; native-IPX peer pending
 
-The user confirmed ROM2 can now host on the Mac. They then confirmed TCP/IP
+The tester confirmed ROM2 can now host on the Mac. They then confirmed TCP/IP
 works and that the Mac and Windows 98 VM can join over TCP/IP. This supersedes
 the earlier pending cross-machine TCP/IP status. They report IPX sessions remain
 invisible in both directions. The Windows 98 VM runs on their Windows 11 host;
-the user believes its IP is 192.168.1.115. The remote view confirms Oracle
+the tester believes its IP is a private LAN address. The remote view confirms Oracle
 VirtualBox. No VM bridge mode or native-IPX driver settings have yet been verified.
 
 Nokcandu currently uses IPXWrapper's UDP transport, which does not directly
@@ -179,7 +179,7 @@ inspection. Native-IPX interoperability remains an open task, not a confirmed fi
 ### Isolated Windows 98 compatibility result
 
 A temporary build of the official Win98 branch passed the socket/bind/address/
-send/receive loopback probe in Wine. The user explicitly approved running an
+send/receive loopback probe in Wine. The tester explicitly approved running an
 isolated unsigned diagnostic in their VM. Remote keyboard input was unreliable,
 so the user downloaded and ran it themselves via a temporary Mac-LAN-only HTTP
 server. Both the remote view and user confirm **result 0** on actual Windows 98.

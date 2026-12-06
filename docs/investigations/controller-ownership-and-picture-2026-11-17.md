@@ -2,7 +2,7 @@
 
 ## Report and scope
 
-The user confirmed the background receiver-discovery fix eliminated the recurring stream freeze, then
+The tester confirmed the background receiver-discovery fix eliminated the recurring stream freeze, then
 reported native macOS Steam conflicting with Nokcandu's Steam Controller mode/profile. Requested policy:
 Nokcandu owns controllers for its application lifetime, including in the background. This implementation
 adds exclusive access for the direct Steam Controller reader, original and 2026, USB/receiver/Puck/Bluetooth.
@@ -90,7 +90,7 @@ restores the previous picture without changing saved bindings, games, saves or l
 
 ## Follow-up: pads crossed the shell cutout
 
-The user tested the first picture and supplied a screenshot showing the rotated pads below the shell's
+The tester tested the first picture and supplied a screenshot showing the rotated pads below the shell's
 inner edge. The earlier preview review and canvas/caption tests missed this: containment in a bounding box
 does not prove containment in a curved shell. That review is superseded for pad placement.
 
@@ -123,7 +123,7 @@ clear with long names. Installed-app acceptance of this refinement is pending th
 
 ## 0.14.4 release preparation
 
-The user accepted the picture refinement and requested commit/push/release as 0.14.4. `VERSION` and
+The tester accepted the picture refinement and requested commit/push/release as 0.14.4. `VERSION` and
 `release-notes/v0.14.4.md` are prepared. Final focused validation passed **140 tests, zero failures**, with
 the same three unavailable network-listener fixture classes excluded; `git diff --check` is clean. The
 existing tag workflow checks VERSION, builds/tests/packages and signs, then publishes the release and DMG
@@ -131,6 +131,6 @@ with these notes. No workflow/signing changes are required.
 
 Commit and publication could not be completed in this execution context: staging was refused because
 `.git/index.lock` cannot be created, and remote GitHub access failed DNS resolution. No commit or tag was
-created and no push/release occurred. Local handoff exports and conversation files are outside the intended
+created and no push/release occurred. Local scratch files are outside the intended
 commit paths. Finish the normal commit, main push and matching `v0.14.4` tag push from an authorized Terminal;
 release build/publication success remains unverified until the tag workflow finishes.

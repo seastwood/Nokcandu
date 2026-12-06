@@ -69,7 +69,7 @@ same switch with existing pairings).
 
 ## Verification
 
-- Built and installed on the user's Mac through the development watcher (`build-app.sh --test --install`): all 928 tests
+- Built and installed on the tester's Mac through the development watcher (`build-app.sh --test --install`): all 928 tests
   passed (21 skipped), including new `StreamAdaptiveTriggerTests`, `StreamHDRMetadataTests` (byte layout against a known
   BT.2020 example and the core struct read by bytes, since Swift can't import its anonymous-struct array), `StreamClientIDTests`
   and `StreamProtocolTests.testExtendedKeys`.

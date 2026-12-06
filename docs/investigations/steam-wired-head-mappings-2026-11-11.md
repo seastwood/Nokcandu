@@ -1,6 +1,6 @@
 # Wired Steam Controller and general headphone mappings — November 11, 2026
 
-The user directly connected the original Steam Controller and requested native
+The tester directly connected the original Steam Controller and requested native
 Wine/Windows Steam access plus editable profiles. They cannot perform physical
 button/pad/motion checks right now. A follow-up asks for headset control beyond
 mouse, including WASD and a held radial menu. These are separate acceptance gates.

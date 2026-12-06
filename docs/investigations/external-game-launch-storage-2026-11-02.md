@@ -13,10 +13,10 @@ of broken game content, graphics or the community master-server correction.
 A native universal app entry keeps the actual game app alive as the responsible
 process while spawning its existing script with unchanged arguments. The user
 received and approved the game's removable-drive prompt. Wine and D9VK then
-initialized, and the user confirmed Battlefield opened. No privacy database edits,
+initialized, and the tester confirmed Battlefield opened. No privacy database edits,
 Full Disk Access grant, root game launch, integrity-check bypass or game-file change
 was required. The initial report that approval still did not open the game was
-superseded moments later by the user's confirmation; the game was initializing.
+superseded moments later by the tester's confirmation; the game was initializing.
 
 ## Shared implementation and migration
 
@@ -85,7 +85,7 @@ status receipts, manual-change guards, Undo and cloned-runtime/link accounting.
 Startup tests cover failure, stale receipts, pending authorization, store handoff,
 window confirmation and managed executable names. The subsequent full suite passed
 226 tests with seven optional skips; final packaging and UI verification are
-recorded below. Actual Battlefield normal launch is user-confirmed;
+recorded below. Actual Battlefield normal launch is confirmed in testing;
 this is not a claim that every Windows game's own startup bugs can be prevented.
 
 
@@ -115,7 +115,7 @@ button. Its native receipt recorded exit 42 and the UI visibly reported that the
 game could not start, including the controlled error line and Diagnostics guidance.
 The newer error survived cancellation of the earlier Starting banner. The test
 app uses no real game or game files and is removed after verification. Battlefield's
-successful real launch remains user-confirmed; the update did not force-close it.
+successful real launch remains confirmed in testing; the update did not force-close it.
 
 The new runtime/allocated figures and ExFAT explanation were also verified in the
 installed UI. The storage overview now uses allocated size consistently with game

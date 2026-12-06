@@ -1,10 +1,10 @@
 # LAN discovery investigation — 2026-11-01
 
-Status: LAN browsing resolved by user-confirmed Windows host adapter change. No shared Wine networking defect established. The separate Internet-browser issue remains open.
+Status: LAN browsing resolved by confirmed in testing Windows host adapter change. No shared Wine networking defect established. The separate Internet-browser issue remains open.
 
 ## Report and affected scope
 
-The user reports that Battlefield 1942 can join a Windows 11 LAN host by address, and other players can discover and join the Mac when it hosts. The Mac cannot list the Windows-hosted game. The report may affect more games; no other title was reproduced in this investigation. Joining and discovery must be tested separately.
+The tester reports that Battlefield 1942 can join a Windows 11 LAN host by address, and other players can discover and join the Mac when it hosts. The Mac cannot list the Windows-hosted game. The report may affect more games; no other title was reproduced in this investigation. Joining and discovery must be tested separately.
 
 ## Verified evidence
 
@@ -39,16 +39,16 @@ Avoid repeating: changing graphics for a discovery-only failure; treating Bonjou
 
 ## Follow-up: host monitor and Internet scope
 
-The user ran a PowerShell monitor before reopening the Windows host. It samples UDP 14567, 22000–22010 and 23000 with bind address/process name. Another native query against the running host still returned no discovery reply; the host was then closed to inspect its CSV. The user suspects Windows is using a virtual Ethernet adapter; this is a hypothesis until the recorded bindings and IPv4 interface table are compared. Do not disable virtual adapters on that inference (the machine is remote-only).
+The tester ran a PowerShell monitor before reopening the Windows host. It samples UDP 14567, 22000–22010 and 23000 with bind address/process name. Another native query against the running host still returned no discovery reply; the host was then closed to inspect its CSV. The user suspects Windows is using a virtual Ethernet adapter; this is a hypothesis until the recorded bindings and IPv4 interface table are compared. Do not disable virtual adapters on that inference (the machine is remote-only).
 
 The added Internet-browser complaint has a separate confirmed stale master hostname and a tested BF1942-specific copy correction. See [Internet investigation](bf1942-internet-browser-2026-11-01.md); its success must not be reported as a LAN discovery fix.
 
 ## User-confirmed LAN resolution
 
-The user disabled the Windows host's virtual Ethernet adapter and reported that the Mac can now see the Windows-hosted game. This successful before/after comparison establishes involvement of the Windows virtual-adapter configuration. The exact discovery socket binding/routing mechanism was not captured, so do not claim a proven first-adapter selection bug. No Wine broadcast rewrite or Mac firewall change was needed. Previously reported direct joining worked in both directions; joining/gameplay after the adapter change were not separately retested here.
+The tester disabled the Windows host's virtual Ethernet adapter and reported that the Mac can now see the Windows-hosted game. This successful before/after comparison establishes involvement of the Windows virtual-adapter configuration. The exact discovery socket binding/routing mechanism was not captured, so do not claim a proven first-adapter selection bug. No Wine broadcast rewrite or Mac firewall change was needed. Previously reported direct joining worked in both directions; joining/gameplay after the adapter change were not separately retested here.
 
 For affected installations, first compare the host's physical/virtual interfaces and discovery listener bindings. Do not automatically disable virtual adapters on fresh installs or migration; they may support other software or remote access. This user-applied host setting has no Nokcandu installation migration. Undo is re-enabling the same Windows adapter, which may restore the original discovery failure. A game-specific physical-interface binding, if supported, remains an untested alternative. Other games have not been verified.
 
 The user separately tested the installed Internet hostname correction and still reported an empty Internet list. Keep that failure open; the LAN resolution does not validate the Internet fix.
 
-The subsequent two-slot Internet correction was also user-confirmed successful: Internet servers now appear. Both browsing symptoms are resolved by different changes; public-match joining and post-change LAN joining/gameplay remain untested in this session.
+The subsequent two-slot Internet correction was also confirmed in testing successful: Internet servers now appear. Both browsing symptoms are resolved by different changes; public-match joining and post-change LAN joining/gameplay remain untested in this session.

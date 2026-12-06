@@ -4,7 +4,7 @@
 
 ## Report and confirmed gaps
 
-The user reported microphone prompts despite the per-game switch being off,
+The tester reported microphone prompts despite the per-game switch being off,
 possibly in Warcraft III. The title was tentative; this is a shared-infrastructure
 regression, not a Warcraft recipe. Inspection confirmed three separate gaps:
 
@@ -83,7 +83,7 @@ The subsequent user confirmation and saved-policy tests are recorded below.
 
 ## Live retest and environment-independent hardening
 
-The user confirmed the fresh Warcraft launch showed **no microphone prompt**.
+The tester confirmed the fresh Warcraft launch showed **no microphone prompt**.
 The actual game spawned a second executable after its launcher exited. A shared
 startup-monitor correction now follows foreground Windows children in the same
 private prefix instead of reporting the bootstrap exit as failure. It excludes
@@ -110,7 +110,7 @@ Important evidence boundary: macOS logged microphone capability checks during th
 output-only stream as well as the game. Such a TCC check is not itself proof that
 an input stream was opened or a permission dialog appeared. The implementation's
 boundary guarantee is zero input endpoints and rejected capture enables when off;
-the user confirmed no visible dialog. Existing OS consent/denial was not reset to
+the tester confirmed no visible dialog. Existing OS consent/denial was not reset to
 manufacture a fresh prompt. A real microphone-on recording test was not performed.
 The initial UI confirmation preceded this extra saved-policy hardening; that
 hardening is independently covered by the stripped-environment/output-only probe.

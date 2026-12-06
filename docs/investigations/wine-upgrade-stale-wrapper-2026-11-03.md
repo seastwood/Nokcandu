@@ -2,7 +2,7 @@
 
 ## Confirmed failure
 
-While preparing 0.12.3, the user selected Wine 11 for Falconeer (previously Wine 10.0 r8). The saved request reported wineboot/cmd exit 1 and an ntdll.so path containing an extra lib/wine segment. The target engine itself had passed its cache self-test. Inspection confirmed the original game was restored to Wine 10, with its ntdll.so present, and the requested Wine 11 choice remained pending. No public release tag had been pushed; the outdated test-package run was canceled.
+While preparing 0.12.3, the tester selected Wine 11 for Falconeer (previously Wine 10.0 r8). The saved request reported wineboot/cmd exit 1 and an ntdll.so path containing an extra lib/wine segment. The target engine itself had passed its cache self-test. Inspection confirmed the original game was restored to Wine 10, with its ntdll.so present, and the requested Wine 11 choice remained pending. No public release tag had been pushed; the outdated test-package run was canceled.
 
 A disposable Falconeer clone reproduced the same ntdll failure before the correction. Its old GameApp identity wrapper held Wine 10's loader. The Wine 11 exec interposer could redirect the new engine into that stale wrapper without checking the recorded engine stamp. Setup arguments `wineboot` and `cmd` also lacked `.exe`, so the background-utility classifier failed to recognize them. This is a shared engine/helper transition bug, not a missing game file or a reason to reject the cached Wine 11 engine globally.
 

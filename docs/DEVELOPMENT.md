@@ -1,9 +1,9 @@
-# Nokcandu
+# Development
 
 For current troubleshooting conclusions and implementation knowledge, start with the [documentation index](index.md). The milestone sections below retain historical development context; they are not a complete current feature inventory.
 
-A small Mac app that turns owned Windows games into normal Mac apps using tested, reviewed Wine recipes.
-First version: the two proven recipes — **Worms Armageddon (disc)** and **Generals Zero Hour (Steam + GeneralsOnline)**.
+Nokcandu began as a small Mac app that turned owned Windows games into normal Mac apps using tested, reviewed Wine recipes.
+The first version shipped the two proven recipes — **Worms Armageddon (disc)** and **Generals Zero Hour (Steam + GeneralsOnline)**.
 
 ## Build
 

@@ -70,9 +70,9 @@ with statistics off is the better number.
   direct-to-display path on a MacBook with a notch (full screen stops below the camera housing, which may keep the window
   server compositing), behaviour on Intel Macs and external GPUs.
 
-## Tested on the user's Mac (November 19, evening)
+## Tested on the tester's Mac (November 19, evening)
 
-- **Baseline with a real stream** (nokenwpc, AV1 2560×1600 at 120 fps, Lowest latency, full screen, display layer): decode
+- **Baseline with a real stream** (Windows PC host, AV1 2560×1600 at 120 fps, Lowest latency, full screen, display layer): decode
   3.3–4.3 ms, decode → screen 12.3–13.5 ms (estimated; max ~16.9), this Mac total (first packet → screen) ~17.4 ms, RTT 1 ms,
   no drops of any kind over ~10 minutes. The display refresh ran at 8.3–8.7 ms (120 Hz). The desktop sent ~32 fps.
 - **Metal on the GPU, offscreen** (`StreamMetalRendererTests`, the renderer moved into NokcanduCore for this): correct colours
@@ -81,7 +81,7 @@ with statistics off is the better number.
   colours; 240 submits return in under 50 ms (the decoder never waits); GPU time per 2560×1600 frame under 3 ms.
 - **Quitting during a stream** (development install): "Ending the stream because Nokcandu is quitting", core cleaned up, and
   the host answered again straight after. This confirms the November 14 change.
-- **Not tested live**: the Mac's screen locked during the session, which blocks clicks and stops the display, so a Metal
+- **Not tested live**: the Mac's screen locked during testing, which blocks clicks and stops the display, so a Metal
   stream (and its measured latency, V-sync off and tearing) still needs to be run with the screen on.
 
 ## First live run (November 19, 18:40)

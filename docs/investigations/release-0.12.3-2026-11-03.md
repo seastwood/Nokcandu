@@ -6,7 +6,7 @@ This release collects the shared game compatibility, networking, audio/privacy, 
 
 ## Evidence before packaging
 
-The latest implementation commit passed GitHub CI: unit/regression tests, app build, actual Wine 10 and 11 socket-event checks in 32-bit and 64-bit execution, and shell checks. Local production builds/signature checks and installed UI checks passed for the settings and rollback features. Local rollback validation included signed disposable app bundles, preservation of user data, blocked replacement of active processes, stale/corrupt plans and standalone recovery of missing/damaged apps. The user's working installation was upgraded with a verified recovery copy; it was not downgraded as a test.
+The latest implementation commit passed GitHub CI: unit/regression tests, app build, actual Wine 10 and 11 socket-event checks in 32-bit and 64-bit execution, and shell checks. Local production builds/signature checks and installed UI checks passed for the settings and rollback features. Local rollback validation included signed disposable app bundles, preservation of user data, blocked replacement of active processes, stale/corrupt plans and standalone recovery of missing/damaged apps. The tester's working installation was upgraded with a verified recovery copy; it was not downgraded as a test.
 
 The release version and notes are being prepared separately from implementation changes. A workflow-dispatch package was attempted first, then canceled when the upgrade regression was reported; the corrected local package and CI checks passed before the public tag was pushed. The release workflow requires the supported Wine Mac drivers and native IPX packet module and includes its corresponding source archive and checksums. Final package/run evidence is recorded after verification.
 
@@ -24,7 +24,7 @@ The first workflow-dispatch package run was canceled before publication after th
 
 ## Authorized known-issue deferral
 
-After confirming Falconeer ran on Wine 11, the user reported a microphone prompt with its switch Off. The follow-up remains unresolved. The user then explicitly authorized releasing 0.12.3 and targeting that correction for 0.12.4. Release notes disclose the prompt; unsuccessful temporary comparisons are excluded from product source. The original Falconeer launcher identity was restored after the failed rename comparison. See the [open microphone investigation](microphone-off-prompt-2026-11-03.md). CI for implementation commit c07c09d passed all checks, including the real Wine socket matrix; subsequent release-decision changes are documentation only.
+After confirming Falconeer ran on Wine 11, the tester reported a microphone prompt with its switch Off. The follow-up remains unresolved. The tester then explicitly authorized releasing 0.12.3 and targeting that correction for 0.12.4. Release notes disclose the prompt; unsuccessful temporary comparisons are excluded from product source. The original Falconeer launcher identity was restored after the failed rename comparison. See the [open microphone investigation](microphone-off-prompt-2026-11-03.md). CI for implementation commit c07c09d passed all checks, including the real Wine socket matrix; subsequent release-decision changes are documentation only.
 
 ## Published release verification
 

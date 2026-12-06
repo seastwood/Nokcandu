@@ -50,7 +50,7 @@ The click-path investigation found `DesktopPad.move` uses the Wine socket while 
 
 ## Additional BF2 report
 
-User supplied an animated-world/missing-deployment-menu screenshot after this report. It is tracked separately from click routing in [BF2 deployment-menu investigation](bf2-deployment-menu-2026-11-11.md). Supported per-game candidate implemented and software-tested; actual map acceptance pending. The user closed BF2/BF2Hub normally for activation and later explicitly authorized routine interruptions for progress.
+User supplied an animated-world/missing-deployment-menu screenshot after this report. It is tracked separately from click routing in [BF2 deployment-menu investigation](bf2-deployment-menu-2026-11-11.md). Supported per-game candidate implemented and software-tested; actual map acceptance pending. The tester closed BF2/BF2Hub normally for activation and later explicitly authorized routine interruptions for progress.
 
 
 BF1943 follow-up: the remaining unfinished setup was not found in the inspected library/installer records. The screenshot's displayed name may contain literal backslash separators; this remains a hypothesis until the original folder is inspected. No filename/content migration is applied speculatively.

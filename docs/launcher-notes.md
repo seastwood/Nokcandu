@@ -1,6 +1,6 @@
 # Launcher notes: optional fixes, display controls, profiles and storage
 
-Moved from the README on November 13, 2026, unchanged.
+Moved from the README on November 13, 2026.
 
 ## Optional compatibility fixes
 

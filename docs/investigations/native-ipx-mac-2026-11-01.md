@@ -5,13 +5,13 @@
 **User-confirmed native IPX discovery, joining and gameplay:** Windows 98 found,
 joined and played in a Mac-hosted ROM2 session with the Mac on Wi-Fi and the VM's
 Windows host on Ethernet. The Windows 98 game/system setup was unchanged.
-The final managed build also passed user-confirmed discovery and joining in the
+The final managed build also passed confirmed in testing discovery and joining in the
 reverse direction (VM hosts, Mac joins); see the final retest below.
 
 A shared optional `native-ipx-networking` component is implemented and tested on top
 of `ipx-networking`. It applies to eligible private 32-bit Wine 11 games, independently
 of game name. The signed 0.12.2 development update and guarded ROM2 migration are
-installed. The user confirmed normal permission approval opens ROM2 and, after
+installed. The tester confirmed normal permission approval opens ROM2 and, after
 correcting the VM's restored NAT configuration to bridged networking, **discovery
 and joining work in both hosting directions**. Earlier actual gameplay was also
 confirmed with the Mac hosting. The managed session helper stays active until the
@@ -29,7 +29,7 @@ The ordinary UDP option remains unchanged. Native SPX is not supported. Wine 10
 source builds, but native mode is not offered there until runtime validation.
 
 The VM runs under VirtualBox on a Windows 11 computer connected by Ethernet. The
-Mac uses Wi-Fi. The user confirmed the VM was hosting with its original IPX setup
+Mac uses Wi-Fi. The tester confirmed the VM was hosting with its original IPX setup
 during the three-format discovery test. No VM game/system DLLs or adapter settings
 were changed. The earlier isolated `C:\NOKIPX01` test is historical and is not the
 chosen implementation route; see the superseded proposal in the
@@ -119,11 +119,11 @@ on pristine source, applies the patch, and proves reverse detection succeeds and
 forward reapplication fails. Both 10/11 cases pass. The corrected clean Wine 11
 module again passed all three capture/event/payload/close cycles before the pilot
 was restarted. Module outputs now replace atomically so an earlier process retains
-its original mapped inode. The user closed the failed pilot before DLL replacement.
+its original mapped inode. The tester closed the failed pilot before DLL replacement.
 
 The first corrected-capture pilot still failed discovery because of the provider
 protocol mismatch below. The later Microsoft-provider pilot succeeded; see the
-user-confirmed result at the top. Wi-Fi is not a remaining blocker for that setup.
+confirmed in testing result at the top. Wi-Fi is not a remaining blocker for that setup.
 
 ## Historical integration requirements (implemented below; local installation pending)
 
@@ -274,7 +274,7 @@ still the latest release; this working tree is based on its fast-forwarded commi
 
 ## Managed rollout — 2026-11-02
 
-After the user unlocked the Mac and closed ROM2, strict deep app-signature checks
+After the tester unlocked the Mac and closed ROM2, strict deep app-signature checks
 passed again. The earlier trust error affected both old/new builds only while
 locked; no trust setting or security bypass was changed. The old Nokcandu app was
 retained outside the repo for rollback and the verified 0.12.2 update was installed
@@ -293,7 +293,7 @@ Current character/saved-game files and allods2.exe still match the immediately
 pre-migration fingerprints. Launcher syntax and --check pass. The updated UI shows
 both networking components Installed, Wi-Fi (en0) and 802.2 (Windows 98).
 
-The first normal Play attempt reached the native dialog and the user approved it,
+The first normal Play attempt reached the native dialog and the tester approved it,
 but no packet access remained enabled and the game did not start. Do not record
 that as a successful final launch. The original background helper discarded startup
 errors. The corrected shared launch step embeds its administrator bootstrap before
@@ -360,7 +360,7 @@ managed launch flow. Do not describe that remaining check as complete.
 
 ## 2026-11-02: normal launch verified; adapter redaction regression
 
-The user approved the session-based prompt and confirmed ROM2 opened. A live
+The tester approved the session-based prompt and confirmed ROM2 opened. A live
 read-only check returned ready from `native-ipx-access --check`; the detached
 manager ran as root, ROM2 and wineserver as the normal account, and BPF ownership
 was temporarily assigned to that account with mode 0600 unchanged. Final-session
@@ -389,7 +389,7 @@ retest remain pending a closed Mac game; no network success is claimed yet.
 
 ### Adapter correction installed; final network check pending
 
-After the user closed Mac ROM2, the root manager exited, removed its state file,
+After the tester closed Mac ROM2, the root manager exited, removed its state file,
 and restored BPF0 to root:wheel 0600. This confirms the normal session cleanup,
 independently of the concurrent-session unit test. The signed adapter update was
 installed with a recoverable previous-app backup. `HelperPatch.refresh` corrected
@@ -404,7 +404,7 @@ retest. Do not infer discovery success from settings verification alone.
 
 ## 2026-11-02: adapter migration verified live; discovery still unresolved
 
-The user confirmed ROM2 opens after the adapter correction, but no host appears.
+The tester confirmed ROM2 opens after the adapter correction, but no host appears.
 The new game log confirms the real en0 capture MAC and IPX network zero. Live
 module inspection confirms the private Microsoft provider and both managed wpcap
 PE/Unix modules are loaded, with BPF0 open. This rules out repeating the earlier
@@ -434,7 +434,7 @@ normal managed IPX discovery is still unresolved and must not be marked fixed.
 
 ## Final managed retest: both hosting directions confirmed
 
-The user found that restoring the Windows 98 VM from a snapshot had reverted its
+The tester found that restoring the Windows 98 VM from a snapshot had reverted its
 network attachment to NAT. After returning the VM to bridged networking, the user
 reported it was “fully working” and could see and join games hosted in either
 direction. This resolves the missing peer IPX packets observed during the continuous

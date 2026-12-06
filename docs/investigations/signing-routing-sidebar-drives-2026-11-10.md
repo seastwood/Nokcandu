@@ -156,7 +156,7 @@ button, Steam Input mapping, Overwatch/BF1942 or all-game acceptance.
 
 A further isolated regression using the installed fixed helper and Nintendo's
 SDL/Xbox route enumerated Nintendo Switch Pro Controller in DirectInput **and**
-XInput slot 0 (type 1/subtype 1). The user's real native route/profile was not
+XInput slot 0 (type 1/subtype 1). The tester's real native route/profile was not
 changed for this comparison. The hermetic regression also checks ordinary game
 processes retain original lookups, in addition to driver-vs-SDL boundaries.
 
@@ -183,7 +183,7 @@ release. Reset starts the next trial. Core tests cover repeat/latch receipt,
 independent mouse releases, unmatched release, interruption/reset, bounds and
 invalid/nonmonotonic times.
 
-The user requested headphone motion as a profile source. **Implemented/tested
+The tester requested headphone motion as a profile source. **Implemented/tested
 (source/focused tests and installed UI):** Add Device offers an experimental
 AirPods / Headphones singleton source; it has its own chip and inspector, saved
 per-profile enablement, sensitivity, response, dead zone and inversion. It is not
@@ -227,13 +227,13 @@ checks and the actual-helper interposition regression also passed. Packaged buil
 completed with the existing signer. **Not yet installed/visually accepted:** the
 Mac locked during the normal quit/update preparation. No attempt to bypass the
 lock, force-quit Nokcandu, grant Motion permission, or replace the running app.
-The user was asked asynchronously to unlock or leave the build ready. The previous
+The tester was asked asynchronously to unlock or leave the build ready. The previous
 installed native-controller fix remains installed. Continue with normal close,
 continuity-guarded install, actual source-list/inspector checks using an inactive
 temporary profile, and input-test receipt/focus checks when unlocked.
 
 
-After the user unlocked the Mac, Nokcandu was closed normally; no running copy
+After the tester unlocked the Mac, Nokcandu was closed normally; no running copy
 remained before the continuity-guarded recoverable install. The running updated
 executable is verified at ~/Applications/Nokcandu.app. **Installed UI verified:**
 an unassigned temporary blank profile offered Add Device → AirPods / Headphones

@@ -4,7 +4,7 @@
 
 On the M4 MacBook Air, Steam's sign-in page rendered inside Nokcandu's virtual screen with the new
 Wine 11 driver, GPU browser drawing, and DXMT selected **only inside Steam's browser workers**. The
-Steam host retained Older 3D graphics for games. The user confirmed the visible sign-in page and the final integrated normal test.
+Steam host retained Older 3D graphics for games. The tester confirmed the visible sign-in page and the final integrated normal test.
 The installed Steam copy then rendered after synchronizing its saved browser preference. A follow-up
 shared-driver correction fixed stale content during live resizing and native fullscreen; the user
 confirmed both now work without minimizing/restoring. This is launcher presentation verification,
@@ -57,7 +57,7 @@ not been reverified here. This fix does not switch their selected engine version
    fullscreen checks both passed after this correction.
 8. A stock-driver control must actually render before it can validate a comparison. Both the cloned
    prefix and a clean Steam prefix were black with the stock driver in the configurations tried.
-   Claude's earlier “stock works” observation was not reproduced in those controls. Also, Nokcandu's
+   The earlier “stock works” observation was not reproduced in those controls. Also, Nokcandu's
    background refresh can reinstall its bundled driver, invalidating a manually restored stock test.
    Pause that refresh or use a fully isolated app/engine/prefix and verify the installed hashes.
 
@@ -102,7 +102,7 @@ colored frames. Logs are local beside the probe, with no account data.
 - After: swapchain creation, backbuffer, target view, Present and worker exit all returned success.
 - The foreign top-level comparison with `--root` also passed creation and presentation.
 - An API success alone does not establish visible rendering, input, scaling or gameplay. Steam's
-  visible sign-in page was separately confirmed by the user.
+  visible sign-in page was separately confirmed by the tester.
 
 The Swift checks cover renderer isolation from games/unrelated helpers, exact worker matching,
 missing renderer roots, Wine-version defaults, retained software/GPU choices, generated shell syntax

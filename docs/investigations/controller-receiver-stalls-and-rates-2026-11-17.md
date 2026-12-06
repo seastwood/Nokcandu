@@ -2,7 +2,7 @@
 
 ## Evidence and scope
 
-Continuation of the supplied Claude conversation, after 0.14.3. The user observed the original Steam
+Follow-up work after 0.14.3. The tester observed the original Steam
 Controller stalling and recovering over its dongle while streaming. The supplied log summary records
 repeated input-paused/reacquire transitions and missing settings replies. Raw logs were not independently
 re-read here. Neither that summary nor source inspection establishes a faulty radio or dongle.
@@ -75,8 +75,7 @@ unlocked in this execution context. The signing guard was preserved; no ad-hoc f
 No update was installed. Physical playtesting, measured hardware rates and stream comparisons remain pending.
 
 The existing uncommitted streaming Wi-Fi changes were preserved: streaming contributes to the playing
-flag and requests it at stream start. That separate change was already installed in the supplied Claude
-conversation; no new physical AWDL or network-latency conclusion is claimed here.
+flag and requests it at stream start. That separate change was already installed in an earlier build; no new physical AWDL or network-latency conclusion is claimed here.
 
 ## Migration, Undo and hardware acceptance
 

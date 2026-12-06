@@ -2,7 +2,7 @@
 
 ## Status and scope
 
-**Resolved for login and server browsing:** the shared wineserver closed-socket readiness correction was installed after the investigation below. The user confirmed successful login and visible multiplayer games. See [the confirmed correction](wineserver-closed-socket-readiness-2026-11-02.md). The user later confirmed joining an Internet multiplayer match and running around; basic gameplay is verified, while extended-session reliability remains untested. The following records the initial indefinite connection/creation investigation. Keep the working engine, renderer, BF2Hub Play route and saved settings intact. The displayed profile was identified by BF2Hub as single-player; whether a verified multiplayer account exists is a separate question from green client/CD-key readiness checks.
+**Resolved for login and server browsing:** the shared wineserver closed-socket readiness correction was installed after the investigation below. The tester confirmed successful login and visible multiplayer games. See [the confirmed correction](wineserver-closed-socket-readiness-2026-11-02.md). The tester later confirmed joining an Internet multiplayer match and running around; basic gameplay is verified, while extended-session reliability remains untested. The following records the initial indefinite connection/creation investigation. Keep the working engine, renderer, BF2Hub Play route and saved settings intact. The displayed profile was identified by BF2Hub as single-player; whether a verified multiplayer account exists is a separate question from green client/CD-key readiness checks.
 
 ## Verified checks
 
@@ -23,7 +23,7 @@ The first test launched BF2.exe directly from a temporary alternate native entry
 
 A second test combined the tracer with a temporary copy of BF2's private shared helper so BF2Hub Play could be used normally. Startup crashed again before any account exchange was traced. Its log contained only module-loaded markers. The provided crash excerpt stopped at `RendDX9 + 0x74ee1` (`int3`); the accompanying graphics log reported failure to enter fullscreen at **800×600 @ 85 Hz**. This is a rendering startup failure, not evidence of a blocked account port. The precise cause of the diagnostic-era rendering regression was not isolated.
 
-The exact pre-diagnostic helper was restored atomically, original app metadata verified, and the temporary launcher removed. With BF2 closed, only BF2's private Wine session was stopped; other games were left alone. Nokcandu reopened the original BF2Hub launcher. The user then confirmed **“Menu opens normally.”** Stop invasive tracing here; retain the restored startup baseline. No engine, renderer, saved display choices, account files, game content or saves were changed as a proposed fix.
+The exact pre-diagnostic helper was restored atomically, original app metadata verified, and the temporary launcher removed. With BF2 closed, only BF2's private Wine session was stopped; other games were left alone. Nokcandu reopened the original BF2Hub launcher. The tester then confirmed **“Menu opens normally.”** Stop invasive tracing here; retain the restored startup baseline. No engine, renderer, saved display choices, account files, game content or saves were changed as a proposed fix.
 
 ## Next discriminating checks
 
@@ -33,4 +33,4 @@ At this earlier stage there was no confirmed shared fix to distribute; the later
 
 ## Follow-up: account and socket isolation
 
-The user confirmed this is a new account that successfully logs into BF2Hub’s website. A subsequent isolated test reproduced the Wine/macOS closed-socket exception bug. See [the shared readiness correction and independent regression results](wineserver-closed-socket-readiness-2026-11-02.md). The earlier no-confirmed-fix statement above describes the pre-reproduction baseline; the user subsequently confirmed BF2Hub login and visible multiplayer servers after activation.
+The tester confirmed this is a new account that successfully logs into BF2Hub’s website. A subsequent isolated test reproduced the Wine/macOS closed-socket exception bug. See [the shared readiness correction and independent regression results](wineserver-closed-socket-readiness-2026-11-02.md). The earlier no-confirmed-fix statement above describes the pre-reproduction baseline; the tester subsequently confirmed BF2Hub login and visible multiplayer servers after activation.

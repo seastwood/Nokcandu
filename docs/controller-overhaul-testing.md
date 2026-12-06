@@ -5,7 +5,7 @@ November 10, 2026 development build. This is an incremental implementation, not 
 ## Open the updated app
 
 1. Quit games and the existing Nokcandu normally first, so two copies do not map the controller simultaneously.
-2. The user-authorized update is now installed at `/Users/seth/Applications/Nokcandu.app`. Open your usual Nokcandu. Its version remains 0.12.14; the visible **Does → Toggle** option and **Help → Controller Input Test** distinguish the updated UI. The matching staged copy remains at `/Users/seth/nokcandu/build/Nokcandu.app`; avoid running both copies.
+2. The approved update is installed at `~/Applications/Nokcandu.app`. Open that copy. Its version remains 0.12.14; the visible **Does → Toggle** option and **Help → Controller Input Test** distinguish the updated UI. The matching staged copy remains at `build/Nokcandu.app`; avoid running both copies.
 3. This is the full app and uses your existing library/settings. It is not an isolated profile sandbox. Prefer duplicating a profile before editing it. Normal startup maintenance and managed game updates still apply.
 4. Installed updates now reuse the existing signing certificate; changed-code updates retained effective Accessibility without another grant. No permissions are granted automatically. If the app reports permission unavailable, report that status rather than repeatedly resetting permissions.
 5. Existing running Wine games keep their loaded helper. The new shared helper is packaged in this app; its existing managed update/restart path must complete before new routing tokens work in Wine. Do not manually replace game files or overwrite edited launchers.
@@ -61,7 +61,7 @@ For additional device slots, hold actions on two sources, disconnect one, and ve
 
 ## Undo
 
-Disable/remove capture rules and experimental motion; turn off controller profiles to stop mapped output. Quit the development copy normally, then reopen the installed app by its full path. The user subsequently authorized installation: the usual app has now been updated, with a verified recovery app and restore command under `~/Library/Application Support/Nokcandu/App Versions/`. Restore that app-only recovery copy if needed; do not overwrite newer profile data when rolling back.
+Disable/remove capture rules and experimental motion; turn off controller profiles to stop mapped output. Quit the development copy normally, then reopen the installed app by its full path. The tester subsequently authorized installation: the usual app has now been updated, with a verified recovery app and restore command under `~/Library/Application Support/Nokcandu/App Versions/`. Restore that app-only recovery copy if needed; do not overwrite newer profile data when rolling back.
 
 A first new-feature save preserves original shared bytes as `~/Library/Application Support/Nokcandu/controller-profiles.json.pre-controller-v2`, and own-profile bytes as `<Game>.app/Contents/SharedSupport/nokcandu/pad-own.json.pre-controller-v2`. Existing backups are not overwritten. These are local recovery files, not created merely by launching the editor. Export/duplicate profiles before tests; a rollback to an old app may not understand new features. Restore backups only with both copies quit, preserving any later wanted edits first. No game content/save migration is required.
 
@@ -118,7 +118,7 @@ stays off until Enable input correction is chosen. Verify no rapid idle buttons,
 then every individual button/stick in the Windows panel before a game trial.
 This does not create XInput from a native device or certify Steam Input mappings. Keep native-vs-Xbox and Steam Input
 comparisons separate. Steam showing correct raw inputs does not prove an XInput
-pad reaches Trackmania. The user-confirmed mystery gyro was Steam Input output,
+pad reaches Trackmania. The confirmed in testing mystery gyro was Steam Input output,
 not something the Nokcandu master switch controls. No Steam settings were changed.
 
 The final installed native Windows idle check passed with 18 buttons/four axes,

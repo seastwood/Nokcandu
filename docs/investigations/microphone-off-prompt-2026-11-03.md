@@ -4,7 +4,7 @@
 
 **November 4 update:** 0.12.4 was released for the profile/component fixes, with this microphone issue explicitly disclosed as still unresolved. The former 0.12.4 target was not met; no new fix version is promised. The findings and required verification below remain the next work. See the [current handoff](../handoffs/development-handoff-2026-11-04.md).
 
-On 2026-11-03 the user authorized releasing 0.12.3 with this issue explicitly deferred to 0.12.4. It is not fixed in 0.12.3. The release notes identify the limitation instead of claiming that Off universally prevents prompts.
+On 2026-11-03 the tester authorized releasing 0.12.3 with this issue explicitly deferred to 0.12.4. It is not fixed in 0.12.3. The release notes identify the limitation instead of claiming that Off universally prevents prompts.
 
 ## Required behavior
 
@@ -12,7 +12,7 @@ Off must prevent both microphone permission dialogs and captured input. On must 
 
 ## Verified evidence
 
-After Falconeer's Wine 10 → 11 upgrade was corrected, the user confirmed it ran but reported a microphone prompt while its switch was Off. Saved policy was Off, both app/wrapper usage declarations were absent, and the installed audio helper matched the current build. A debugger check in the running game returned a blocked microphone decision. A disposable Wine probe exposed cached input endpoints, opened output without queued sound buffers, and refused input opening; no recording was started or saved.
+After Falconeer's Wine 10 → 11 upgrade was corrected, the tester confirmed it ran but reported a microphone prompt while its switch was Off. Saved policy was Off, both app/wrapper usage declarations were absent, and the installed audio helper matched the current build. A debugger check in the running game returned a blocked microphone decision. A disposable Wine probe exposed cached input endpoints, opened output without queued sound buffers, and refused input opening; no recording was started or saved.
 
 Timestamped tracing placed a macOS consent request inside AudioComponentInstanceNew, before the later input-enable call was refused. System logs contained real consent-request attempts; a quiet diagnostic window did not prove no request occurred. Fresh diagnostic app identities could refuse those requests silently for a missing usage declaration, while the actual game used a path-based launcher identity and displayed a prompt. The exact reason for this attribution difference remains unresolved.
 

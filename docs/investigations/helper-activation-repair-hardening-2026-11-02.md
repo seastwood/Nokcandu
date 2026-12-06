@@ -2,7 +2,7 @@
 
 ## Scope and behavior
 
-All managed Wine installations, including private games, recipe installations and shared-client shortcuts, use the central audio/input helper generation and Repair path. Native Mac games do not receive Wine helpers. The BF2 socket correction remains shared, and the user has now confirmed login, server browsing, joining an Internet match and moving around. No router, account, global DNS, firewall or game-specific network override was needed.
+All managed Wine installations, including private games, recipe installations and shared-client shortcuts, use the central audio/input helper generation and Repair path. Native Mac games do not receive Wine helpers. The BF2 socket correction remains shared, and testing has now confirmed login, server browsing, joining an Internet match and moving around. No router, account, global DNS, firewall or game-specific network override was needed.
 
 Installed and active versions are distinct. The build embeds a source-derived helper ID and ships a companion version marker. The loaded helper writes only PID, kernel birth time, build and server/program role beside the owning host's helper. The wineserver poll and kqueue boundaries also record after daemonization. Status checks compare the current bundled/installed bytes, live process ownership and matching birth time. Missing old-version evidence means restart required, not proof that a repair activated. Stale records cannot validate a reused PID. Linked record directories are not created/followed by the native writer. These records contain no command lines, credentials, packets or recordings.
 

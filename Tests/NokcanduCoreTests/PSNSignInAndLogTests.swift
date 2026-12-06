@@ -18,9 +18,9 @@ final class PSNSignInAndLogTests: XCTestCase {
     }
 
     func testWrongAccountIDsSayWhatsWrong() {
-        guard case .problem(let online) = PlayStationAccount.entry("Seth_Gamer") else { return XCTFail() }
+        guard case .problem(let online) = PlayStationAccount.entry("Alex_Gamer") else { return XCTFail() }
         XCTAssertTrue(online.contains("online ID"))
-        guard case .problem(let online12) = PlayStationAccount.entry("SethGamer123") else { return XCTFail() }   // 12 chars: 9 bytes
+        guard case .problem(let online12) = PlayStationAccount.entry("AlexGamer123") else { return XCTFail() }   // 12 chars: 9 bytes
         XCTAssertTrue(online12.contains("online ID"))
         guard case .problem(let short) = PlayStationAccount.entry(Data([1, 2, 3, 4]).base64EncodedString()) else { return XCTFail() }
         XCTAssertTrue(short.contains("4 bytes"), short)
@@ -28,7 +28,7 @@ final class PSNSignInAndLogTests: XCTestCase {
         XCTAssertTrue(zeros.contains("zeros"))
         XCTAssertNil(PlayStationAccount.bytes("not an id!"))
         // An 11-character name whose last letter carries bits base64 of 8 bytes can't have isn't taken as an ID.
-        XCTAssertNil(PlayStationAccount.bytes("SethPlaysPB"))
+        XCTAssertNil(PlayStationAccount.bytes("AlexPlaysPB"))
     }
 
     func testAddressesPastedAfterSigningInWithABrowser() {
@@ -62,7 +62,7 @@ final class PSNSignInAndLogTests: XCTestCase {
     }
 
     func testLogsAreSafeToPostPublicly() {
-        let me = ShareableLog.Identity(home: "/Users/sethe", user: "sethe", fullName: "Seth Eastwood", macName: "Seth's MacBook Air", hostName: "Seths-MacBook-Air.local",
+        let me = ShareableLog.Identity(home: "/Users/alexm", user: "alexm", fullName: "Alex Morgan", macName: "Alex's MacBook Air", hostName: "Alexs-MacBook-Air.local",
                                        otherNames: ["Jordans-Gaming-Rig"])
         let secrets = [
             "https://remoteplay.dl.playstation.net/remoteplay/redirect?code=v3.ZZsecretcode&cid=1",
@@ -74,15 +74,15 @@ final class PSNSignInAndLogTests: XCTestCase {
             "rp_key: qL3Xb9Zp0Tn5Vw2Ky8Ra1A==",
             "console MAC 3C:22:FB:0A:1B:2C",
             "Remote Play (PSN): session 7d3e8f1a-2b4c-4d5e-9f60-718293a4b5c6 via 73.94.12.200 and 2601:441:8000:1:a8b2::5",
-            "mail seth.eastwood@example.com from /Users/sethe/Library/Logs/x and Seth's MacBook Air (Seths-MacBook-Air)",
-            "Seth's PC answered; Eastwood too; pin=48213307 passcode: 1234",
+            "mail alex.morgan@example.com from /Users/alexm/Library/Logs/x and Alex's MacBook Air (Alexs-MacBook-Air)",
+            "Alex's PC answered; Morgan too; pin=48213307 passcode: 1234",
             "Check Jordans-Gaming-Rig at 192.168.1.214: The host didn't answer in time.",
-            "PSN members {\"onlineId\":\"SethPlays\",\"accountId\":\"7279847329471023811\"}",
+            "PSN members {\"onlineId\":\"AlexPlays\",\"accountId\":\"7279847329471023811\"}",
         ].joined(separator: "\n")
         let out = ShareableLog.clean(secrets, identity: me)
         for leak in ["ZZsecretcode", "8f3kd93kdk3kd93kdk3", "aBcD1234eFgH5678", "eyJhbGci", "x5/Ab0xnI3w", "7279847329471023811", "0f1e2d3c4b5a",
-                     "1234567890abcdef", "qL3Xb9Zp0Tn5Vw2Ky8Ra1A", "3C:22:FB", "7d3e8f1a", "73.94.12.200", "2601:441", "seth.eastwood@", "sethe",
-                     "Seth", "Eastwood", "MacBook Air", "48213307", "SethPlays", "1234", "Jordan"] {
+                     "1234567890abcdef", "qL3Xb9Zp0Tn5Vw2Ky8Ra1A", "3C:22:FB", "7d3e8f1a", "73.94.12.200", "2601:441", "alex.morgan@", "alexm",
+                     "Alex", "Morgan", "MacBook Air", "48213307", "AlexPlays", "1234", "Jordan"] {
             XCTAssertFalse(out.contains(leak), "\(leak) survived:\n\(out)")
         }
         // What troubleshooting needs stays.

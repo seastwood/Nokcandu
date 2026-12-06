@@ -2,13 +2,13 @@
 
 ## Current status — deferred at the user’s request
 
-On November 4 the user reported that BF2 works better with the resizable virtual screen disabled and questioned continuing this isolated issue. Investigation was deferred. Both saved/applied settings are Off. BF2’s actual engine has the normal driver, with neither diagnostic strings nor the candidate selector. No shared focus fix was installed into the user’s Nokcandu app or published.
+On November 4 the tester reported that BF2 works better with the resizable virtual screen disabled and questioned continuing this isolated issue. Investigation was deferred. Both saved/applied settings are Off. BF2’s actual engine has the normal driver, with neither diagnostic strings nor the candidate selector. No shared focus fix was installed into the user’s Nokcandu app or published.
 
 The failed candidate patches/native harness were removed from active source paths and kept only as temporary local investigation artifacts. Wine 10/11 source trees, driver outputs, the built app and corresponding-source archive were regenerated from the unchanged production patch series. Checks confirm the candidate/trace markers and source files are absent. Existing user game settings, content, saves and manual launchers were left intact. The exact earlier driver recovery copy remains local; no runtime binaries or raw diagnostic logs are committed.
 
 ## Report and scope
 
-BF2 accepts keyboard/mouse initially in fullscreen. After swiping to another macOS Space and returning, input stops; windowed operation remains usable. The user later reported the running game appeared frozen while attempting reproduction. Do not equate that with a confirmed focus-only failure or a renderer deadlock.
+BF2 accepts keyboard/mouse initially in fullscreen. After swiping to another macOS Space and returning, input stops; windowed operation remains usable. The tester later reported the running game appeared frozen while attempting reproduction. Do not equate that with a confirmed focus-only failure or a renderer deadlock.
 
 ## Inspection and comparisons
 
@@ -24,7 +24,7 @@ Both version-specific driver patches add deferred/coalesced focus recovery on Sp
 
 Wine 10 and 11 candidates build. `Engine/winemac/tests/space-focus.py` compiles the actual patched method against deterministic native state objects and checks coalescing, settled activation/current-key selection and eight exclusion states. Both pass. Five existing Swift driver/version/migration tests pass. This validates guards and packaging compatibility, not actual game recovery.
 
-Before the controlled staging described below, the candidate was not installed into BF2 or the user's Nokcandu app. The user was asked to close the stalled BF2 session before a controlled private-session restart and candidate test. Preserve BF2Hub/game settings, content, saves, microphone choices and manually edited launchers. Keep a copy of the currently working driver/stamp before staging; restore those if the comparison fails. Do not publish or mark this fix confirmed until BF2 Space-away/back input and normal windowed behavior are verified.
+Before the controlled staging described below, the candidate was not installed into BF2 or the user's Nokcandu app. The tester was asked to close the stalled BF2 session before a controlled private-session restart and candidate test. Preserve BF2Hub/game settings, content, saves, microphone choices and manually edited launchers. Keep a copy of the currently working driver/stamp before staging; restore those if the comparison fails. Do not publish or mark this fix confirmed until BF2 Space-away/back input and normal windowed behavior are verified.
 
 ## Expected migration, if confirmed
 
@@ -32,14 +32,14 @@ Use the shared version-matched Wine driver packaging and existing source/install
 
 ## Controlled BF2 staging
 
-After the user confirmed BF2 was closed, only its private Wine server/session was stopped (including idle BF2Hub). Current driver files and their ownership stamp were copied into a separate local recovery directory with before/candidate hashes. The candidate's three version-matched driver files were staged atomically and the Unix module re-signed; the original-engine driver backup was left intact. The ownership stamp was updated to the candidate source/installed hashes. Game settings, scripts, content, saves and microphone policy were not changed. BF2Hub was reopened through the normal app icon and candidate hashes were rechecked afterwards. The user was asked to test initial input, repeated native fullscreen Space-away/back cycles and windowed input. Result remains pending.
+After the tester confirmed BF2 was closed, only its private Wine server/session was stopped (including idle BF2Hub). Current driver files and their ownership stamp were copied into a separate local recovery directory with before/candidate hashes. The candidate's three version-matched driver files were staged atomically and the Unix module re-signed; the original-engine driver backup was left intact. The ownership stamp was updated to the candidate source/installed hashes. Game settings, scripts, content, saves and microphone policy were not changed. BF2Hub was reopened through the normal app icon and candidate hashes were rechecked afterwards. The tester was asked to test initial input, repeated native fullscreen Space-away/back cycles and windowed input. Result remains pending.
 
 ## First candidate failed the game comparison
 
-The user confirmed initial input, then loss after Space-away/back with the candidate loaded. Shrinking the window, minimizing and restoring brought controls back. Do not ship the first deferred key-window re-offer as a confirmed correction. Its native guard tests passed but did not reproduce the missing real event/state transition. The exact installed driver backup is retained for rollback.
+The tester confirmed initial input, then loss after Space-away/back with the candidate loaded. Shrinking the window, minimizing and restoring brought controls back. Do not ship the first deferred key-window re-offer as a confirmed correction. Its native guard tests passed but did not reproduce the missing real event/state transition. The exact installed driver backup is retained for rollback.
 
-A temporary driver is being built from the working source tree to log only application activation, key/window state flags, focus-offer events and backend focus/deactivation event names. It logs no keyboard values, mouse contents, titles, account/session fields or network traffic. Trace source is temporary and must not enter the final patch or published source archive. The user was asked to close BF2 before staging this diagnostic comparison.
+A temporary driver is being built from the working source tree to log only application activation, key/window state flags, focus-offer events and backend focus/deactivation event names. It logs no keyboard values, mouse contents, titles, account/session fields or network traffic. Trace source is temporary and must not enter the final patch or published source archive. The tester was asked to close BF2 before staging this diagnostic comparison.
 
 ## Diagnostic comparison and deferral limits
 
-The user repeated the same behavior with the state-only diagnostic driver and restarted the game during the comparison. That did not establish a new root cause. Traces captured initial activation/fullscreen entry, but a complete correlated broken-return/restoration sequence was not retained after the restart. Do not reinterpret the guard tests or initial focus offers as a successful fix. If this is resumed for BF2 or a second affected game, capture the full native and Windows focus event order before proposing another shared recovery change. The minimize/restore workaround remains a user observation, not a system-wide repair.
+The tester repeated the same behavior with the state-only diagnostic driver and restarted the game during the comparison. That did not establish a new root cause. Traces captured initial activation/fullscreen entry, but a complete correlated broken-return/restoration sequence was not retained after the restart. Do not reinterpret the guard tests or initial focus offers as a successful fix. If this is resumed for BF2 or a second affected game, capture the full native and Windows focus event order before proposing another shared recovery change. The minimize/restore workaround remains a user observation, not a system-wide repair.

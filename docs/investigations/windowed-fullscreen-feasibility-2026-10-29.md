@@ -13,7 +13,7 @@ The game believes it is fullscreen at a chosen internal resolution. Nokcandu pre
 
 ## Confirmed constraints
 
-The user observed Wine's virtual desktop control greyed out. Wine 10's official [winecfg graphics configuration](https://github.com/wine-mirror/wine/blob/wine-10.0/programs/winecfg/x11drvdlg.c#L95-L122) explicitly returns false from `can_enable_desktop` for `winemac.drv`, then disables the checkbox. Nokcandu's current engine uses that native Mac driver. Exposing the same registry checkbox in Nokcandu would not establish a supported working feature.
+The tester observed Wine's virtual desktop control greyed out. Wine 10's official [winecfg graphics configuration](https://github.com/wine-mirror/wine/blob/wine-10.0/programs/winecfg/x11drvdlg.c#L95-L122) explicitly returns false from `can_enable_desktop` for `winemac.drv`, then disables the checkbox. Nokcandu's current engine uses that native Mac driver. Exposing the same registry checkbox in Nokcandu would not establish a supported working feature.
 
 Wine's [Explorer desktop implementation](https://github.com/wine-mirror/wine/blob/wine-10.0/programs/explorer/desktop.c#L1105-L1216) accepts a named desktop with dimensions and creates a virtual Windows desktop. The existence of `/desktop=name,widthxheight` does not establish native Mac-driver support or arbitrary live scaling. Earlier conversation wording implying this was readily available on this engine was too broad.
 

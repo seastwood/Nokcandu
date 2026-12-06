@@ -1,13 +1,13 @@
 # Nokcandu development handoff — November 4, 2026
 
-This is the continuation guide for the work recorded in this chat and the linked investigations. It covers the completed 0.12.3/0.12.4 work, what was actually verified, remaining problems, and proposed polish. It is a point-in-time record, not a guarantee that every game works. Read the current source and inspect the current installation before acting on historical local state.
+This is the continuation guide for the work recorded in the linked investigations. It covers the completed 0.12.3/0.12.4 work, what was actually verified, remaining problems, and proposed polish. It is a point-in-time record, not a guarantee that every game works. Read the current source and inspect the current installation before acting on historical local state.
 
 ## Start here
 
 1. Read the repository's `AGENTS.md`, this document, and [engineering learnings](../engineering-learnings.md).
 2. Start from the latest remote main. Do not resume from the old 0.12.1 checkout or a temporary experimental build.
 3. Preserve working games, saves, explicit choices, manual launchers and existing rollback copies. Shared infrastructure defects need shared generation, migration and Repair changes; genuinely game-specific fixes must remain scoped to those games.
-4. Treat the current release as the baseline. Prioritize the unresolved microphone consent problem, then targeted profile rollout verification and recovery usability. BF2 fullscreen focus work was explicitly deferred by the user.
+4. Treat the current release as the baseline. Prioritize the unresolved microphone consent problem, then targeted profile rollout verification and recovery usability. BF2 fullscreen focus work was explicitly deferred by the tester.
 5. Keep durable conclusions in `docs/`, detailed experiments in `docs/investigations/`, and new documents in [the index](../index.md). Record failed comparisons and bounded evidence. Do not commit credentials, account/session logs, audio recordings, game/runtime binaries or machine-specific backups.
 
 ## Release and repository state
@@ -41,7 +41,7 @@ Untracked `.build.backup/`, `.swiftpm.backup/`, `.swiftpm/` and `cpu-monitor.sh`
 | Installation window | Library remains usable during installation; installer has a separate retained window. Removed the unconditional Preview badge in 0.12.4. | [Nonblocking installation](../investigations/nonblocking-installation-2026-11-01.md) |
 | Installer destination | Improved destination handoff for supported installers. A final copy can still be necessary when an installer ignores the requested folder; do not claim universal direct-to-destination installation. | [Destination handling](../investigations/installer-destination-2026-11-01.md) |
 | External-drive launch | Shared native-entry/access handling and visible launch failures replace silent failures. BF1942 opened after local removable-drive approval. No privacy-database bypass. | [External launch and storage](../investigations/external-game-launch-storage-2026-11-02.md) |
-| Recipe flexibility | Supported recipe settings and Move To are available. Zero Hour's moved files were hash-checked, preflight passed, and the user confirmed it opened from external storage. Alternate programs/renderers are not all gameplay-validated. | [Recipe storage/settings](../investigations/recipe-storage-settings-2026-11-02.md) |
+| Recipe flexibility | Supported recipe settings and Move To are available. Zero Hour's moved files were hash-checked, preflight passed, and the tester confirmed it opened from external storage. Alternate programs/renderers are not all gameplay-validated. | [Recipe storage/settings](../investigations/recipe-storage-settings-2026-11-02.md) |
 | Storage performance | Selected sections load on demand, long rows are virtualized, scans coalesce and recent estimates are reused with Refresh. | [Storage performance](../investigations/storage-browser-performance-2026-11-03.md) |
 | Storage accounting | Shared resolver includes external launcher game folders and hub-selected private content; rows show per-drive breakdowns. Offline/unknown content produces an incomplete estimate, not a tiny complete total. | [Location accounting](../investigations/storage-game-location-accounting-2026-11-03.md) |
 | Move semantics | APFS/Mac OS Extended can move the whole supported app; ExFAT generally moves game files while the app/runtime/private Windows setup stay on the Mac. macOS Storage's app estimate is not proof that an external move failed. | [Move/accounting explanation](../investigations/external-game-launch-storage-2026-11-02.md) |

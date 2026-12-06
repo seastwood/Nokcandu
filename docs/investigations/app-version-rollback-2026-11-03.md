@@ -2,7 +2,7 @@
 
 ## Scope and reason
 
-The user requested recovery when a future Nokcandu release regresses. The previous updater moved the current app into Trash and had no managed version picker or independent recovery entry. Its shell helper also proceeded after its process-wait timeout. This change concerns the Nokcandu app itself; per-game Wine rollback remains separate.
+The tester requested recovery when a future Nokcandu release regresses. The previous updater moved the current app into Trash and had no managed version picker or independent recovery entry. Its shell helper also proceeded after its process-wait timeout. This change concerns the Nokcandu app itself; per-game Wine rollback remains separate.
 
 ## Implementation and preservation
 
