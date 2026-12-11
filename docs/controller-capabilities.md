@@ -254,3 +254,14 @@ written: hints in place of the keys (the default; keys where there's none), mapp
 `pictureLabelMode`) applies to the controller picture and touchpad zones; the 3D overlay's **Mappings → Write**
 (`ControllerOverlaySettings.mappingLabels`) to the overlay, where a hint shows even on a button left as itself.
 `PadLabel.text(_:mode:)` writes both: the hint on the cap with the keys under it. Tests: `MappingHintTests`.
+
+Icons (same day): a hint may contain `{sf:<symbol>}` (an SF Symbol name: lowercase ASCII, digits, dots) and
+`{img:<id>}` (16 hex digits) codes; anything else, including emoji, is text. `HintText.segments` parses them (an
+invalid code stays text); the hint limit is 80 characters so codes fit. Images of your own live in
+`Profile.hintIcons` (`HintIcon`: PNG at most 128 px on its longer side and 96 KB, `tinted` when one colour; id = first
+16 hex digits of the PNG's SHA-256). `HintIconStore` holds every loaded profile's valid icons (an entry whose id
+doesn't match its content is ignored); the editor drops images no hint uses. Drawing: `Text(hint:size:)` for the
+SwiftUI labels (picture, touchpad, Steam Controller diagram) and `HintGlyphs.attributed` (text attachments sized to
+the font's cap height) for the 3D overlay, whose fitting loop shrinks icons with the text. The picker
+(`HintIconPicker`) inserts codes at the end of the hint; import (`HintIconImport`) rejects files over 8 MB.
+Tests: `HintTextTests`.

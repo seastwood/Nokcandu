@@ -120,7 +120,7 @@ struct Steam2026ControllerDiagram: View {
         let align: TextAlignment = [.left, .x, .ltfull, .rt, .rb, .paddle2, .paddle4].contains(control) ? .trailing
             : [.right, .b, .rtfull, .lt, .lb, .paddle1, .paddle3].contains(control) ? .leading : .center
         return Button { select(.button(control)) } label: {
-            Text(text).font(.system(size: max(6, 10 * g.scale), weight: .medium))
+            Text(hint: text, size: max(6, 10 * g.scale)).font(.system(size: max(6, 10 * g.scale), weight: .medium))
                 .multilineTextAlignment(align).lineLimit(r.height < 18 * g.scale ? 1 : 2).truncationMode(.tail)
                 .foregroundStyle(buttons[control]?.color ?? tint)
                 .frame(width: r.width, height: r.height, alignment: align == .leading ? .leading : align == .trailing ? .trailing : .center)
@@ -142,7 +142,7 @@ struct Steam2026ControllerDiagram: View {
         Button { select(.stick(side)) } label: {
             VStack(alignment: side == 0 ? .trailing : .leading, spacing: 1) {
                 Text(side == 0 ? "Left stick" : "Right stick").font(.system(size: max(6, 9 * g.scale))).foregroundStyle(.secondary)
-                if !text.isEmpty { Text(text).font(.system(size: max(6, 10 * g.scale), weight: .medium)).foregroundStyle(tint).lineLimit(2).truncationMode(.tail) }
+                if !text.isEmpty { Text(hint: text, size: max(6, 10 * g.scale)).font(.system(size: max(6, 10 * g.scale), weight: .medium)).foregroundStyle(tint).lineLimit(2).truncationMode(.tail) }
             }.multilineTextAlignment(side == 0 ? .trailing : .leading)
                 .frame(width: c.width, height: c.height, alignment: side == 0 ? .trailing : .leading).clipped().contentShape(Rectangle())
         }.buttonStyle(.plain).position(x: c.midX, y: c.midY).help(text).accessibilityHidden(true)

@@ -399,7 +399,14 @@ struct ControllerProfileEditor: View {
         .environment(\.padExtras, PadExtras(macros: PadProfiles.collected(profile, all: everything, \.macros).map { ($0.id, $0.name) },
                                               menus: PadProfiles.collected(profile, all: everything, \.menus).map { ($0.id, $0.name) },
                                               routines: Routines.shared.list.map { ($0.id, $0.name) }))
+        .environment(\.hintIcons, HintIconLibrary(icons: profile.hintIcons ?? [:], add: { icon in
+            HintIconStore.shared.register(icons: [[icon.id: icon]])
+            profile.hintIcons = (profile.hintIcons ?? [:]).merging([icon.id: icon]) { a, _ in a }
+        }))
         .onChange(of: profile) { old, p in
+            // Images no hint uses any more go (they'd only make the profile bigger).
+            if p.hintIcons != nil, p.usedHintIcons() != p.hintIcons { profile.hintIcons = p.usedHintIcons(); return }
+            HintIconStore.shared.register([p])
             // Undo: one step per burst of changes (dragging a slider is one change).
             if !undoing {
                 let t = ProcessInfo.processInfo.systemUptime
@@ -1292,12 +1299,11 @@ struct BindingEditor: View {
     /// Words of your own for what an action does, shown on the controller picture and the 3D overlay (Show:
     /// Hints, or Hints and keys). Blank is none.
     func hintField(_ part: PadProfiles.Binding.HintPart, _ title: String, example: String = "Reload") -> some View {
-        TextField(title, text: Binding(get: { binding?.hint(part) ?? "" }, set: { v in
+        HintField(title: title, example: example, text: Binding(get: { binding?.hint(part) ?? "" }, set: { v in
             var b = binding ?? PadProfiles.Binding()
             b.setHint(part, v)
             binding = b.isEmpty && b.together == nil && b.hints == nil ? nil : b
-        }), prompt: Text("Optional, e.g. \(example)"))
-        .help("Your own words for what this does, shown on the controller picture and the 3D overlay instead of or beside its keys. Choose which with Show, at the top of the profile. Leave it blank for none.")
+        }))
     }
 
     func field(_ k: WritableKeyPath<PadProfiles.Binding, [PadProfiles.Output]>) -> Binding<[PadProfiles.Output]> {

@@ -255,16 +255,16 @@ struct ControllerPicture: View {
             .overlay {
                 // Floated below, so a caption never pushes its button off its place.
                 if !outwardLabel, !captionAbove, let l = label(i), l != "—" {
-                    Text(l).font(.system(size: 10, weight: .medium)).foregroundStyle(tint).lineLimit(1).minimumScaleFactor(0.7)
+                    Text(hint: l, size: 10).font(.system(size: 10, weight: .medium)).foregroundStyle(tint).lineLimit(1).minimumScaleFactor(0.7)
                         .frame(width: 64).help(l).offset(y: 14 * k + 9).allowsHitTesting(false)
                 }
                 // Floated above, so the button keeps its place.
                 if captionAbove, let l = label(i), l != "—" {
-                    Text(l).font(.system(size: 10, weight: .medium)).foregroundStyle(tint).lineLimit(1).minimumScaleFactor(0.7)
+                    Text(hint: l, size: 10).font(.system(size: 10, weight: .medium)).foregroundStyle(tint).lineLimit(1).minimumScaleFactor(0.7)
                         .frame(width: 64).help(l).offset(y: -14 * k - 9).allowsHitTesting(false)
                 }
                 if outwardLabel, let l = label(i), l != "—" {
-                    Text(l).font(.system(size: 9, weight: .medium)).foregroundStyle(tint)
+                    Text(hint: l, size: 9).font(.system(size: 9, weight: .medium)).foregroundStyle(tint)
                         .lineLimit(1).minimumScaleFactor(0.7).frame(width: 58, alignment: i == .x || i == .left ? .trailing : i == .b || i == .right ? .leading : .center).help(l)
                         .offset(captionOffset)
                         .allowsHitTesting(false)
@@ -359,7 +359,7 @@ struct SteamPadFace: View {
                     ForEach(Array(directions.enumerated()), id: \.offset) { n, input in
                         if let text = named[n] {
                             let reach = diameter * 0.43
-                            Text(text).font(.system(size: max(6, diameter * 0.1), weight: .semibold)).lineLimit(1).fixedSize()
+                            Text(hint: text, size: max(6, diameter * 0.1)).font(.system(size: max(6, diameter * 0.1), weight: .semibold)).lineLimit(1).fixedSize()
                                 .foregroundStyle(held.contains(input) ? Color.white : Color.primary.opacity(0.75))
                                 .padding(.horizontal, 2)
                                 .background(Capsule().fill(held.contains(input) ? Color.accentColor : Color.black.opacity(0.35)))
@@ -449,7 +449,7 @@ struct SteamPadZoneLines: View {
                     .compactMap { self.label($0) }.first { $0 != "—" }
                 Group {
                     if let named {
-                        Text(named).font(.system(size: max(6, diameter * 0.1), weight: .bold)).lineLimit(1).fixedSize()
+                        Text(hint: named, size: max(6, diameter * 0.1)).font(.system(size: max(6, diameter * 0.1), weight: .bold)).lineLimit(1).fixedSize()
                             .foregroundStyle(lit ? Color.white : Color.orange)
                             .padding(.horizontal, 2)
                             .background(Capsule().fill(lit ? Color.orange : Color.black.opacity(0.4)))

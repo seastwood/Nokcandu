@@ -361,7 +361,8 @@ public enum PadProfiles {
         public var hints: [String: String]?
         /// The actions a hint can describe.
         public enum HintPart: String, CaseIterable, Sendable { case press, tap, hold, double, longHold, release, together, cycle }
-        public static let maxHintLength = 40
+        /// Characters a hint can hold (an icon's code counts as its few characters).
+        public static let maxHintLength = 80
         public func hint(_ p: HintPart) -> String? { hints?[p.rawValue].flatMap { $0.isEmpty ? nil : $0 } }
         /// Sets or clears (nil or blank) one action's hint.
         public mutating func setHint(_ p: HintPart, _ text: String?) {
@@ -938,6 +939,9 @@ public enum PadProfiles {
         /// Local co-op: what players 2, 3 and 4 get (later players follow player 4). nil or missing: the controller
         /// as it is (its own type, no profile), as this profile's player 1 has it.
         public var players: [PlayerChoice]?
+        /// Images of your own used in this profile's hints (`{img:id}`), by id (their content's hash), so they
+        /// travel with the profile when it's exported or shared. See `HintIcon`.
+        public var hintIcons: [String: HintIcon]?
         /// Unset game rumble: 7% on the original Steam Controller, whose trackpad haptics are harsh at full strength;
         /// as the game asks on every other controller (the 2026 Steam Controller has real rumble motors).
         public static func defaultGameRumble(originalSteamController: Bool) -> Double { originalSteamController ? 0.07 : 1 }
@@ -1508,6 +1512,7 @@ public enum PadProfiles {
         else if let (l, _) = try? decodeLeniently([Profile].self, from: data, file: file) { list = l }
         else { return [] }
         if let stamp { LibraryCache.shared.put(file.path, stamp, list) }
+        HintIconStore.shared.register(list)
         return list
     }
     /// The last decoded library per file, with the file's stamp when it was read.

@@ -140,14 +140,17 @@ enum OverlayLabelImages {
         let shadow = NSShadow(); shadow.shadowColor = (color.luminance > 0.5 ? NSColor.black : NSColor.white).withAlphaComponent(color.luminance > 0.5 ? 0.7 : 0.6)
         shadow.shadowBlurRadius = 4; shadow.shadowOffset = .zero
         var measured = CGSize.zero
+        // Hints can carry icons ({sf:…}, {img:…}): drawn as attachments sized to the text, so they fit the cap too.
+        var text = NSAttributedString()
         while size > 6 {
             attrs = [.font: NSFont.systemFont(ofSize: size, weight: weight), .foregroundColor: color, .shadow: shadow]
-            measured = (s as NSString).size(withAttributes: attrs)
+            text = HintGlyphs.attributed(s, attributes: attrs)
+            measured = text.size()
             if measured.width <= box.width && measured.height <= box.height * 1.25 { break }
             size *= 0.9
         }
         let p = CGPoint(x: box.midX - measured.width / 2, y: box.midY - measured.height / 2)
-        (s as NSString).draw(at: p, withAttributes: attrs)
+        text.draw(at: p)
     }
 }
 

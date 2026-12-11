@@ -19,7 +19,8 @@ struct TouchpadFace: View {
         return CGRect(x: a.x, y: a.y, width: b.x - a.x, height: b.y - a.y)
     }
     private func shown(_ i: PadProfiles.Input) -> String? { label(i).flatMap { $0 == "—" ? nil : $0 } }
-    private var font: Font { .system(size: max(7, size.height * 0.16), weight: .bold) }
+    private var fontSize: CGFloat { max(7, size.height * 0.16) }
+    private var font: Font { .system(size: fontSize, weight: .bold) }
 
     var body: some View {
         let s = PadTouchpadSurface.shaped(settings)
@@ -67,7 +68,7 @@ struct TouchpadFace: View {
     }
 
     private func tag(_ text: String, lit: Bool, color: Color) -> some View {
-        Text(text).font(font).lineLimit(1).fixedSize()
+        Text(hint: text, size: fontSize).font(font).lineLimit(1).fixedSize()
             .foregroundStyle(lit ? Color.white : color)
             .padding(.horizontal, 2)
             .background(Capsule().fill(lit ? color : Color.black.opacity(0.4)))
