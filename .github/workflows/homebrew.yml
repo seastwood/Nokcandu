@@ -31,8 +31,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           WANTED: ${{ inputs.version }}
+          # After a release: the tag that release was made from (so a pre-release is skipped, not the last full
+          # release tested again).
+          RELEASED: ${{ github.event.workflow_run.head_branch }}
         run: |
           V="$WANTED"
+          if [ -z "$V" ] && [ "$GITHUB_EVENT_NAME" = workflow_run ]; then V="${RELEASED#v}"; fi
           if [ -z "$V" ]; then V="$(gh release view -R "$GITHUB_REPOSITORY" --json tagName --jq .tagName)"; V="${V#v}"; fi
           case "$V" in *-*) echo "$V is a pre-release: not offered through Homebrew."; echo "SKIP=1" >> "$GITHUB_ENV"; exit 0;; esac
           mkdir -p build

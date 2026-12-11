@@ -14,7 +14,7 @@ cask "nokcandu" do
 
   # Nokcandu updates itself; `brew upgrade --cask --greedy` updates it through Homebrew instead.
   auto_updates true
-  depends_on macos: ">= :sonoma"
+  depends_on macos: :sonoma
 
   app "Nokcandu.app"
 
