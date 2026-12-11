@@ -7,8 +7,15 @@ public struct ReportPadState: Equatable {
     public var axes: [Int: Int]
     /// In Nokcandu's axes: gyro rad/s, acceleration g; nil when the report has none.
     public var gyro: [Float]?, acceleration: [Float]?
-    public init(buttons: Set<PadProfiles.Input>, axes: [Int: Int], gyro: [Float]? = nil, acceleration: [Float]? = nil) {
-        self.buttons = buttons; self.axes = axes; self.gyro = gyro; self.acceleration = acceleration
+    /// A touchpad's fingers (PlayStation controllers): two, each touching or not, at x, y 0…1 (y down); nil when
+    /// the report has no touchpad data.
+    public var touches: [Touch]?
+    public struct Touch: Equatable, Sendable {
+        public var down: Bool, x: Float, y: Float
+        public init(down: Bool, x: Float, y: Float) { self.down = down; self.x = x; self.y = y }
+    }
+    public init(buttons: Set<PadProfiles.Input>, axes: [Int: Int], gyro: [Float]? = nil, acceleration: [Float]? = nil, touches: [Touch]? = nil) {
+        self.buttons = buttons; self.axes = axes; self.gyro = gyro; self.acceleration = acceleration; self.touches = touches
     }
 }
 
@@ -380,6 +387,16 @@ public enum PlayStationPad {
         let gyro = [s16(gi) * g, s16(gi + 4) * g, s16(gi + 2) * g], accel = [s16(ai) * a, s16(ai + 4) * a, s16(ai + 2) * a]
         return gyro == [0, 0, 0] && accel == [0, 0, 0] ? (nil, nil) : (gyro, accel)
     }
+    /// The touchpad's two fingers, at the same place in DualShock 4 and DualSense reports (after the report's own
+    /// first byte): a counter byte whose top bit is set while that finger is up, then 12-bit x and y. The pad is
+    /// 1920 wide; the DualShock 4's 942 tall, the DualSense's 1080 (SDL's and Chromium's layouts).
+    static func touches(_ d: [UInt8], height: Float) -> [ReportPadState.Touch]? {
+        guard d.count >= 41 else { return nil }
+        return [33, 37].map { i in
+            let x = Int(d[i + 1]) | Int(d[i + 2] & 0x0F) << 8, y = Int(d[i + 2] >> 4) | Int(d[i + 3]) << 4
+            return ReportPadState.Touch(down: d[i] & 0x80 == 0, x: min(1, Float(x) / 1919), y: min(1, Float(y) / (height - 1)))
+        }
+    }
     /// PS4: report 1 by USB (or the short Bluetooth report), report 0x11 (2 bytes further on) by Bluetooth.
     static func ps4Report(_ r: [UInt8]) -> ReportPadState? {
         let o: Int
@@ -393,7 +410,7 @@ public enum PlayStationPad {
         return ReportPadState(buttons: held, axes: [0: ReportPadDecoder.stick(d[1], centre: 0x80), 1: ReportPadDecoder.stick(d[2], centre: 0x80),
                                                     2: ReportPadDecoder.stick(d[3], centre: 0x80), 3: ReportPadDecoder.stick(d[4], centre: 0x80),
                                                     4: ReportPadDecoder.trigger(d[8]), 5: ReportPadDecoder.trigger(d[9])],
-                              gyro: gyro, acceleration: accel)
+                              gyro: gyro, acceleration: accel, touches: touches(d, height: 942))
     }
     /// PS5: report 1 by USB, report 0x31 (1 byte further on) by Bluetooth. The mute button is Share.
     static func ps5Report(_ r: [UInt8]) -> ReportPadState? {
@@ -408,6 +425,6 @@ public enum PlayStationPad {
         return ReportPadState(buttons: held, axes: [0: ReportPadDecoder.stick(d[1], centre: 0x80), 1: ReportPadDecoder.stick(d[2], centre: 0x80),
                                                     2: ReportPadDecoder.stick(d[3], centre: 0x80), 3: ReportPadDecoder.stick(d[4], centre: 0x80),
                                                     4: ReportPadDecoder.trigger(d[5]), 5: ReportPadDecoder.trigger(d[6])],
-                              gyro: gyro, acceleration: accel)
+                              gyro: gyro, acceleration: accel, touches: touches(d, height: 1080))
     }
 }

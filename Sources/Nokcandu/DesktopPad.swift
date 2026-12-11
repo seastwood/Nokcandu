@@ -469,7 +469,7 @@ final class DesktopPad: ObservableObject {
         let sourceChanged = nextSteamSource != steamSource
         let padLayers: [String?] = chosen.map { p in PadProfiles.merged(p, all: all).layers.enumerated().map { $0.offset == 0 ? nil : $0.element.name } } ?? [nil]
         let nextPads = padLayers.map { layer in (0..<2).map { side in chosen.map { PadProfiles.steamTrackpad(side, profile: $0, all: all, layer: layer) } ?? PadSteamTrackpadSettings() } }
-        if sourceChanged || nextPads != steamPads || force { resetVelocity(); resetAdvancedTouch(); steamRightMotion.reset(); steamLeftMotion.reset() }
+        if sourceChanged || nextPads != steamPads || force { resetVelocity(); resetAdvancedTouch(); steamRightMotion.reset(); steamLeftMotion.reset(); resetTouchpad() }
         steamPads = nextPads.isEmpty ? [[PadSteamTrackpadSettings(), PadSteamTrackpadSettings()]] : nextPads
         steamSource = nextSteamSource
         steamLabels = chosen.flatMap { PadProfiles.controllerLabelFamily($0, all: all, connected: SteamControllerUSB.shared.model == .steam2026 ? .steam2026 : .valve) }
@@ -668,6 +668,9 @@ final class DesktopPad: ObservableObject {
         if OnScreenKeyboard.shared.isOpen {
             steamRightMotion.reset(); steamLeftMotion.reset(); edgeGlides = [PadEdgeGlide(), PadEdgeGlide()]
             return
+        }
+        if !steamSource, PadTouchpadSurface.isUsed(steamLeftSettings), engine != nil {
+            applyTouchpad(touchpadSurface.tick(at: Self.now(), settings: steamLeftSettings))
         }
         if steamSource, gestureRecorder == nil, let e = engine {
             for side in 0..<2 where steamTaps[side].tick(at: Self.now()) { releaseTap(side, engine: e, now: Self.now()) }
@@ -905,6 +908,15 @@ final class DesktopPad: ObservableObject {
                     MacVirtualControllers.shared.motion(gyro: (Double(g[0]), Double(-g[2]), Double(g[1])), accel: (Double(-a[0]), Double(a[2]), Double(-a[1])))
                 }
             }
+            // The touchpad of a PlayStation controller Nokcandu reads itself (taken from macOS, or a licensed one).
+            _ = MappedGamepads.shared.listenTouch { source, touches in
+                MainActor.assumeIsolated {
+                    let runtime = DesktopPad.shared
+                    guard !runtime.steamSource, runtime.engine != nil else { return }
+                    if runtime.streaming, runtime.stream?.otherControllersAsPlayers == true, StreamGamepads.profileController().mapped != source { return }
+                    for (f, t) in touches.prefix(2).enumerated() { runtime.touchpad(finger: f, down: t.down, x: t.x, y: t.y) }
+                }
+            }
         }
         let any = steamSource || GCController.controllers().contains { $0.extendedGamepad != nil } || feed.anyConnected || !MappedGamepads.shared.isEmpty
         if !any, let e = engine { pe_release_all(e, Self.now()); sourceState = PadSourceState() }
@@ -921,6 +933,9 @@ final class DesktopPad: ObservableObject {
             timer = t
         } else if (engine == nil || !any), let t = timer { t.invalidate(); timer = nil }
         feed.attachGamepads()
+        // A profile that maps Home/Guide, Create/Share or Options gets them from macOS's own shortcuts.
+        let gestureEngine = engine
+        PadGC.systemGestures(GCController.controllers()) { i in gestureEngine.map { pe_input_bound($0, pe_input_named(i.rawValue)) } ?? false }
         if steamSource {
             SteamControllerUSB.shared.listen(steamReaderID) { [weak self] state in self?.readSteam(state) }
             // Another controller with a profile of its own here: a press on it switches to that profile.
@@ -942,7 +957,7 @@ final class DesktopPad: ObservableObject {
             pe_release_main(e, Self.now()); sourceState = PadSourceState(); lastButtons = [:]; lastAxes = [:]
         }
         hadMainController = hasMain
-        consume(sourceState.retain(Set(feed.mainControllers().map { String(describing: ObjectIdentifier($0)) }).union(headStickActive ? ["head-motion"] : []).union(MappedGamepads.shared.sources)))
+        consume(sourceState.retain(Set(feed.mainControllers().map { String(describing: ObjectIdentifier($0)) }).union(headStickActive ? ["head-motion"] : []).union([Self.touchpadSource]).union(MappedGamepads.shared.sources)))
         // A stream sending the other controllers as players of their own: only player one's goes through the profile.
         let soloStream = streaming && stream?.otherControllersAsPlayers == true
         let first = StreamGamepads.profileController()
@@ -980,7 +995,7 @@ final class DesktopPad: ObservableObject {
                 }
             }
             PadGC.watchTouchpads(c) { f, down, x, y in
-                MainActor.assumeIsolated { if !DesktopPad.shared.steamSource, let e = DesktopPad.shared.engine { pe_touch(e, Int32(f), down, x, y, DesktopPad.now()) } }
+                MainActor.assumeIsolated { if !DesktopPad.shared.steamSource { DesktopPad.shared.touchpad(finger: f, down: down, x: x, y: y) } }
             }
         }
         // The other controllers are the stream's players: their handlers are the stream's again.
@@ -1000,7 +1015,9 @@ final class DesktopPad: ObservableObject {
             OnScreenKeyboard.shared.handle(held, stick: CGPoint(x: Double(axes[0] ?? 0) / 32767, y: -Double(axes[1] ?? 0) / 32767))
             return
         }
-        consume(sourceState.update(source: source, buttons: Set(held.map { Int(pe_input_named($0.rawValue)) }), axes: axes))
+        var buttons = Set(held.map { Int(pe_input_named($0.rawValue)) })
+        touchpadClick(&buttons)
+        consume(sourceState.update(source: source, buttons: buttons, axes: axes))
     }
     private func read(_ g: GCExtendedGamepad, source: String) {
         let timingStart = diagnosticsEnabled ? Self.now() : nil
@@ -1015,7 +1032,8 @@ final class DesktopPad: ObservableObject {
             OnScreenKeyboard.shared.handle(Set(buttons.filter(\.1).map(\.0)), stick: CGPoint(x: Double(g.leftThumbstick.xAxis.value), y: Double(g.leftThumbstick.yAxis.value)))
             return
         }
-        let held = Set(buttons.filter(\.1).map { Int(pe_input_named($0.0.rawValue)) })
+        var held = Set(buttons.filter(\.1).map { Int(pe_input_named($0.0.rawValue)) })
+        touchpadClick(&held)
         let values = Dictionary(uniqueKeysWithValues: axes.map { (Int($0.0), Int(max(-32768, min(32767, $0.1 * 32767)))) })
         consume(sourceState.update(source: source, buttons: held, axes: values))
     }
@@ -1129,6 +1147,59 @@ final class DesktopPad: ObservableObject {
         let g = state.sdlGyro, acc = state.sdlAcceleration
         pe_gyro(e,g[0],g[1],g[2],now)
         pe_accel(e,acc[0],acc[1],acc[2],now)
+    }
+
+    /// A PlayStation controller's touchpad finger (0 or 1), touching or lifted, at x, y 0…1 (y down): from macOS
+    /// (GameController) or from the controller's own reports.
+    func touchpad(finger: Int, down: Bool, x: Float, y: Float) {
+        guard let e = engine else { return }
+        let settings = steamLeftSettings
+        // "Existing touchpad settings" (just its click, mouse, scrolling, four zones): the engine's own touchpad.
+        guard PadTouchpadSurface.isUsed(settings) else { pe_touch(e, Int32(finger), down, x, y, Self.now()); return }
+        if settings.mode == .existing { pe_touch(e, Int32(finger), down, x, y, Self.now()) }
+        // Every other behavior works the touchpad like a Steam Controller trackpad (its first finger).
+        guard finger == 0, gestureRecorder == nil else { return }
+        applyTouchpad(touchpadSurface.touch(down: down, x: x, y: y, at: Self.now(), settings: settings) { i in pe_input_bound(e, pe_input_named(i.rawValue)) })
+    }
+
+    // MARK: A PlayStation touchpad as a trackpad
+
+    private var touchpadSurface = PadTouchpadSurface()
+    /// The stick the touchpad drives, as a source of its own beside the controller (the further pushed wins).
+    static let touchpadSource = "touchpad"
+    private var touchpadStickSent = false
+    private func applyTouchpad(_ out: PadTouchpadSurface.Output) {
+        guard let e = engine, !out.isEmpty else { return }
+        let now = Self.now()
+        for (input, down) in out.inputs { pe_pad_zone(e, pe_input_named(input.rawValue), down, now) }
+        if !out.motion.isEmpty { move(out.motion.x, out.motion.y, fine: CGVector(dx: out.motion.fx, dy: out.motion.fy)) }
+        if out.wheel != 0 { wheel(out.wheel) }
+        if let a = out.absolute, !pe_menu_absolute(e, a.x, a.y) { absoluteMouse(x: a.x, y: a.y, region: steamLeftSettings.region ?? PadMouseRegion()) }
+        if let v = out.stick {
+            let right = steamLeftSettings.touchpadRightStick == true
+            func axis(_ f: Double) -> Int { Int(max(-32768, min(32767, f * 32767))) }
+            let moved = v.x != 0 || v.y != 0
+            guard moved || touchpadStickSent else { return }
+            touchpadStickSent = moved
+            consume(sourceState.update(source: Self.touchpadSource, buttons: [], axes: moved ? [right ? 2 : 0: axis(v.x), right ? 3 : 1: axis(-v.y)] : [:]))
+        }
+    }
+    /// The touchpad's click: a click in a zone that has something set does that zone's instead (Zones), so the
+    /// touchpad's own click is held back from the profile meanwhile.
+    private func touchpadClick(_ held: inout Set<Int>) {
+        let settings = steamLeftSettings
+        guard let e = engine, PadTouchpadSurface.isUsed(settings) else { return }
+        let click = Int(pe_input_named(PadProfiles.Input.touchpad.rawValue))
+        let r = touchpadSurface.click(held.contains(click), settings: settings) { i in pe_input_bound(e, pe_input_named(i.rawValue)) }
+        let now = Self.now()
+        for (input, down) in r.inputs { pe_pad_zone(e, pe_input_named(input.rawValue), down, now) }
+        if r.suppress { held.remove(click) }
+    }
+    /// Everything the touchpad holds is let go (a new profile or layer settings, the controller gone).
+    private func resetTouchpad() {
+        let up = touchpadSurface.reset()
+        if let e = engine { for i in up { pe_pad_zone(e, pe_input_named(i.rawValue), false, Self.now()) } }
+        if touchpadStickSent { touchpadStickSent = false; consume(sourceState.update(source: Self.touchpadSource, buttons: [], axes: [:])) }
     }
 
     private func releaseTap(_ side: Int, engine e: OpaquePointer, now: Double) {

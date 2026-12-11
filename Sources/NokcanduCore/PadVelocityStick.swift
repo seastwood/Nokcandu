@@ -28,7 +28,7 @@ public struct PadVelocityStick: Sendable {
         let edge = settings.keepsMovingAtEdge ? PadSteamPadZones.edgeSize(settings) : 0
         if down, edge > 0 {
             // As the edge input decides it, with the same little stickiness so a finger on the line doesn't flicker.
-            onEdge = hypot(p.x, p.y) >= 1 - edge - (onEdge ? 0.04 : 0)
+            onEdge = settings.rimDistance(x: p.x, y: p.y) >= 1 - edge - (onEdge ? 0.04 : 0)
         } else { onEdge = false }
         guard down else {
             if touching {

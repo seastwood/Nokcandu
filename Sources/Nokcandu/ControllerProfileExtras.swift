@@ -32,36 +32,126 @@ extension ControllerProfileEditor {
 
     // MARK: Touchpad
 
-    @ViewBuilder var touchpadInspector: some View {
-        if inputSource == .steamUSB { steamTrackpadInspector(0) }
-        else { legacyTouchpadInspector }
+    /// The Steam Controller's left trackpad, or a PlayStation controller's touchpad: the same behaviors either way.
+    @ViewBuilder var touchpadInspector: some View { steamTrackpadInspector(0) }
+
+    /// What a PlayStation touchpad works as, in one list: its simple settings (just its click, scrolling, the
+    /// original mouse and four zones) and every trackpad behavior.
+    enum TouchpadChoice: Hashable { case simple(PadProfiles.TouchMode), pad(PadSteamTrackpadSettings.Mode) }
+    var touchpadSimple: Binding<PadProfiles.Touchpad> {
+        Binding(get: { profile.touchpad ?? PadProfiles.top(profile, all: everything, \.touchpad) ?? PadProfiles.Touchpad() }, set: { profile.touchpad = $0 })
     }
-    @ViewBuilder var legacyTouchpadInspector: some View {
-        let t = Binding(get: { profile.touchpad ?? PadProfiles.top(profile, all: everything, \.touchpad) ?? PadProfiles.Touchpad() }, set: { profile.touchpad = $0 })
-        if layerIndex > 0 {
-            Text("Touchpad settings are set once for the whole profile: changing them here changes them in every layer.").font(.caption).foregroundStyle(.orange)
-        }
-        Section {
-            Picker("Works as", selection: t.mode) { ForEach(PadProfiles.TouchMode.allCases, id: \.self) { Text($0.title).tag($0) } }
-            switch t.wrappedValue.mode {
-            case .mouse:
-                slider("Speed", Binding(get: { t.wrappedValue.speed ?? 1500 }, set: { var v = t.wrappedValue; v.speed = $0; t.wrappedValue = v }), 200...5000, "%.0f",
-                       info: "Pointer movement for a finger moved across the whole pad.")
-                slider("Two-finger scrolling", Binding(get: { t.wrappedValue.scrollSpeed ?? 12 }, set: { var v = t.wrappedValue; v.scrollSpeed = $0; t.wrappedValue = v }), 2...60, "%.0f lines")
-            case .scroll:
-                slider("Scrolling", Binding(get: { t.wrappedValue.scrollSpeed ?? 12 }, set: { var v = t.wrappedValue; v.scrollSpeed = $0; t.wrappedValue = v }), 2...60, "%.0f lines",
-                       info: "Lines scrolled for a finger moved from the top of the pad to the bottom.")
-            default: EmptyView()
+    @ViewBuilder func playStationTouchpadPicker(_ settings: Binding<PadSteamTrackpadSettings>) -> some View {
+        let simple = touchpadSimple
+        let current: TouchpadChoice = settings.wrappedValue.mode == .existing ? .simple(simple.wrappedValue.mode) : .pad(settings.wrappedValue.mode)
+        Picker("Works as", selection: Binding(get: { current }, set: { choice in
+            switch choice {
+            case .simple(let m):
+                settings.wrappedValue.mode = .existing
+                var t = simple.wrappedValue; t.mode = m; simple.wrappedValue = t
+            case .pad(let m):
+                // The simple settings step aside, so only one of them works the touchpad.
+                if simple.wrappedValue.mode != .click { var t = simple.wrappedValue; t.mode = .click; simple.wrappedValue = t }
+                settings.wrappedValue.mode = m
+                // Buttons start as four corners, the way the touchpad's zones always were, ready to set.
+                if m == .buttons, (settings.wrappedValue.zoneLayout ?? .off) == .off { settings.wrappedValue.zoneLayout = .quadrants }
+                if m == .directions {
+                    let directions = PadProfiles.Input.padDirections(0)
+                    if directions.allSatisfy({ profile.layers[0][$0] == nil && profile.layers[layerIndex][$0] == nil && inherited($0) == nil }) {
+                        for (input, key) in zip(directions, [126, 125, 123, 124]) { profile.layers[layerIndex][input] = .as(.key(key)) }
+                    }
+                }
             }
-        } header: {
-            InspectorTitle(title: inputSource == .steamUSB ? "Left trackpad" : "Touchpad", subtitle: nil, symbol: "rectangle.and.hand.point.up.left")
-        } footer: {
-            Text(inputSource == .steamUSB ? "Original Steam Controller left trackpad. Its click is mapped as Left trackpad click. The right trackpad has its own behavior settings." : "DualSense and DualShock 4. Its click is set on the controller (Touchpad click)\(t.wrappedValue.mode == .zones ? "; with zones, clicking a zone set to something does that instead" : "").")
-                .font(.caption).foregroundStyle(.secondary)
+        })) {
+            Text("Just its click").tag(TouchpadChoice.simple(.click))
+            Section("Mouse") {
+                Text("Trackpad mouse").tag(TouchpadChoice.pad(.mouse))
+                Text("Trackball mouse (keeps going after a flick)").tag(TouchpadChoice.pad(.trackball))
+                Text("Mouse with two-finger scrolling").tag(TouchpadChoice.simple(.mouse))
+                Text("Absolute mouse region").tag(TouchpadChoice.pad(.absolute))
+            }
+            Section("Scrolling") {
+                Text("Scrolling (slide up and down)").tag(TouchpadChoice.simple(.scroll))
+                Text("Scroll wheel (circle)").tag(TouchpadChoice.pad(.dial))
+            }
+            Section("Stick") {
+                Text("Analog stick").tag(TouchpadChoice.pad(.stick))
+                Text("Mouse-like stick").tag(TouchpadChoice.pad(.velocityStick))
+            }
+            Section("Buttons") {
+                Text("Buttons (zones you set)").tag(TouchpadChoice.pad(.buttons))
+                Text("Four directions").tag(TouchpadChoice.pad(.directions))
+                Text("Drawn gestures").tag(TouchpadChoice.pad(.gestures))
+                if current == .simple(.zones) { Text("Four zones (touch and click), older").tag(TouchpadChoice.simple(.zones)) }
+            }
+        }
+        Text(Self.touchpadChoiceHelp(current)).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+    }
+    static func touchpadChoiceHelp(_ c: TouchpadChoice) -> String {
+        switch c {
+        case .simple(.click): "The touchpad does nothing but click (Touchpad click, below). Zones and an edge can still be added."
+        case .simple(.mouse): "Moves the pointer; two fingers scroll."
+        case .simple(.scroll): "Slide a finger up and down to scroll."
+        case .simple(.zones): "Four corners, each with a touch and a click of its own. Buttons (zones you set) does this and more: choose it to change the layout."
+        case .pad(.mouse): "Moves the pointer as your finger moves, like a Mac trackpad, with sensitivity, acceleration and smoothing below."
+        case .pad(.trackball): "Moves the pointer like a trackball: flick and lift, and it keeps rolling. Touch again to stop."
+        case .pad(.absolute): "Each place on the touchpad is a place on the screen or window."
+        case .pad(.dial): "Circle your finger around the outside to scroll, like a scroll wheel."
+        case .pad(.stick): "Works as a stick: where your finger is, is where it's pushed."
+        case .pad(.velocityStick): "Works as a stick that follows your finger's speed, so a game that only reads a stick can be aimed like a mouse."
+        case .pad(.buttons): "The touchpad becomes buttons: the zone under your finger is held while it's there, and clicking presses that zone's click."
+        case .pad(.directions): "Holds a key or button for each way your finger is from the middle, like a D-pad or W A S D."
+        case .pad(.gestures): "Draw a shape (up, down, left, right strokes) to do something; it happens when you lift your finger."
+        default: ""
+        }
+    }
+
+    @ViewBuilder var legacyTouchpadInspector: some View { legacyTouchpadInspector(picker: true) }
+    @ViewBuilder func legacyTouchpadInspector(picker: Bool) -> some View {
+        let t = touchpadSimple
+        if layerIndex > 0 {
+            Text("These touchpad settings are set once for the whole profile: changing them here changes them in every layer.").font(.caption).foregroundStyle(.orange)
+        }
+        if picker {
+            Section {
+                Picker("Works as", selection: t.mode) { ForEach(PadProfiles.TouchMode.allCases, id: \.self) { Text($0.title).tag($0) } }
+                legacyTouchpadSliders(t)
+            } header: {
+                InspectorTitle(title: inputSource == .steamUSB ? "Left trackpad" : "Touchpad", subtitle: nil, symbol: "rectangle.and.hand.point.up.left")
+            } footer: {
+                Text(inputSource == .steamUSB ? "Original Steam Controller left trackpad. Its click is mapped as Left trackpad click. The right trackpad has its own behavior settings." : "DualSense and DualShock 4. Its click is set on the controller (Touchpad click)\(t.wrappedValue.mode == .zones ? "; with zones, clicking a zone set to something does that instead" : "").")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        } else if t.wrappedValue.mode == .mouse || t.wrappedValue.mode == .scroll {
+            Section(t.wrappedValue.mode == .mouse ? "Mouse" : "Scrolling") { legacyTouchpadSliders(t) }
         }
         if t.wrappedValue.mode == .zones {
-            Section("Touching a zone") { ForEach([PadProfiles.Input.tz1, .tz2, .tz3, .tz4], id: \.self) { i in LabeledContent(i.title(family)) { EmptyView() }; inputEditor(i) } }
-            Section("Clicking in a zone") { ForEach([PadProfiles.Input.tc1, .tc2, .tc3, .tc4], id: \.self) { i in LabeledContent(i.title(family)) { EmptyView() }; inputEditor(i, same: "The touchpad click") } }
+            ForEach([PadProfiles.Input.tz1, .tz2, .tz3, .tz4], id: \.self) { i in Section(i.title(family)) { inputEditor(i) } }
+            ForEach([PadProfiles.Input.tc1, .tc2, .tc3, .tc4], id: \.self) { i in
+                Section {
+                    inputEditor(i, same: "The touchpad click")
+                } header: { Text(i.title(family)) } footer: {
+                    if i == .tc4 { Text("A click in a zone set to something does that instead of Touchpad click; a zone set to Nothing uses Touchpad click.").font(.caption).foregroundStyle(.secondary) }
+                }
+            }
+        }
+        Section {
+            inputEditor(.touchpad)
+        } header: { Text(inputSource == .steamUSB ? "Trackpad Click" : "Touchpad Click") } footer: {
+            Text("Pressing the touchpad down until it clicks, anywhere on it\(t.wrappedValue.mode == .zones ? " (outside a zone that has a click of its own)" : ""). It's the same as Touchpad click under the controller picture.")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+    }
+    @ViewBuilder func legacyTouchpadSliders(_ t: Binding<PadProfiles.Touchpad>) -> some View {
+        switch t.wrappedValue.mode {
+        case .mouse:
+            slider("Speed", Binding(get: { t.wrappedValue.speed ?? 1500 }, set: { var v = t.wrappedValue; v.speed = $0; t.wrappedValue = v }), 200...5000, "%.0f",
+                   info: "Pointer movement for a finger moved across the whole pad.")
+            slider("Two-finger scrolling", Binding(get: { t.wrappedValue.scrollSpeed ?? 12 }, set: { var v = t.wrappedValue; v.scrollSpeed = $0; t.wrappedValue = v }), 2...60, "%.0f lines")
+        case .scroll:
+            slider("Scrolling", Binding(get: { t.wrappedValue.scrollSpeed ?? 12 }, set: { var v = t.wrappedValue; v.scrollSpeed = $0; t.wrappedValue = v }), 2...60, "%.0f lines",
+                   info: "Lines scrolled for a finger moved from the top of the pad to the bottom.")
+        default: EmptyView()
         }
     }
 

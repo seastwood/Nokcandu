@@ -89,6 +89,12 @@ public enum PadProfiles {
             case (.back, .steam2026): "View"; case (.start, .steam2026): "Menu"
             case (.paddle1, .steam2026): "R4 (back)"; case (.paddle2, .steam2026): "L4 (back)"
             case (.paddle3, .steam2026): "R5 (back)"; case (.paddle4, .steam2026): "L5 (back)"
+            // A PlayStation controller's touchpad uses the left trackpad's inputs.
+            case (.lpup, .playstation): "Touchpad up"; case (.lpdown, .playstation): "Touchpad down"
+            case (.lpleft, .playstation): "Touchpad left"; case (.lpright, .playstation): "Touchpad right"
+            case (.lpedge, .playstation): "Touchpad edge"; case (.lptap, .playstation): "Touchpad tap"
+            case (.lpg1, .playstation): "Touchpad gesture 1"; case (.lpg2, .playstation): "Touchpad gesture 2"
+            case (.lpg3, .playstation): "Touchpad gesture 3"; case (.lpg4, .playstation): "Touchpad gesture 4"
             case (.lpg1, _): "Left pad gesture 1"; case (.lpg2, _): "Left pad gesture 2"
             case (.lpg3, _): "Left pad gesture 3"; case (.lpg4, _): "Left pad gesture 4"
             case (.rpg1, _): "Right pad gesture 1"; case (.rpg2, _): "Right pad gesture 2"
@@ -133,7 +139,7 @@ public enum PadProfiles {
             case (.lsflickleft, _): "Left stick flick left"; case (.lsflickright, _): "Left stick flick right"
             case (.rsflickup, _): "Right stick flick up"; case (.rsflickdown, _): "Right stick flick down"
             case (.rsflickleft, _): "Right stick flick left"; case (.rsflickright, _): "Right stick flick right"
-            default: zoneTitle
+            default: family == .playstation && rawValue.hasPrefix("lp") ? zoneTitle.replacingOccurrences(of: "Left pad", with: "Touchpad") : zoneTitle
             }
         }
         /// A pad zone's tap or click ("Left pad zone 2 tap").

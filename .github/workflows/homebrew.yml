@@ -1,0 +1,78 @@
+# Homebrew: after each release (and on demand), the cask is made for that release, tested on a clean Mac (style,
+# audit, install, the installed version, uninstall with --zap), and only then written to the tap.
+# Setting up the tap: packaging/homebrew/README.md.
+name: Homebrew
+
+on:
+  workflow_run:
+    workflows: [Release]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Release version to test (blank for the latest release)
+        required: false
+      publish:
+        description: Write the cask to the tap once the test passes
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  cask:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - name: Make the cask
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WANTED: ${{ inputs.version }}
+        run: |
+          V="$WANTED"
+          if [ -z "$V" ]; then V="$(gh release view -R "$GITHUB_REPOSITORY" --json tagName --jq .tagName)"; V="${V#v}"; fi
+          case "$V" in *-*) echo "$V is a pre-release: not offered through Homebrew."; echo "SKIP=1" >> "$GITHUB_ENV"; exit 0;; esac
+          mkdir -p build
+          gh release download "v$V" -R "$GITHUB_REPOSITORY" -p "Nokcandu-$V.dmg.sha256" -D build --clobber
+          SHA="$(cut -d' ' -f1 < "build/Nokcandu-$V.dmg.sha256")"
+          packaging/homebrew/render-cask.sh "$V" "$SHA" > build/nokcandu.rb
+          cat build/nokcandu.rb
+          echo "V=$V" >> "$GITHUB_ENV"
+      - name: Test the cask on a clean Mac
+        if: env.SKIP != '1'
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: '1'
+          HOMEBREW_NO_INSTALL_CLEANUP: '1'
+        run: |
+          set -x
+          brew tap-new --no-git nokcandu/test
+          TAP="$(brew --repository nokcandu/test)"
+          mkdir -p "$TAP/Casks"
+          cp build/nokcandu.rb "$TAP/Casks/nokcandu.rb"
+          brew style --cask nokcandu/test/nokcandu
+          brew audit --cask --online --strict nokcandu/test/nokcandu
+          brew install --cask nokcandu/test/nokcandu
+          test -d /Applications/Nokcandu.app
+          GOT="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' /Applications/Nokcandu.app/Contents/Info.plist)"
+          [ "$GOT" = "$V" ] || { echo "Installed $GOT, expected $V"; exit 1; }
+          brew list --cask --versions nokcandu
+          # The same release again: Homebrew says it's already installed and changes nothing.
+          brew install --cask nokcandu/test/nokcandu
+          mkdir -p "$HOME/Library/Application Support/Nokcandu"
+          brew uninstall --cask --zap nokcandu/test/nokcandu
+          test ! -e /Applications/Nokcandu.app
+          test ! -e "$HOME/Library/Application Support/Nokcandu"
+          brew untap nokcandu/test
+      - name: Write the cask to the tap
+        if: env.SKIP != '1' && (github.event_name == 'workflow_run' || inputs.publish)
+        env:
+          TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          TAP_REPO: ${{ vars.HOMEBREW_TAP_REPO || 'seastwood/homebrew-tap' }}
+        run: |
+          if [ -z "$TAP_TOKEN" ]; then echo "No HOMEBREW_TAP_TOKEN secret: the tap is left as it is."; exit 0; fi
+          CURRENT="$(GH_TOKEN="$TAP_TOKEN" gh api "repos/$TAP_REPO/contents/Casks/nokcandu.rb" --jq .sha 2>/dev/null || true)"
+          GH_TOKEN="$TAP_TOKEN" gh api -X PUT "repos/$TAP_REPO/contents/Casks/nokcandu.rb" \
+            -f message="nokcandu $V" -f content="$(base64 < build/nokcandu.rb | tr -d '\n')" ${CURRENT:+-f sha="$CURRENT"} --jq .commit.sha

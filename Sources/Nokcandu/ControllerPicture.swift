@@ -180,7 +180,13 @@ struct ControllerPicture: View {
                             RoundedRectangle(cornerRadius: 8 * k)
                                 .fill(tint.opacity(selection == .touchpad ? 0.3 : 0.12))
                                 .overlay(RoundedRectangle(cornerRadius: 8 * k).stroke(selection == .touchpad ? tint : Color.secondary.opacity(0.35), lineWidth: 1.5))
-                                .overlay(Text("Touchpad").font(.caption2).foregroundStyle(.secondary))
+                                .overlay {
+                                    // Worked as a trackpad: its zones, edge and directions, lit as they're used.
+                                    if PadTouchpadSurface.isUsed(tester.touchpadSettings) {
+                                        TouchpadFace(settings: tester.touchpadSettings, held: pressed, label: label,
+                                                     size: CGSize(width: sw * pad.width, height: sh * pad.height))
+                                    } else { Text("Touchpad").font(.caption2).foregroundStyle(.secondary) }
+                                }
                         }
                         .buttonStyle(.plain).accessibilityLabel("Touchpad settings")
                         .frame(width: sw * pad.width, height: sh * pad.height)
@@ -525,6 +531,7 @@ final class PadTester: ObservableObject {
     private var observers: [NSObjectProtocol] = []
     /// Motion from controllers Nokcandu reads itself (taken from macOS, its own drivers): the source being shown.
     private var motionToken: UUID?
+    private var touchToken: UUID?
     private var mappedSource: String?
     private var lastButtons: [Int: Bool] = [:]
     private var lastAxes: [Int: Int] = [:]
@@ -543,9 +550,42 @@ final class PadTester: ObservableObject {
     private var zoneClicks = [PadSteamZoneRouter(), PadSteamZoneRouter()]
     /// The profile's labels, which name the Steam Controller's inputs (see `State.labeled(as:)`).
     var steamLabels: Controllers.Family?
+    // A PlayStation touchpad worked as a trackpad: its zones, directions, edge and taps light up as when playing.
+    private var touchpadSurface = PadTouchpadSurface()
+    private var touchpadHeld: Set<PadProfiles.Input> = []
+    /// The touchpad's settings (the left trackpad's).
+    var touchpadSettings: PadSteamTrackpadSettings { steamPadSettings[0] }
+    func touch(finger: Int, down: Bool, x: Float, y: Float) {
+        guard let e = engine else { return }
+        let s = steamPadSettings[0]
+        guard PadTouchpadSurface.isUsed(s) else { pe_touch(e, Int32(finger), down, x, y, Self.now()); return }
+        if s.mode == .existing { pe_touch(e, Int32(finger), down, x, y, Self.now()) }
+        guard finger == 0 else { return }
+        let out = touchpadSurface.touch(down: down, x: x, y: y, at: Self.now(), settings: s) { pe_input_bound(e, pe_input_named($0.rawValue)) }
+        touchpadInputs(out.inputs)
+        if out.wheel != 0 { pe_tick(e, Self.now()) }
+    }
+    private func touchpadInputs(_ inputs: [(PadProfiles.Input, Bool)]) {
+        guard let e = engine, !inputs.isEmpty else { return }
+        for (i, down) in inputs {
+            pe_pad_zone(e, pe_input_named(i.rawValue), down, Self.now())
+            if down { touchpadHeld.insert(i) } else { touchpadHeld.remove(i) }
+        }
+        let p = pressed.subtracting(PadProfiles.Input.allCases.filter { $0.rawValue.hasPrefix("lp") }).union(touchpadHeld)
+        if p != pressed { pressed = p }
+    }
+    /// Between reports: a tap's moment ending.
+    private func touchpadTick() {
+        guard engine != nil, !steamSource, PadTouchpadSurface.isUsed(steamPadSettings[0]) else { return }
+        touchpadInputs(touchpadSurface.tick(at: Self.now(), settings: steamPadSettings[0]).inputs)
+    }
     func configureSteamPads(left: PadSteamTrackpadSettings?, right: PadSteamTrackpadSettings?) {
         let next = [left ?? PadSteamTrackpadSettings(), right ?? PadSteamTrackpadSettings()]
-        if next != steamPadSettings { steamPadMotion = [PadSteamTrackpad(), PadSteamTrackpad()] }
+        if next != steamPadSettings {
+            steamPadMotion = [PadSteamTrackpad(), PadSteamTrackpad()]
+            if let e = engine { for i in touchpadSurface.reset() { pe_pad_zone(e, pe_input_named(i.rawValue), false, Self.now()) } }
+            touchpadHeld = []
+        }
         steamPadSettings = next
     }
     var isSteamSource: Bool { steamSource }
@@ -594,8 +634,16 @@ final class PadTester: ObservableObject {
                 if !self.hasMotion { self.hasMotion = true }
             }
         }
+        // Its touchpad too, for the zones as they're touched and clicked.
+        touchToken = MappedGamepads.shared.listenTouch { [weak self] source, touches in
+            MainActor.assumeIsolated {
+                guard let self, let e = self.engine, !self.paused, !self.steamSource, source == self.mappedSource else { return }
+                _ = e
+                for (f, t) in touches.prefix(2).enumerated() { self.touch(finger: f, down: t.down, x: t.x, y: t.y) }
+            }
+        }
         timer = Timer.scheduledTimer(withTimeInterval: 1.0 / 120, repeats: true) { [weak self] _ in
-            Task { @MainActor in guard let self, let e = self.engine, !self.paused else { return }; self.sample(); pe_tick(e, Self.now()) }
+            Task { @MainActor in guard let self, let e = self.engine, !self.paused else { return }; self.sample(); self.touchpadTick(); pe_tick(e, Self.now()) }
         }
     }
     func stop() {
@@ -605,7 +653,8 @@ final class PadTester: ObservableObject {
         DesktopPad.shared.attach()
         SteamControllerUSB.shared.remove(steamReaderID)
         timer?.invalidate(); timer = nil
-        MappedGamepads.shared.stopListeningMotion(motionToken); motionToken = nil; mappedSource = nil
+        MappedGamepads.shared.stopListeningMotion(motionToken); motionToken = nil
+        MappedGamepads.shared.stopListeningTouch(touchToken); touchToken = nil; mappedSource = nil
         observers.forEach(NotificationCenter.default.removeObserver); observers = []
         feed.stop()
         if let e = engine { pe_destroy(e) }; engine = nil
@@ -776,9 +825,21 @@ final class PadTester: ObservableObject {
         }
         let pads = c.physicalInputProfile.allElements.compactMap { $0 as? GCControllerTouchpad }
             .sorted { ($0.localizedName ?? "") < ($1.localizedName ?? "") }
-        for (i, tp) in pads.prefix(2).enumerated() {
-            if let e = engine { pe_touch(e, Int32(i), tp.touchState != .up,
-                (tp.touchSurface.xAxis.value + 1) / 2, (1 - tp.touchSurface.yAxis.value) / 2, Self.now()) }
+        for (i, tp) in pads.prefix(2).enumerated() where engine != nil {
+            touch(finger: i, down: tp.touchState != .up, x: (tp.touchSurface.xAxis.value + 1) / 2, y: (1 - tp.touchSurface.yAxis.value) / 2)
+        }
+        // No touchpad element (a DualShock 4): its finger direction pads, at exactly 0, 0 while untouched.
+        if pads.isEmpty, let e = engine {
+            let fingers: [GCControllerDirectionPad?]
+            if let ds = c.extendedGamepad as? GCDualSenseGamepad { fingers = [ds.touchpadPrimary, ds.touchpadSecondary] }
+            else if let ds4 = c.extendedGamepad as? GCDualShockGamepad { fingers = [ds4.touchpadPrimary, ds4.touchpadSecondary] }
+            else { fingers = [] }
+            for (i, pad) in fingers.enumerated() {
+                guard let pad else { continue }
+                let x = pad.xAxis.value, y = pad.yAxis.value
+                _ = e
+                touch(finger: i, down: x != 0 || y != 0, x: (x + 1) / 2, y: (1 - y) / 2)
+            }
         }
     }
 
@@ -920,6 +981,13 @@ final class PadTester: ObservableObject {
         typealias I = PadProfiles.Input
         let now = Self.now()
         var p = Set<I>()
+        var buttons = buttons
+        // A click in a touchpad zone that has something set is that zone's (as when playing).
+        if let e = engine, PadTouchpadSurface.isUsed(steamPadSettings[0]), let i = buttons.firstIndex(where: { $0.0 == .touchpad }) {
+            let r = touchpadSurface.click(buttons[i].1, settings: steamPadSettings[0]) { pe_input_bound(e, pe_input_named($0.rawValue)) }
+            touchpadInputs(r.inputs)
+            if r.suppress { buttons[i].1 = false }
+        }
         for (i, down) in buttons {
             if down { p.insert(i) }
             let n = Int(pe_input_named(i.rawValue))
@@ -935,6 +1003,7 @@ final class PadTester: ObservableObject {
         if a(5) > 0.3 { p.insert(.rt) }
         if a(4) > 0.95 { p.insert(.ltfull) }
         if a(5) > 0.95 { p.insert(.rtfull) }
+        p.formUnion(touchpadHeld)
         if p != pressed { pressed = p }
         // Axes are y down; the picture's sticks are y up.
         let s = [CGPoint(x: (a(0) * 20).rounded() / 20, y: (-a(1) * 20).rounded() / 20),
@@ -1141,6 +1210,22 @@ enum PadGC {
         return Controllers.connected().compactMap(\.family).first
     }
 
+    /// macOS keeps some buttons for itself (a system gesture): the Home/PS/Guide button opens the Games overlay or
+    /// Launchpad, and Create/Share takes screenshots. While the profile in use maps one of them, Nokcandu asks
+    /// macOS to leave it to the profile (`preferredSystemGestureState`); otherwise macOS keeps it. `bound` says
+    /// whether the profile maps an input. macOS may still keep a button while another app is in front; a
+    /// controller Nokcandu takes from macOS (Controller Settings) never reaches macOS's gestures at all.
+    static func systemGestures(_ controllers: [GCController], bound: (PadProfiles.Input) -> Bool) {
+        let owners: [(String, PadProfiles.Input)] = [(GCInputButtonHome, .guide), (GCInputButtonOptions, .back), (GCInputButtonShare, .misc)]
+        for c in controllers {
+            for (name, input) in owners {
+                guard let b = c.physicalInputProfile.buttons[name] else { continue }
+                let want: GCControllerElement.SystemGestureState = bound(input) ? .disabled : .enabled
+                if b.preferredSystemGestureState != want { b.preferredSystemGestureState = want }
+            }
+        }
+    }
+
     /// The touchpad's fingers (DualSense, DualShock 4): 0 or 1, touching or lifted, at x, y 0…1 (y down).
     static func watchTouchpads(_ c: GCController, _ f: @escaping (Int, Bool, Float, Float) -> Void) {
         let pads = c.physicalInputProfile.allElements.compactMap { $0 as? GCControllerTouchpad }
@@ -1151,6 +1236,23 @@ enum PadGC {
             tp.touchDown = report
             tp.touchMoved = report
             tp.touchUp = { _, x, y, _, _ in f(finger, false, (x + 1) / 2, (1 - y) / 2) }
+        }
+        guard pads.isEmpty else { return }
+        // Where macOS gives no touchpad element (a DualShock 4, for one), the profile's two finger direction pads:
+        // they rest at exactly 0, 0 while no finger is on them.
+        let fingers: [GCControllerDirectionPad?]
+        if let ds = c.extendedGamepad as? GCDualSenseGamepad { fingers = [ds.touchpadPrimary, ds.touchpadSecondary] }
+        else if let ds4 = c.extendedGamepad as? GCDualShockGamepad { fingers = [ds4.touchpadPrimary, ds4.touchpadSecondary] }
+        else { fingers = [] }
+        for (i, pad) in fingers.enumerated() {
+            let finger = i
+            var was = false
+            pad?.valueChangedHandler = { _, x, y in
+                let down = x != 0 || y != 0
+                guard down || was else { return }
+                was = down
+                f(finger, down, (x + 1) / 2, (1 - y) / 2)
+            }
         }
     }
 

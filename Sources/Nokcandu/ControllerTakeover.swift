@@ -347,6 +347,7 @@ final class ControllerTakeover {
         if let g = s.gyro, let a = s.acceleration, pad.decoder.motionReady(now: now, since: pad.started) {
             MappedGamepads.shared.publishMotion("owned:\(id)", gyro: g, acceleration: a)
         }
+        if let t = s.touches { MappedGamepads.shared.publishTouch("owned:\(id)", t) }
         MappedGamepads.shared.publish("owned:\(id)", name: pad.decoder.kind.name, buttons: s.buttons, axes: s.axes)
     }
 

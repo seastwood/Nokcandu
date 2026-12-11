@@ -101,6 +101,7 @@ final class ReportPadsHID {
             MappedGamepads.shared.refresh()
         }
         if let g = s.gyro, let a = s.acceleration { MappedGamepads.shared.publishMotion("report:\(id)", gyro: g, acceleration: a) }
+        if let t = s.touches { MappedGamepads.shared.publishTouch("report:\(id)", t) }
         MappedGamepads.shared.publish("report:\(id)", name: name, buttons: s.buttons, axes: s.axes)
     }
 

@@ -72,8 +72,13 @@ Nokcandu reads your controller, applies your profile, and hands the result to wh
 
 ## Install
 
-1. Download `Nokcandu-<version>.dmg` from [Releases](https://github.com/seastwood/Nokcandu/releases/latest) and drag **Nokcandu** into **Applications**.
-2. The first time, macOS says it can't verify the app: click **Done**, then **System Settings → Privacy & Security → Open Anyway**. Only once; Nokcandu updates itself after that.
+1. Download `Nokcandu-<version>.dmg` from [Releases](https://github.com/seastwood/Nokcandu/releases/latest) and drag **Nokcandu** into **Applications**, or install it with [Homebrew](https://brew.sh):
+
+   ```bash
+   brew install --cask seastwood/tap/nokcandu
+   ```
+
+2. The first time, macOS says it can't verify the app: click **Done**, then **System Settings → Privacy & Security → Open Anyway**. Only once; Nokcandu updates itself after that (with Homebrew, `brew uninstall --cask nokcandu` removes it).
 3. Controller profiles and streams work right away. For Windows games, the setup checklist installs Rosetta 2 and a tested Wine engine.
 
 ## Good to know

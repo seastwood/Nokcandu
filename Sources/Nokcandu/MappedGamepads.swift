@@ -29,7 +29,12 @@ final class MappedGamepads {
 
     /// A native driver's controller changed (nil buttons: it went away).
     func publish(_ source: String, name: String, buttons: Set<PadProfiles.Input>?, axes: [Int: Int]) {
-        if let buttons { native[source] = Native(name: name, buttons: buttons, axes: axes) } else { native[source] = nil; motionSources.remove(source) }
+        if let buttons { native[source] = Native(name: name, buttons: buttons, axes: axes) } else {
+            native[source] = nil; motionSources.remove(source)
+            // Gone: its fingers lift.
+            if let t = lastTouches[source], t.contains(where: \.down) { publishTouch(source, t.map { .init(down: false, x: $0.x, y: $0.y) }) }
+            lastTouches[source] = nil
+        }
         for f in listeners.values { f(source, buttons, axes) }
     }
     /// A controller's motion: gyro in rad/s and acceleration in g, in Nokcandu's axes (the original Steam Controller's
@@ -43,6 +48,17 @@ final class MappedGamepads {
         motionSources.insert(source)
         for f in motionListeners.values { f(source, g, a) }
     }
+    /// A controller's touchpad fingers (PlayStation controllers Nokcandu reads itself), sent before the report's
+    /// buttons so a click lands in the zone under the finger. Only changes are passed on.
+    func publishTouch(_ source: String, _ touches: [ReportPadState.Touch]) {
+        guard touches != lastTouches[source] else { return }
+        lastTouches[source] = touches
+        for f in touchListeners.values { f(source, touches) }
+    }
+    private var lastTouches: [String: [ReportPadState.Touch]] = [:]
+    private var touchListeners: [UUID: (String, [ReportPadState.Touch]) -> Void] = [:]
+    func listenTouch(_ f: @escaping (String, [ReportPadState.Touch]) -> Void) -> UUID { let id = UUID(); touchListeners[id] = f; return id }
+    func stopListeningTouch(_ id: UUID?) { if let id { touchListeners[id] = nil } }
     /// Controllers that have sent motion (drivers publish it before a report's buttons, so it's known at once).
     private(set) var motionSources: Set<String> = []
     func listenMotion(_ f: @escaping (String, [Float], [Float]) -> Void) -> UUID { let id = UUID(); motionListeners[id] = f; return id }

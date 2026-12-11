@@ -174,11 +174,24 @@ public struct PadSteamTrackpadSettings: Codable, Hashable, Sendable {
     }
     /// Existing touch mappings take normalized screen coordinates (y down).
     public func normalizedTouch(x: Float, y: Float) -> (x: Float, y: Float) {
-        let p = rotatedPosition(x: Double(x), y: Double(y))
+        var p = rotatedPosition(x: Double(x), y: Double(y))
+        if let a = touchpadAspect, a.isFinite, a > 0 { p.y /= a }
         return (Float((max(-1, min(1, p.x)) + 1) / 2), Float((1 - max(-1, min(1, p.y))) / 2))
     }
     /// Valve's angle for this pad, offered in the slider's explanation.
     public static func valveRotation(side: Int) -> Double { side == 0 ? -15 : 15 }
+    /// A rectangular touchpad (a PlayStation controller's) rather than a round trackpad: its height as a part of
+    /// its width. Positions then run −1…1 across and −aspect…aspect up and down (equal steps are equal distances),
+    /// and the pad's edge is a band along its sides. Set while the touchpad is read, never saved by the editor.
+    public var touchpadAspect: Double?
+    /// A PlayStation touchpad as an analog or mouse-like stick: the right stick (true) or the left (nil).
+    public var touchpadRightStick: Bool?
+    /// How far a position is towards the pad's rim, 0 at the centre and 1 on it: round for a trackpad, a
+    /// rectangle for a touchpad.
+    public func rimDistance(x: Double, y: Double) -> Double {
+        if let a = touchpadAspect, a.isFinite, a > 0 { return max(abs(x), abs(y) / a) }
+        return (x * x + y * y).squareRoot()
+    }
     public init(mode: Mode = .existing) { self.mode = mode }
 }
 
@@ -598,7 +611,7 @@ public struct PadSteamPadZones {
             let r = min(45,max(-45,degrees)) * Double.pi / 180
             (px, py) = (cos(r) * x - sin(r) * y, sin(r) * x + cos(r) * y)
         }
-        let radius = min(1, (px * px + py * py).squareRoot())
+        let radius = min(1, settings.rimDistance(x: px, y: py))
         var next: Set<PadProfiles.Input> = []
         let edgeInput = PadProfiles.Input.padEdge(side), edge = Self.edgeSize(settings)
         if edge > 0, radius >= 1 - edge - (held.contains(edgeInput) ? 0.04 : 0) { next.insert(edgeInput) }
@@ -642,10 +655,12 @@ public enum PadSteamPadStick {
             let r = min(45,max(-45,degrees)) * Double.pi / 180
             (px, py) = (cos(r) * x - sin(r) * y, sin(r) * x + cos(r) * y)
         }
-        let m = (px * px + py * py).squareRoot(), dead = deadzone(settings), full = 0.9
-        guard m > dead else { return (0, 0) }
+        // How far out (round, or towards the sides of a rectangular touchpad) sets the push; the direction is the finger's.
+        let m = settings.rimDistance(x: px, y: py), dead = deadzone(settings), full = 0.9
+        let length = (px * px + py * py).squareRoot()
+        guard m > dead, length > 0 else { return (0, 0) }
         let scaled = min(1, (m - dead) / max(0.05, full - dead))
-        return (px / m * scaled, py / m * scaled)
+        return (px / length * scaled, py / length * scaled)
     }
 }
 
@@ -764,11 +779,12 @@ public struct PadEdgeGlide: Sendable {
     public mutating func touch(down: Bool, x: Double, y: Double, at now: Double, settings s: PadSteamTrackpadSettings) -> PadSteamTrackpad.Motion {
         let edge = s.canMoveAtEdge && s.mode.movesPointer && s.keepsMovingAtEdge ? PadSteamPadZones.edgeSize(s) : 0
         guard down, edge > 0, now.isFinite, x.isFinite, y.isFinite else { reset(); return .init() }
-        let p = s.rotatedPosition(x: x, y: y), m = hypot(p.x, p.y)
+        let p = s.rotatedPosition(x: x, y: y), m = s.rimDistance(x: p.x, y: p.y)
         // As the edge input decides it, with the same little stickiness so a finger on the line doesn't flicker.
         let next = m >= 1 - edge - (onEdge ? 0.04 : 0)
         let out = next && onEdge ? advance(to: now, settings: s) : PadSteamTrackpad.Motion()
-        if next, m > 0.01 { dirX = p.x / m; dirY = p.y / m }
+        let length = hypot(p.x, p.y)
+        if next, length > 0.01 { dirX = p.x / length; dirY = p.y / length }
         if next != onEdge { carryX = 0; carryY = 0 }
         onEdge = next; last = now
         return out

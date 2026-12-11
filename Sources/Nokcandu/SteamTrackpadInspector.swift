@@ -24,13 +24,19 @@ extension ControllerProfileEditor {
             } else if side == 0 { profile.steamLeftTrackpad = value } else { profile.steamRightTrackpad = value }
         })
     }
+    /// The left trackpad's settings are a PlayStation controller's touchpad's when the profile doesn't read a Steam
+    /// Controller (the touchpad click was always the left trackpad click): the same behaviors, on a rectangle.
+    var editsPlayStationTouchpad: Bool { inputSource != .steamUSB }
+
     @ViewBuilder func steamTrackpadInspector(_ side: Int) -> some View {
         let settings = steamTrackpadBinding(side)
+        let ps = side == 0 && editsPlayStationTouchpad
         layerOwnToggle("Own pad settings in \(layerName)", has: layerSteamPad(side) != nil) { on in
             let value: PadSteamTrackpadSettings? = on ? baseSteamPad(side) : nil
             if side == 0 { profile.layers[layerIndex].steamLeftTrackpad = value } else { profile.layers[layerIndex].steamRightTrackpad = value }
         }
         Section {
+            if ps { playStationTouchpadPicker(settings) } else {
             Picker("Pad behavior", selection: Binding(get: { settings.wrappedValue.mode }, set: { mode in
                 settings.wrappedValue.mode = mode
                 // A pad set to directions for the first time starts as the usual keys, ready to change.
@@ -53,30 +59,40 @@ extension ControllerProfileEditor {
                 Text("Absolute mouse region").tag(PadSteamTrackpadSettings.Mode.absolute)
                 Text("Drawn gestures").tag(PadSteamTrackpadSettings.Mode.gestures)
             }
+            }
+            if ps, settings.wrappedValue.mode == .stick || settings.wrappedValue.mode == .velocityStick {
+                Picker("Stick", selection: Binding(get: { settings.wrappedValue.touchpadRightStick == true }, set: { settings.wrappedValue.touchpadRightStick = $0 ? true : nil })) {
+                    Text("Left stick (moving)").tag(false)
+                    Text("Right stick (camera)").tag(true)
+                }
+                .help("The stick the touchpad works as. The controller's own stick still works too: whichever is pushed further counts.")
+            }
             if settings.wrappedValue.mode == .absolute { PadRegionSettings(settings:settings) }
             if settings.wrappedValue.mode == .gestures {
                 slider("Gesture tolerance", Binding(get:{ settings.wrappedValue.gestureTolerance ?? 0 },set:{ settings.wrappedValue.gestureTolerance = $0 }),0...0.4,"%.0f%%",scale:100,info:"0 requires the exact sequence of directions. Higher accepts small differences. No command fires until you lift your finger.")
                 slider("Stroke length", Binding(get:{ settings.wrappedValue.gestureStroke ?? 0.18 },set:{ settings.wrappedValue.gestureStroke = $0 }),0.08...0.4,"%.0f%%",scale:100)
             }
-            slider("Pad angle", Binding(get: { settings.wrappedValue.rotation ?? PadSteamTrackpadSettings.defaultRotation(side: side) }, set: { settings.wrappedValue.rotation = $0 }), -30...30, "%.0f°", info: "Turns the pad’s axes and tap/click zones to match your thumb’s sweep, in every behavior. 0° is straight up/down and left/right. Circular scrolling keeps the same steps and direction; its zones still turn. The picture shows the angle.")
+            if !ps { slider("Pad angle", Binding(get: { settings.wrappedValue.rotation ?? PadSteamTrackpadSettings.defaultRotation(side: side) }, set: { settings.wrappedValue.rotation = $0 }), -30...30, "%.0f°", info: "Turns the pad’s axes and tap/click zones to match your thumb’s sweep, in every behavior. 0° is straight up/down and left/right. Circular scrolling keeps the same steps and direction; its zones still turn. The picture shows the angle.") }
+            if !ps {
             Toggle("Touch haptics", isOn: Binding(get: { (settings.wrappedValue.touchFeedback ?? 0) > 0 }, set: { settings.wrappedValue.touchFeedback = $0 ? 0.2 : nil }))
                 .help("One short pulse when your finger first touches this pad, even without moving. Independent of Movement haptics.")
             if (settings.wrappedValue.touchFeedback ?? 0) > 0 {
                 slider("Touch strength", Binding(get: { settings.wrappedValue.touchFeedback ?? 0.2 }, set: { settings.wrappedValue.touchFeedback = $0 }), 0.05...1, "%.0f%%", scale: 100)
             }
+            }
             if settings.wrappedValue.mode == .dial {
                 slider("Turn per step", Binding(get: { PadSteamDial.step(settings.wrappedValue) }, set: { settings.wrappedValue.dialStep = $0 }), 5...90, "%.0f°", info: "How far round the pad your thumb circles for each scroll step. Smaller is faster scrolling.")
                 Toggle("Reverse direction", isOn: Binding(get: { settings.wrappedValue.dialReverse == true }, set: { settings.wrappedValue.dialReverse = $0 ? true : nil }))
                     .help("Normally circling clockwise scrolls down, like a scroll wheel turned towards you.")
-                Toggle("Haptic tick per step", isOn: Binding(get: { (settings.wrappedValue.dialHaptic ?? 0) > 0 }, set: { settings.wrappedValue.dialHaptic = $0 ? 0.3 : nil }))
-                if (settings.wrappedValue.dialHaptic ?? 0) > 0 {
+                if !ps { Toggle("Haptic tick per step", isOn: Binding(get: { (settings.wrappedValue.dialHaptic ?? 0) > 0 }, set: { settings.wrappedValue.dialHaptic = $0 ? 0.3 : nil })) }
+                if !ps, (settings.wrappedValue.dialHaptic ?? 0) > 0 {
                     slider("Tick strength", Binding(get: { settings.wrappedValue.dialHaptic ?? 0.3 }, set: { settings.wrappedValue.dialHaptic = $0 }), 0.05...1, "%.0f%%", scale: 100)
                 }
-                Text("Circle your thumb around the outer part of the pad to scroll, the way the Steam Controller was designed. The centre does nothing, so resting there is safe.").font(.caption).foregroundStyle(.secondary)
+                Text(ps ? "Circle your finger around the outer part of the touchpad to scroll. The centre does nothing, so resting there is safe." : "Circle your thumb around the outer part of the pad to scroll, the way the Steam Controller was designed. The centre does nothing, so resting there is safe.").font(.caption).foregroundStyle(.secondary)
             }
             if settings.wrappedValue.mode == .stick {
                 slider("Centre dead zone", Binding(get: { PadSteamPadStick.deadzone(settings.wrappedValue) }, set: { settings.wrappedValue.deadzone = $0 }), 0...0.6, "%.0f%%", scale: 100, info: "How far from the middle the stick starts to move. It reaches full push just inside the rim.")
-                Text(side == 0 ? "Works as the left stick, alongside the joystick: whichever is pushed further counts. Games see a real analog stick, so you can walk slowly and run." : "Works as the right stick with the dead zone and angle above.").font(.caption).foregroundStyle(.secondary)
+                Text(ps ? "Where your finger is on the touchpad is where the stick is pushed: the further from the middle, the further it's pushed." : side == 0 ? "Works as the left stick, alongside the joystick: whichever is pushed further counts. Games see a real analog stick, so you can walk slowly and run." : "Works as the right stick with the dead zone and angle above.").font(.caption).foregroundStyle(.secondary)
             }
             if settings.wrappedValue.mode == .velocityStick {
                 TrackpadResponseGraph(settings: settings)
@@ -93,12 +109,12 @@ extension ControllerProfileEditor {
                 if settings.wrappedValue.velocityInertia == true {
                     slider("Momentum half-life", settings.halfLife, 0.02...0.6, "%.2f s", info: "After a flick and lift, the stick's tilt halves over this time.")
                 }
-                Text(side == 0 ? "Moves the left stick like a mouse: the faster your finger moves, the further the stick tilts, and it returns to centre when your finger stops. Where you touch doesn't matter. The joystick still works; whichever is pushed further counts." : "Moves the right stick like a mouse: the faster your finger moves, the further the stick tilts, and it returns to centre when your finger stops. Where you touch doesn't matter, so games that only read a stick can be aimed like with a mouse.").font(.caption).foregroundStyle(.secondary)
+                Text(ps ? "Moves the stick like a mouse: the faster your finger moves, the further the stick tilts, and it returns to centre when your finger stops. Where you touch doesn't matter, so games that only read a stick can be aimed like with a mouse." : side == 0 ? "Moves the left stick like a mouse: the faster your finger moves, the further the stick tilts, and it returns to centre when your finger stops. Where you touch doesn't matter. The joystick still works; whichever is pushed further counts." : "Moves the right stick like a mouse: the faster your finger moves, the further the stick tilts, and it returns to centre when your finger stops. Where you touch doesn't matter, so games that only read a stick can be aimed like with a mouse.").font(.caption).foregroundStyle(.secondary)
             }
             if settings.wrappedValue.mode == .directions {
                 slider("Centre dead zone", Binding(get: { PadSteamPadZones.deadzone(settings.wrappedValue) }, set: { settings.wrappedValue.deadzone = $0 }), 0.05...0.8, "%.0f%%", scale: 100, info: "How far from the middle of the pad a direction starts. Between two directions, both are held.")
             }
-            if settings.wrappedValue.mode == .directions || settings.wrappedValue.mode == .buttons {
+            if !ps, settings.wrappedValue.mode == .directions || settings.wrappedValue.mode == .buttons {
                 slider("Feel moving onto a key", Binding(get: { settings.wrappedValue.keyEnterHaptic ?? 0 }, set: { settings.wrappedValue.keyEnterHaptic = $0 < 0.01 ? nil : $0 }), 0...1, "%.0f%%", scale: 100, info: settings.wrappedValue.mode == .buttons ? "A click in the pad as your finger moves onto a button zone. 0 is off. The edge has its own, under Edge." : "A click in the pad as your finger moves onto a direction. 0 is off. The edge has its own, under Edge.")
                 slider("Feel moving off a key", Binding(get: { settings.wrappedValue.keyLeaveHaptic ?? 0 }, set: { settings.wrappedValue.keyLeaveHaptic = $0 < 0.01 ? nil : $0 }), 0...1, "%.0f%%", scale: 100, info: "A click as your finger moves off a direction or zone (not when you lift it). Set it lighter than moving onto a key to tell them apart. 0 is off.")
             }
@@ -128,7 +144,7 @@ extension ControllerProfileEditor {
                 if settings.wrappedValue.mode == .trackball {
                     slider("Momentum half-life", settings.halfLife, 0.02...0.6, "%.2f s", info: "After a flick and lift, speed halves over this time. Touch the pad again to stop immediately.")
                 }
-                Toggle("Movement haptics", isOn: Binding(get: { (settings.wrappedValue.movementFeedback ?? 0) > 0 }, set: { settings.wrappedValue.movementFeedback = $0 ? 0.35 : nil }))
+                if !ps { Toggle("Movement haptics", isOn: Binding(get: { (settings.wrappedValue.movementFeedback ?? 0) > 0 }, set: { settings.wrappedValue.movementFeedback = $0 ? 0.35 : nil }))
                 if (settings.wrappedValue.movementFeedback ?? 0) > 0 {
                     slider("Haptic strength", Binding(get: { settings.wrappedValue.movementFeedback ?? 0.35 }, set: { settings.wrappedValue.movementFeedback = $0 }), 0.05...1, "%.0f%%", scale: 100)
                     Toggle("Match cursor movement", isOn: Binding(get: { settings.wrappedValue.hapticFollowsMovement ?? true }, set: { settings.wrappedValue.hapticFollowsMovement = $0 }))
@@ -137,6 +153,7 @@ extension ControllerProfileEditor {
                     slider("Pulse spacing", Binding(get: { settings.wrappedValue.hapticSpacingMS ?? 1 }, set: { settings.wrappedValue.hapticSpacingMS = $0 }), 0.1...3, "%.1f ms", info: "Spacing between the three tiny pulses in each burst. Changes the texture independently of strength and repeat rate.")
                     SteamPadHapticTest(side: side, strength: settings.wrappedValue.movementFeedback ?? 0.35, rate: settings.wrappedValue.hapticRate ?? 40, spacingMS: settings.wrappedValue.hapticSpacingMS ?? 1)
                 }
+                }
             }
             Toggle("Activate gyro while touching", isOn: Binding(get: { settings.wrappedValue.gyroWhileTouched == true }, set: { on in
                 settings.wrappedValue.gyroWhileTouched = on ? true : nil
@@ -144,20 +161,20 @@ extension ControllerProfileEditor {
                     var gyro = gyroBinding.wrappedValue; gyro.output = .mouse; gyro.startsOn = false; gyroBinding.wrappedValue = gyro
                 }
             }))
-            Text("With touch activation selected on either pad, controller gyro works only while one of those pads is touched. Uses the Gyro settings; a held Gyro off button still overrides it.").font(.caption).foregroundStyle(.secondary)
+            Text(ps ? "The gyro works only while your finger is on the touchpad (touch to aim). Uses the Gyro settings; a held Gyro off button still overrides it." : "With touch activation selected on either pad, controller gyro works only while one of those pads is touched. Uses the Gyro settings; a held Gyro off button still overrides it.").font(.caption).foregroundStyle(.secondary)
             GyroNotificationToggle()
         } header: {
             HStack {
-                Text(side == 0 ? "Left Trackpad" : "Right Trackpad")
+                Text(ps ? "Touchpad" : side == 0 ? "Left Trackpad" : "Right Trackpad")
                 Spacer()
                 if profile.layers.count > 1 { copyPadMenu(side).font(.callout) }
             }
         }
           footer: {
-            Text("Each pad chooses its behavior independently, and a layer can have pad settings of its own. Trackpad mouse follows finger movement; trackball mouse continues after a flick and lift; four directions holds a key or button for each way you push; analog stick works as a real stick. Profile changes, focus changes and lost input cancel momentum.")
+            Text(ps ? "DualSense and DualShock 4. Trackpad mouse follows your finger; trackball mouse keeps going after a flick and lift; four directions holds a key or button for each way you push; analog and mouse-like stick work as a real stick; buttons turn the touchpad into zones you set. A layer can have touchpad settings of its own." : "Each pad chooses its behavior independently, and a layer can have pad settings of its own. Trackpad mouse follows finger movement; trackball mouse continues after a flick and lift; four directions holds a key or button for each way you push; analog stick works as a real stick. Profile changes, focus changes and lost input cancel momentum.")
                 .font(.caption).foregroundStyle(.secondary)
         }
-        edgeSection(side, settings)
+        if !(ps && settings.wrappedValue.mode == .existing) { edgeSection(side, settings) }
         if settings.wrappedValue.mode == .gestures {
             ForEach(0..<4,id: \.self) { index in
                 Section("Gesture \(index+1)") {
@@ -174,14 +191,15 @@ extension ControllerProfileEditor {
                 }
             }
         }
-        if settings.wrappedValue.mode != .gestures {
+        if settings.wrappedValue.mode != .gestures, !(ps && settings.wrappedValue.mode == .existing) {
             Section {
                 inputEditor(PadProfiles.Input.padTap(side))
             } header: { Text("Tap") } footer: {
-                Text("A quick touch and lift without moving. Choose “Double” in its settings for a double tap. Gesture mode uses drawings instead of taps.").font(.caption).foregroundStyle(.secondary)
+                Text("A quick touch and lift without moving. Choose “Double” in its settings for a double tap. Drawn gestures use drawings instead of taps.").font(.caption).foregroundStyle(.secondary)
             }
         }
         // How deliberate a touch must be. Both off by default: any touch counts, as it always has.
+        if !(ps && settings.wrappedValue.mode == .existing) {
         Section {
             if settings.wrappedValue.mode != .gestures {
                 Toggle("Ignore brief brushes", isOn: Binding(get: { (settings.wrappedValue.shortestTapMS ?? 0) > 0 },
@@ -203,9 +221,12 @@ extension ControllerProfileEditor {
         } header: { Text("Touch") } footer: {
             Text(SteamControllerUSB.shared.model == .steam2026 || (settings.wrappedValue.pressureNeeded ?? 0) > 0
                  ? "Off, any touch counts. The 2026 Steam Controller's trackpads report pressure; on a controller that doesn't, a pressure setting is ignored."
+                 : ps ? "Off, any touch counts. To act only on a deliberate press, set a zone's Click instead of its Tap."
                  : "Off, any touch counts. To act only on a firm press, set a zone's Click instead of its Tap. Trackpads that report pressure (the 2026 Steam Controller) also offer a pressure setting.")
                 .font(.caption).foregroundStyle(.secondary)
         }
+        }
+        if !(ps && settings.wrappedValue.mode == .existing && touchpadSimple.wrappedValue.mode == .zones) {
         Section {
             let buttons = settings.wrappedValue.mode == .buttons
             Picker(buttons ? "Layout" : "Zones", selection: Binding(get: { settings.wrappedValue.zoneLayout ?? .off }, set: { settings.wrappedValue.zoneLayout = $0 == .off ? nil : $0 })) {
@@ -217,18 +238,23 @@ extension ControllerProfileEditor {
                     ForEach(Array(layout.names.enumerated()), id: \.offset) { n, name in Text(name).tag(n) }
                 }
                 .pickerStyle(.segmented)
+                // The chosen zone's tap (as buttons, its touch) and click, each under a heading of its own inside Zones.
                 let n = min(padZoneShown, layout.names.count - 1)
-                LabeledContent(buttons ? "While touched" : "Tap") { EmptyView() }
+                let zone = layout.names[n]
+                zoneHeading(buttons ? "While touching \(zone.lowercased())" : "Tap in \(zone.lowercased())", symbol: "hand.tap",
+                            note: buttons ? "Held while your finger is on this zone." : "A quick touch and lift in this zone. Choose “Double” in its settings for a double tap.")
                 inputEditor(PadProfiles.Input.padZoneTap(side, n))
-                LabeledContent("Click") { EmptyView() }
+                zoneHeading("Click in \(zone.lowercased())", symbol: "cursorarrow.click",
+                            note: ps ? "Pressing the touchpad down until it clicks, in this zone. Nothing set: Touchpad click." : "Pressing the pad down until it clicks, in this zone. Nothing set: the pad's own click.")
                 inputEditor(PadProfiles.Input.padZoneClick(side, n))
             }
         } header: { Text(settings.wrappedValue.mode == .buttons ? "Buttons" : "Zones") } footer: {
             if settings.wrappedValue.mode == .buttons {
                 Text("The pad is only these buttons: the one under your thumb is held while it's there (slide to another and that one's held instead), and clicking presses its Click. Set each to a key, mouse button, controller button, layer, macro or anything else. Radial layouts leave the middle free.").font(.caption).foregroundStyle(.secondary)
             } else {
-            Text("Divide the pad so a tap, double tap or click in each part does something of its own, whatever the pad's behavior. A zone with nothing set uses the pad's ordinary tap or click. The zones turn with the pad angle and show on the picture.").font(.caption).foregroundStyle(.secondary)
+            Text(ps ? "Divide the touchpad so a tap, double tap or click in each part does something of its own, whatever its behavior. A zone with nothing set uses the touchpad's ordinary tap or click. The zones show on the picture." : "Divide the pad so a tap, double tap or click in each part does something of its own, whatever the pad's behavior. A zone with nothing set uses the pad's ordinary tap or click. The zones turn with the pad angle and show on the picture.").font(.caption).foregroundStyle(.secondary)
             }
+        }
         }
         if settings.wrappedValue.mode == .directions {
             ForEach(PadProfiles.Input.padDirections(side), id: \.self) { input in
@@ -237,9 +263,9 @@ extension ControllerProfileEditor {
         }
         // The 2026 controller's right pad has a click of its own (its right stick click is the stick's).
         if settings.wrappedValue.mode == .existing, !(family == .steam2026 && side == 1) {
-            if side == 0 { legacyTouchpadInspector } else { joystickInspector(1) }
+            if side == 0 { legacyTouchpadInspector(picker: !ps) } else { joystickInspector(1) }
         } else {
-            Section("Trackpad Click") { inputEditor(side == 0 ? .touchpad : family == .steam2026 ? .rpclick : .rs) }
+            Section(ps ? "Touchpad Click" : "Trackpad Click") { inputEditor(side == 0 ? .touchpad : family == .steam2026 ? .rpclick : .rs) }
         }
     }
 }
@@ -272,9 +298,11 @@ extension ControllerProfileEditor {
     @ViewBuilder func edgeSection(_ side: Int, _ settings: Binding<PadSteamTrackpadSettings>) -> some View {
         let hasEdge = PadSteamPadZones.edgeSize(settings.wrappedValue) > 0
         let stick = settings.wrappedValue.mode == .velocityStick
+        let ps = side == 0 && editsPlayStationTouchpad
+        let rim = ps ? "the band along the touchpad's sides" : "the ring at the rim of the pad"
         Section {
             slider("Edge size", Binding(get: { PadSteamPadZones.edgeSize(settings.wrappedValue) }, set: { settings.wrappedValue.edge = $0 < 0.02 ? nil : $0 }), 0...0.5, "%.0f%%", scale: 100,
-                   info: "How wide the ring at the rim of the pad is, shown on the picture. Everything below uses it. 0 turns the edge off.")
+                   info: "How wide \(rim) is, shown on the picture. Everything below uses it. 0 turns the edge off.")
             if settings.wrappedValue.canMoveAtEdge {
                 // Turning it on gives a pad with no edge a ring of its own, so nothing else needs setting first.
                 Toggle("Keep moving at the edge", isOn: Binding(get: { settings.wrappedValue.keepsMovingAtEdge && hasEdge }, set: { on in
@@ -297,6 +325,7 @@ extension ControllerProfileEditor {
             if hasEdge {
                 inputEditor(PadProfiles.Input.padEdge(side))
                     .help("Held while your finger is on the edge, together with whatever the pad is doing there. Give it Shift to sprint when you push to the rim, for example.")
+                if !ps {
                 Text("Haptics").font(.subheadline.weight(.semibold)).padding(.top, 4)
                 HStack {
                     slider("Click reaching the edge", Binding(get: { settings.wrappedValue.edgeEnterStrength }, set: { settings.wrappedValue.edgeEnterHaptic = $0 < 0.01 ? 0 : $0 }), 0...1, "%.0f%%", scale: 100,
@@ -319,10 +348,11 @@ extension ControllerProfileEditor {
                     slider("Pulse every", Binding(get: { settings.wrappedValue.edgePulseSeconds * 1000 }, set: { settings.wrappedValue.edgeHapticMS = $0 }), 40...600, "%.0f ms",
                            info: "How often it pulses while your finger stays on the edge.")
                 }
+                }
             }
         } header: { Text("Edge") } footer: {
             Text(hasEdge
-                 ? "The ring at the rim of the pad. It can keep movement going, hold a key or button of its own, and give a click as you reach or leave it, a steady pulse, or both. Every one can be off."
+                 ? (ps ? "The band along the touchpad's sides. It can keep movement going and hold a key or button of its own." : "The ring at the rim of the pad. It can keep movement going, hold a key or button of its own, and give a click as you reach or leave it, a steady pulse, or both. Every one can be off.")
                  : settings.wrappedValue.canMoveAtEdge
                  ? "Set an Edge size, or turn on Keep moving at the edge, to use the rim of the pad: keep moving there, hold a key of its own, and feel haptics as you reach it."
                  : "Set an Edge size to use the rim of the pad: hold a key of its own there and feel haptics as you reach it.")
@@ -335,5 +365,14 @@ extension ControllerProfileEditor {
         Button("Try") { SteamControllerUSB.shared.tick(side: side, strength: strength) }
             .buttonStyle(.borderless).disabled(strength <= 0)
             .help("Feel this in the pad now.")
+    }
+
+    /// A heading inside a section (a zone's tap or click), with what it means under it.
+    func zoneHeading(_ title: String, symbol: String, note: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Label(title, systemImage: symbol).font(.headline)
+            Text(note).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.top, 6)
     }
 }

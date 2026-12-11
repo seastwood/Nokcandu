@@ -201,3 +201,37 @@ Follow-up the same night (verified with `Tests/BuildScripts/test_pad_players.py`
 **Steam Controller stand-in (November 27, 2026).** Since the November 17 exclusive access (on by default), Wine's SDL never sees the original Steam Controller, so the fed path above (which injects into the Steam Controller as Wine sees it) had nothing to feed: the game got no Steam Controller at all, while the profile switched correctly (reported in Broforce under shared Steam; the driver log listed only the Pro Controller). The driver now attaches an SDL virtual joystick with the Steam Controller's IDs (`SDL_JoystickAttachVirtualEx`, 28de:1102, "Steam Controller") when no real one is visible, at the driver's start if any map that could apply has `source steam` (the everywhere map, the environment's, or any in `pad-map.tsv`), and feeds it; it's presented and numbered like any controller (player 1 under Auto), and game rumble reaches Nokcandu through the existing fallback by its IDs. A real Steam Controller Wine can see (exclusive access off) is fed as before; one appearing after the stand-in is never added. Tests: `test_pad_players.py` (stand-in fed with only a Pro visible; the real one fed when visible). Applies after the environment (Steam) restarts. Not yet confirmed in a game.
 
 Second try the same morning: the stand-in was made and opened in Broforce under shared Steam, but as a plain Steam Controller, which the game ignored: Steam's driver starts before any game, the launcher has no map of its own, and the presentation was read once. The presentation now comes from the profile in front (pad-active), else the one used everywhere, else the environment's, else a launcher game's map that reads the Steam Controller (`pad-map.tsv`); the stand-in is player 1 under Auto from the start; when the profile in front asks for a different presentation than the stand-in was made with, it's detached and attached again (the game sees it unplugged and plugged back in). The stand-in is matched to Nokcandu's listed Steam Controller (players, Controllers panel). Tests: `test_pad_players.py` (launcher before a game: stand-in is Xbox and player 1; same presentation keeps it; a DualShock 4 game remakes it and the feed follows).
+
+## PlayStation touchpad as a trackpad (December 11, 2026)
+
+The DualSense and DualShock 4 touchpad has every Steam Controller trackpad behavior: trackpad and trackball mouse,
+analog stick and mouse-like stick (left or right stick, `touchpadRightStick`), four directions, buttons (zones you
+set), scroll wheel, absolute mouse region and drawn gestures, with tap and click zones, the edge and keeping moving
+at it, touch-to-aim gyro, and the sensitivity, acceleration and smoothing settings. It uses the left trackpad's
+settings and inputs (`steamLeftTrackpad`, `lp…`), which were always the touchpad's (the Steam Controller's left
+trackpad click is Touchpad click); on PlayStation labels they read "Touchpad up", "Touchpad edge" and so on. The
+simple settings (just its click, scrolling, the original mouse with two-finger scrolling, and the older four zones)
+stay, in the engine (`touch mode=…`); the editor offers both in one **Works as** list and keeps one in charge.
+
+`PadTouchpadSurface` (Core) runs a touchpad finger through the trackpad pieces (`PadSteamTrackpad`,
+`PadSteamPadZones`, `PadSteamTap`, `PadSteamZoneRouter`, `PadEdgeGlide`, `PadSteamDial`, `PadVelocityStick`,
+`PadGestureRecognizer`) and returns what to press, move, scroll and push; `DesktopPad` and the editor's live test
+send it. The touchpad is a rectangle: positions are −1…1 across and −0.52…0.52 up and down (`touchpadAspect`), so
+equal finger movement is equal pointer movement either way, and the edge is a band along the sides
+(`rimDistance`). The picture draws the zones, edge band, directions and stick area on the touchpad
+(`TouchpadFace`) and lights each while held. Haptics and the pad angle are Steam Controller only and hidden.
+
+Touch now reaches profiles from every source: GameController's touchpad elements, or (a DualShock 4, which macOS
+gives none) its two finger direction pads, and the controller's own reports when Nokcandu reads it itself (taken
+from macOS, or a licensed PlayStation controller): `PlayStationPad.touches` (counter byte with bit 7 set while a
+finger is up, 12-bit x and y; 1920 × 942 or 1080), published before the report's buttons so a click lands in the
+zone under the finger. Before this, a touchpad read from its reports had no touch, so zone clicks were plain
+Touchpad clicks (GitHub issue 12). Tests: `PlayStationTouchpadTests`.
+
+## Buttons macOS keeps for itself (December 11, 2026)
+
+Home/PS/Guide opens macOS's game overlay or Launchpad, Create/Share takes screenshots: system gestures. While the
+profile in use maps one of those buttons (`pe_input_bound`), Nokcandu sets that element's
+`preferredSystemGestureState` to `.disabled` (and back to `.enabled` otherwise), so the press reaches the profile
+(`PadGC.systemGestures`). macOS may still keep a gesture while another app is in front; a controller Nokcandu takes
+from macOS never reaches its gestures. Not yet verified on hardware.
