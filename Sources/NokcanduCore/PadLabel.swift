@@ -81,14 +81,20 @@ public enum PadLabel {
         }
     }
 
-    public static func text(_ b: PadProfiles.Binding, family: Controllers.Family? = nil, macros: [String: String] = [:], menus: [String: String] = [:]) -> Text? {
+    public static func text(_ b: PadProfiles.Binding, family: Controllers.Family? = nil, macros: [String: String] = [:], menus: [String: String] = [:],
+                            mode: PadProfiles.LabelMode = .mapped) -> Text? {
         func o(_ x: [PadProfiles.Output]) -> String { outputs(x, family: family, macros: macros, menus: menus) }
         let main = !b.press.isEmpty ? o(b.pressOutputs) : !b.tap.isEmpty ? o(b.tap) : !b.double.isEmpty ? o(b.double) : !b.hold.isEmpty ? o(b.hold) : ""
-        guard !main.isEmpty else { return nil }
         var second: String?
-        if !b.hold.isEmpty, !(b.press.isEmpty && b.tap.isEmpty && b.double.isEmpty) { second = "⏱" + o(b.hold) }
-        else if !b.double.isEmpty, !(b.press.isEmpty && b.tap.isEmpty) { second = "²" + o(b.double) }
+        if !b.hold.isEmpty, !(b.press.isEmpty && b.tap.isEmpty && b.double.isEmpty) { second = "⏱" + (mode != .mapped ? b.hint(.hold) ?? o(b.hold) : o(b.hold)) }
+        else if !b.double.isEmpty, !(b.press.isEmpty && b.tap.isEmpty) { second = "²" + (mode != .mapped ? b.hint(.double) ?? o(b.double) : o(b.double)) }
         let toggles = b.togglesOnPress || b.press.contains { if case .layerToggle = $0 { return true }; if case .gyroToggle = $0 { return true }; return false }
+        // Hints: the hint in place of the keys (keys where there's none); both: the hint, with the keys under it.
+        if mode != .mapped, let hint = b.mainHint {
+            if mode == .both, !main.isEmpty { return Text(main: hint, second: main, toggles: toggles) }
+            return Text(main: hint, second: second, toggles: toggles)
+        }
+        guard !main.isEmpty else { return nil }
         return Text(main: main, second: second, toggles: toggles)
     }
 

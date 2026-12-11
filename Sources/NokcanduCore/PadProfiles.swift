@@ -356,6 +356,22 @@ public enum PadProfiles {
         public var longTime: Double?
         /// The tap fires the moment it's pressed; a hold or double tap still follows.
         public var instantTap: Bool?
+        /// Words of your own for what each action does ("Reload", "Heal"), shown on the controller picture and the
+        /// 3D overlay instead of or beside the keys (`LabelMode`). Keyed by `HintPart`; nil: none.
+        public var hints: [String: String]?
+        /// The actions a hint can describe.
+        public enum HintPart: String, CaseIterable, Sendable { case press, tap, hold, double, longHold, release, together, cycle }
+        public static let maxHintLength = 40
+        public func hint(_ p: HintPart) -> String? { hints?[p.rawValue].flatMap { $0.isEmpty ? nil : $0 } }
+        /// Sets or clears (nil or blank) one action's hint.
+        public mutating func setHint(_ p: HintPart, _ text: String?) {
+            var h = hints ?? [:]
+            let t = String((text ?? "").trimmingCharacters(in: .whitespacesAndNewlines).prefix(Self.maxHintLength))
+            h[p.rawValue] = t.isEmpty ? nil : t
+            hints = h.isEmpty ? nil : h
+        }
+        /// The hint for what the button does first (its press, tap or cycle; else its double tap or hold).
+        public var mainHint: String? { hint(.press) ?? hint(.tap) ?? hint(.cycle) ?? hint(.double) ?? hint(.hold) ?? hint(.longHold) }
         public init(press: [Output] = [], tap: [Output] = [], hold: [Output] = [], double: [Output] = [], turbo: Int? = nil,
                     together: Input? = nil, togetherOutputs: [Output] = []) {
             self.press = press; self.tap = tap; self.hold = hold; self.double = double; self.turbo = turbo
@@ -365,6 +381,8 @@ public enum PadProfiles {
             press.isEmpty && tap.isEmpty && hold.isEmpty && double.isEmpty && togetherOutputs.isEmpty
                 && (release ?? []).isEmpty && (cycle ?? []).allSatisfy(\.isEmpty) && (longHold ?? []).isEmpty
         }
+        /// Something to keep: an action, or only a hint (a button left as itself can still say what it does).
+        public var hasContent: Bool { !isEmpty || hints != nil }
         public static func `as`(_ o: Output) -> Binding { Binding(press: [o]) }
     }
 
@@ -390,12 +408,12 @@ public enum PadProfiles {
         public init(id: String = UUID().uuidString, name: String, bindings: [String: Binding] = [:]) { self.id = id; self.name = name; self.bindings = bindings }
         public subscript(_ i: Input) -> Binding? {
             get { bindings[i.rawValue] }
-            set { bindings[i.rawValue] = newValue?.isEmpty == false ? newValue : nil }
+            set { bindings[i.rawValue] = newValue?.hasContent == true ? newValue : nil }
         }
         /// A device's button, hat direction or axis (Device.key).
         public subscript(key k: String) -> Binding? {
             get { bindings[k] }
-            set { bindings[k] = newValue?.isEmpty == false ? newValue : nil }
+            set { bindings[k] = newValue?.hasContent == true ? newValue : nil }
         }
     }
 
@@ -516,6 +534,13 @@ public enum PadProfiles {
         }
     }
 
+    /// What the controller picture and the 3D overlay write on each control: what it's mapped to, your hints for
+    /// it, or both. A control without a hint always shows what it's mapped to.
+    public enum LabelMode: String, CaseIterable, Codable, Hashable, Sendable {
+        case mapped, hints, both
+        public var title: String { switch self { case .mapped: "Mapped keys"; case .hints: "Hints"; case .both: "Hints and keys" } }
+    }
+
     public enum StickMode: String, CaseIterable, Codable, Hashable, Sendable {
         case stick, otherStick, mouse, flick, keys, directions, scroll, driving, off
         public var title: String {
@@ -564,8 +589,64 @@ public enum PadProfiles {
         /// nothing touches it, so drift does nothing (nil: always moves). Ignored until the stick reports a touch.
         public var onlyWhileTouched: Bool?
         /// Four directions: up and down scroll (at `scrollSpeed`) while left and right stay set on their own.
+        /// The earlier form of a direction's `scrolls`; still read (see `direction(_:)`).
         public var directionsScroll: Bool?
+        /// Each direction (up, down, left, right) set on its own: see `StickDirection`. nil: none.
+        public var directionSettings: [StickDirection]?
+        /// Four directions: one at a time, the one pushed nearest (nil: eight ways, a diagonal presses two).
+        public var fourWays: Bool?
         public init(mode: StickMode = .stick) { self.mode = mode }
+
+        public static let directionNames = ["Up", "Down", "Left", "Right"]
+        /// Direction i (0 up, 1 down, 2 left, 3 right) as it works: its own settings, with the earlier up-and-down
+        /// scrolling read as scrolling up and down.
+        public func direction(_ i: Int) -> StickDirection {
+            var d = (directionSettings ?? []).indices.contains(i) ? directionSettings![i] : StickDirection()
+            if directionsScroll == true, i < 2, d.scrolls == nil { d.scrolls = true }
+            return d
+        }
+        /// Changes direction i. The earlier up-and-down scrolling is written out as each direction's own first
+        /// (scrolling up and down, every slice 90°, as it worked), so nothing changes but what's set.
+        public mutating func setDirection(_ i: Int, _ d: StickDirection) {
+            guard (0..<4).contains(i) else { return }
+            var all = (0..<4).map { direction($0) }
+            var d = d
+            if directionsScroll == true {
+                for n in 0..<4 where all[n].width == nil { all[n].width = 90 }
+                if d.width == nil { d.width = 90 }
+                directionsScroll = nil
+            }
+            all[i] = d
+            directionSettings = all.allSatisfy(\.isDefault) ? nil : all
+        }
+        /// Whether anything about the directions is set (for Reset).
+        public var hasOwnDirections: Bool { directionSettings != nil || fourWays == true || directionsScroll == true }
+        /// Mouse or scrolling: whether any direction has a speed or curve of its own.
+        public var directionsDiffer: Bool {
+            (0..<4).contains { i in let d = direction(i); return mode == .mouse ? (d.mouseSpeed != nil || d.mouseCurve != nil) : (d.scrollSpeed != nil || d.scrollCurve != nil) }
+        }
+    }
+
+    /// One direction of a stick, on its own. Every value nil means the stick's own, so a profile without any
+    /// works exactly as before.
+    public struct StickDirection: Codable, Hashable, Sendable {
+        /// Four directions: how far the stick is pushed before this direction counts, 0…1 (nil: past the dead
+        /// zone, and at least 40% for a direction that presses something).
+        public var activation: Double?
+        /// Four directions: the slice of the circle it covers, in degrees (nil: 135° eight ways, so diagonals
+        /// press two; 90° four ways).
+        public var width: Double?
+        /// Four directions: scrolls smoothly, faster the further it's pushed, instead of pressing its mapping
+        /// (up and down: the scroll wheel; left and right: sideways).
+        public var scrolls: Bool?
+        /// Mouse: speed at full push (counts a second) and curve (as `Stick.curve`), when this direction has its own.
+        public var mouseSpeed: Double?
+        public var mouseCurve: Double?
+        /// Scrolling: lines a second at full push, and curve, when this direction has its own.
+        public var scrollSpeed: Double?
+        public var scrollCurve: Double?
+        public init() {}
+        public var isDefault: Bool { self == StickDirection() }
     }
 
     public enum GyroOutput: String, CaseIterable, Codable, Hashable, Sendable {
@@ -1085,8 +1166,20 @@ public enum PadProfiles {
             }
             let k = s.keys.count == 4 ? s.keys : [13, 1, 0, 2]
             let vscroll = s.mode == .directions && s.directionsScroll == true
-            let sens = s.mode == .scroll || vscroll ? (s.scrollSpeed ?? 20) : s.speed
-            return "stick \(i) mode=\(mode) to=\(to) dz=\(n(s.deadzone)) outer=\(n(s.outer)) sens=\(n(sens)) power=\(n(s.curve)) flick360=\(n(s.countsPerTurn)) flicktime=\(n(s.flickTime)) keys=\(k.map(String.init).joined(separator: ",")) invy=\(s.invertY ? 1 : 0) xs=\(n(s.xScale ?? 1)) ys=\(n(s.yScale ?? 1)) ramp=\(n(s.edgeBoost ?? 0)) ramptime=\(n(s.edgeBoostTime ?? 0.4))" + (vscroll ? " vscroll=1" : "") + (s.ring.map { " ring=\(n($0))" } ?? "") + (s.antiDeadzone.map { $0 > 0 ? " anti=\(n($0))" : "" } ?? "") + (s.onlyWhileTouched == true ? " touch=1" : "") + (layer > 0 ? " layer=\(layer)" : "")
+            let sens = s.mode == .scroll || s.mode == .directions ? (s.scrollSpeed ?? 20) : s.speed
+            // Each direction on its own: activation, slice, scrolling, then speed and curve for this mode.
+            var own = ""
+            if s.mode == .directions || s.mode == .mouse || s.mode == .scroll {
+                if s.mode == .directions && s.fourWays == true { own += " ways=4" }
+                for i in 0..<4 {
+                    let d = s.direction(i)
+                    let speed = s.mode == .mouse ? d.mouseSpeed : d.scrollSpeed, curve = s.mode == .mouse ? d.mouseCurve : d.scrollCurve
+                    let dirs = s.mode == .directions
+                    let v = [dirs ? d.activation ?? 0 : 0, dirs ? d.width ?? 0 : 0, dirs && d.scrolls == true ? 1 : 0, speed ?? 0, curve ?? 0]
+                    if v.contains(where: { $0 != 0 }) { own += " d\(i)=" + v.map { n($0.isFinite ? $0 : 0) }.joined(separator: ",") }
+                }
+            }
+            return "stick \(i) mode=\(mode) to=\(to) dz=\(n(s.deadzone)) outer=\(n(s.outer)) sens=\(n(sens)) power=\(n(s.curve)) flick360=\(n(s.countsPerTurn)) flicktime=\(n(s.flickTime)) keys=\(k.map(String.init).joined(separator: ",")) invy=\(s.invertY ? 1 : 0) xs=\(n(s.xScale ?? 1)) ys=\(n(s.yScale ?? 1)) ramp=\(n(s.edgeBoost ?? 0)) ramptime=\(n(s.edgeBoostTime ?? 0.4))" + (vscroll ? " vscroll=1" : "") + (s.ring.map { " ring=\(n($0))" } ?? "") + (s.antiDeadzone.map { $0 > 0 ? " anti=\(n($0))" : "" } ?? "") + (s.onlyWhileTouched == true ? " touch=1" : "") + own + (layer > 0 ? " layer=\(layer)" : "")
         }
         lines.append(gyroLine(m.gyro, layer: 0))
         for (i, s) in [m.left, m.right].enumerated() { lines.append(stickLine(i, s, layer: 0)) }

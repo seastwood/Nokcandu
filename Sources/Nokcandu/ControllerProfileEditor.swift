@@ -35,6 +35,10 @@ struct ControllerProfileEditor: View {
     @State private var layerImportError: String?
     /// The zone shown in a trackpad's Zones section.
     @State var padZoneShown = 0
+    /// The direction shown in a stick's per-direction settings (0 up, 1 down, 2 left, 3 right).
+    @State var stickDirectionShown = 0
+    /// What the picture writes beside each button (`PadProfiles.LabelMode`), for every profile.
+    @AppStorage("pictureLabels") var pictureLabels = PadProfiles.LabelMode.both.rawValue
     @State var rumbleNote: String?
 
     enum Part: Hashable {
@@ -226,7 +230,7 @@ struct ControllerProfileEditor: View {
                 }, tint: colors[layerIndex])
                 ControllerPicture(family: family, selection: $selection, tester: tester,
                                   mapped: { i in resolved[i] != nil },
-                                  label: { i in shortLabel(resolved[i]) }, stickLabel: { s in stickLabel(s) },
+                                  label: { i in pictureLabel(resolved[i]) }, stickLabel: { s in stickLabel(s) },
                                   stickDeadzone: { s in (layerStick(s) ?? baseStick(s)).deadzone },
                                   steamPad: { side in inputSource == .steamUSB ? PadProfiles.steamTrackpad(side, profile: profile, all: everything, layer: layerIndex > 0 ? layerName : nil) : nil },
                                   tint: colors[layerIndex],
@@ -471,6 +475,9 @@ struct ControllerProfileEditor: View {
             Text("Steam Controller (2015)").tag(Controllers.Family?.some(.valve))
             Text("Steam Controller (2026)").tag(Controllers.Family?.some(.steam2026))
         }.fixedSize().help("Button names and diagram style for this profile only. Other profiles keep their own choice.")
+        Picker("Show", selection: Binding(get: { PadProfiles.LabelMode(rawValue: pictureLabels) ?? .both }, set: { pictureLabels = $0.rawValue })) {
+            ForEach(PadProfiles.LabelMode.allCases, id: \.self) { Text($0.title).tag($0) }
+        }.fixedSize().help("What the controller picture writes beside each button: what it's mapped to, your hints, or both. A button without a hint shows what it's mapped to.")
         buildsOnMenu
     }
 
@@ -659,6 +666,16 @@ struct ControllerProfileEditor: View {
         return short.allSatisfy { $0.count == 1 } ? [0, 2, 1, 3].map { short[$0] }.joined() : short.map { String($0.prefix(4)) }.joined(separator: " ")
     }
     func shortLabel(_ i: PadProfiles.Input) -> String? { shortLabel(profile.layers[layerIndex][i] ?? inherited(i)) }
+    /// A button's label on the picture, as Show says: its hint (and hold hint), its keys, or the hint with the keys.
+    func pictureLabel(_ b: PadProfiles.Binding?) -> String? {
+        let mapped = shortLabel(b)
+        let mode = PadProfiles.LabelMode(rawValue: pictureLabels) ?? .both
+        guard mode != .mapped, let b, let hint = b.mainHint else { return mapped }
+        var text = hint
+        if let h = b.hint(.hold), h != hint { text += " · ⏱\(h)" }
+        if mode == .both, let m = mapped, m != "—" { text += " (\(m))" }
+        return text
+    }
     /// Everything a button does at once, short: "Gyro + LT" (two at most, then "+2").
     func shortLabel(_ binding: PadProfiles.Binding?) -> String? {
         guard let b = binding else { return nil }
@@ -814,12 +831,6 @@ struct ControllerProfileEditor: View {
                 slider("Throttle and brake", Binding(get: { st.wrappedValue.yScale ?? 1 }, set: { var v = st.wrappedValue; v.yScale = abs($0 - 1) < 0.01 ? nil : ($0 * 20).rounded() / 20; st.wrappedValue = v }), 0.25...1.5, "%.0f%%", scale: 100,
                        info: "How far the triggers are pulled at full push up or down.")
                 Toggle("Swap throttle and brake", isOn: st.invertY)
-            case .directions:
-                Toggle("Up and down scroll", isOn: Binding(get: { st.wrappedValue.directionsScroll == true }, set: { var v = st.wrappedValue; v.directionsScroll = $0 ? true : nil; st.wrappedValue = v }))
-                    .help("Pushing up or down scrolls smoothly, faster the further it's pushed; left and right stay set on their own below.")
-                if st.wrappedValue.directionsScroll == true {
-                    slider("Scrolling speed", Binding(get: { st.wrappedValue.scrollSpeed ?? 20 }, set: { var v = st.wrappedValue; v.scrollSpeed = $0; st.wrappedValue = v }), 2...80, "%.0f lines/s")
-                }
             case .keys:
                 ForEach(0..<4, id: \.self) { k in
                     let key = Binding(get: { st.wrappedValue.keys.indices.contains(k) ? st.wrappedValue.keys[k] : 13 },
@@ -845,14 +856,15 @@ struct ControllerProfileEditor: View {
             } else if st.wrappedValue.mode == .flick {
                 Text("Push the stick to the edge to turn to face that way; rotate it around the edge to keep turning. Pairs well with gyro aim.").font(.caption).foregroundStyle(.secondary)
             } else if st.wrappedValue.mode == .directions {
-                Text(st.wrappedValue.directionsScroll == true ? "Up and down scroll; left and right each work like a button (a key, a mouse button, tap and hold, layers…) while the stick is pushed mostly sideways." : "Each direction works like a button: a key, a mouse button, a controller button, scrolling, tap and hold, layers… Diagonals press both.").font(.caption).foregroundStyle(.secondary)
+                Text("Each direction works like a button (a key, a mouse button, a controller button, tap and hold, layers…) or scrolls smoothly. Set how far each must be pushed and how wide it is under Directions.").font(.caption).foregroundStyle(.secondary)
             } else if st.wrappedValue.mode == .keys {
                 Text("For anything other than keys (scrolling, mouse buttons, different things per direction), choose \"Four directions, each set on its own\".").font(.caption).foregroundStyle(.secondary)
             }
         }
         if st.wrappedValue.mode == .directions {
-            ForEach(PadProfiles.Input.stickDirections(s).filter { st.wrappedValue.directionsScroll != true || [PadProfiles.Input.lsleft, .lsright, .rsleft, .rsright].contains($0) }, id: \.self) { d in
-                Section(["Up", "Down", "Left", "Right"][PadProfiles.Input.stickDirections(s).firstIndex(of: d) ?? 0]) {
+            fourDirectionsSection(s, st)
+            ForEach(Array(PadProfiles.Input.stickDirections(s).enumerated()).filter { st.wrappedValue.direction($0.offset).scrolls != true }.map(\.element), id: \.self) { d in
+                Section(PadProfiles.Stick.directionNames[PadProfiles.Input.stickDirections(s).firstIndex(of: d) ?? 0]) {
                     BindingEditor(binding: bindingFor(d), input: d, family: family, layers: profile.layers.dropFirst().map(\.name),
                                   inLayer: layerIndex > 0, inherited: profile.layers[layerIndex][d] == nil ? inherited(d).map(describe) : nil, sameTitle: "Nothing")
                 }
@@ -872,6 +884,11 @@ struct ControllerProfileEditor: View {
                     slider("Over", Binding(get: { st.wrappedValue.edgeBoostTime ?? 0.4 }, set: { var v = st.wrappedValue; v.edgeBoostTime = $0; st.wrappedValue = v }), 0.05...2, "%.2f s")
                 }
             }
+            perDirectionResponse(s, st)
+        }
+        if st.wrappedValue.mode == .scroll {
+            Section("Curve") { curveControls(st.curve, deadzone: st.wrappedValue.deadzone) }
+            perDirectionResponse(s, st)
         }
         if st.wrappedValue.mode != .off {
             if st.wrappedValue.mode == .stick || st.wrappedValue.mode == .otherStick {
@@ -1176,10 +1193,13 @@ struct BindingEditor: View {
         if kind == .same, let inherited {
             LabeledContent(inLayer ? "Inherited action" : "Inherited from parent profile") { Text(inherited).foregroundStyle(.secondary) }
         }
+        // Left as itself, it can still say what it does in the game.
+        if kind == .same, input != nil { hintField(.press, "Hint", example: "Jump") }
         if let b = binding {
             switch kind {
             case .press:
                 OutputsEditor(title: "Press", outputs: field(\.press), family: family, layers: layers)
+                hintField(.press, "Hint")
                 Toggle("Repeat while held", isOn: Binding(get: { (b.turbo ?? 0) > 0 }, set: { binding?.turbo = $0 ? 100 : nil }))
                 if let t = b.turbo, t > 0 {
                     LabeledContent("Every") { Stepper("\(t) ms", value: Binding(get: { t }, set: { binding?.turbo = $0 }), in: 30...1000, step: 10) }
@@ -1189,13 +1209,17 @@ struct BindingEditor: View {
                     Text("Press once to keep the selected output held. Press again to release it. Turning the profile off releases it too.")
                         .font(.caption).foregroundStyle(.secondary)
                     OutputsEditor(title: "Toggle", outputs: field(\.press), family: family, layers: layers, toggled: true)
+                    hintField(.press, "Hint", example: "Crouch")
                     Text("Keys and mouse buttons work on the Mac. Controller buttons and triggers are output through Nokcandu's Windows-game controller route.")
                         .font(.caption).foregroundStyle(.secondary)
                 }.accessibilityElement(children: .contain)
             case .taps:
                 OutputsEditor(title: "Tap", outputs: field(\.tap), family: family, layers: layers)
+                hintField(.tap, "Tap hint")
                 OutputsEditor(title: "Hold", outputs: field(\.hold), family: family, layers: layers)
+                hintField(.hold, "Hold hint", example: "Inspect")
                 OutputsEditor(title: "Double tap", outputs: field(\.double), family: family, layers: layers)
+                if !b.double.isEmpty { hintField(.double, "Double tap hint", example: "Quick swap") }
                 LabeledContent("Hold after") {
                     Stepper("\(Int((b.holdTime ?? 0.2) * 1000)) ms", value: Binding(get: { b.holdTime ?? 0.2 }, set: { binding?.holdTime = $0 }), in: 0.08...1, step: 0.02)
                 }
@@ -1216,6 +1240,7 @@ struct BindingEditor: View {
                 }
                 OutputsEditor(title: "Long hold", outputs: optionalField(\.longHold), family: family, layers: layers)
                 if !(b.longHold ?? []).isEmpty {
+                    hintField(.longHold, "Long hold hint", example: "Inspect")
                     LabeledContent("Long hold after") {
                         Stepper("\(Int((b.longTime ?? 0.8) * 1000)) ms", value: Binding(get: { b.longTime ?? 0.8 }, set: { binding?.longTime = $0 }),
                                 in: max(0.3, (b.holdTime ?? 0.2) + 0.1)...3, step: 0.05)
@@ -1238,6 +1263,7 @@ struct BindingEditor: View {
                     }
                 }
                 if sets.count < 4 { Button("Add Step") { binding?.cycle = sets + [[.nothing]] } }
+                hintField(.cycle, "Hint", example: "Next weapon")
             case .same: EmptyView()
             }
         }
@@ -1255,10 +1281,23 @@ struct BindingEditor: View {
             .help("Both pressed at the same moment (within 1/20 s) do something else. This button then waits that long before acting alone.")
             if binding?.together != nil {
                 OutputsEditor(title: "Together", outputs: field(\.togetherOutputs), family: family, layers: layers)
+                hintField(.together, "Together hint", example: "Ultimate")
             }
             OutputsEditor(title: "When let go", outputs: optionalField(\.release), family: family, layers: layers)
             Text("Happens as the button is released, whatever it did while held (throw on release).").font(.caption).foregroundStyle(.secondary)
+            if !(binding?.release ?? []).isEmpty { hintField(.release, "When let go hint", example: "Throw") }
         }
+    }
+
+    /// Words of your own for what an action does, shown on the controller picture and the 3D overlay (Show:
+    /// Hints, or Hints and keys). Blank is none.
+    func hintField(_ part: PadProfiles.Binding.HintPart, _ title: String, example: String = "Reload") -> some View {
+        TextField(title, text: Binding(get: { binding?.hint(part) ?? "" }, set: { v in
+            var b = binding ?? PadProfiles.Binding()
+            b.setHint(part, v)
+            binding = b.isEmpty && b.together == nil && b.hints == nil ? nil : b
+        }), prompt: Text("Optional, e.g. \(example)"))
+        .help("Your own words for what this does, shown on the controller picture and the 3D overlay instead of or beside its keys. Choose which with Show, at the top of the profile. Leave it blank for none.")
     }
 
     func field(_ k: WritableKeyPath<PadProfiles.Binding, [PadProfiles.Output]>) -> Binding<[PadProfiles.Output]> {
@@ -1301,7 +1340,10 @@ struct BindingEditor: View {
         switch k {
         case .cycle: break
         case .same:
-            if let t = binding?.together, let o = binding?.togetherOutputs, !o.isEmpty { binding = PadProfiles.Binding(together: t, togetherOutputs: o) }
+            // What it did goes; its hints stay (they still say what the button does in the game).
+            let hints = binding?.hints
+            if let t = binding?.together, let o = binding?.togetherOutputs, !o.isEmpty { binding = PadProfiles.Binding(together: t, togetherOutputs: o); binding?.hints = hints }
+            else if let hints { var b = PadProfiles.Binding(); b.hints = hints; binding = b }
             else { binding = nil }
         case .toggle:
             var b = binding ?? PadProfiles.Binding()

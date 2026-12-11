@@ -669,6 +669,7 @@ final class DesktopPad: ObservableObject {
             steamRightMotion.reset(); steamLeftMotion.reset(); edgeGlides = [PadEdgeGlide(), PadEdgeGlide()]
             return
         }
+        if !steamSource, engine != nil { for c in feed.mainControllers() { sampleTouchpad(c) } }
         if !steamSource, PadTouchpadSurface.isUsed(steamLeftSettings), engine != nil {
             applyTouchpad(touchpadSurface.tick(at: Self.now(), settings: steamLeftSettings))
         }
@@ -994,8 +995,9 @@ final class DesktopPad: ObservableObject {
                     }
                 }
             }
-            PadGC.watchTouchpads(c) { f, down, x, y in
-                MainActor.assumeIsolated { if !DesktopPad.shared.steamSource { DesktopPad.shared.touchpad(finger: f, down: down, x: x, y: y) } }
+            nonisolated(unsafe) let watched = c
+            PadGC.watchTouchpads(c) {
+                MainActor.assumeIsolated { if !DesktopPad.shared.steamSource { DesktopPad.shared.sampleTouchpad(watched) } }
             }
         }
         // The other controllers are the stream's players: their handlers are the stream's again.
@@ -1027,6 +1029,7 @@ final class DesktopPad: ObservableObject {
         guard drivesProfile(source) else { dropSource(source); return }
         if !controllerProfiles.isEmpty, PadGC.state(g).buttons.contains(where: \.1) { controllerUsed(source) }
         guard engine != nil, !steamSource else { return }
+        if let c = g.controller { sampleTouchpad(c) }
         let (buttons, axes) = PadGC.state(g)
         if OnScreenKeyboard.shared.isOpen {
             OnScreenKeyboard.shared.handle(Set(buttons.filter(\.1).map(\.0)), stick: CGPoint(x: Double(g.leftThumbstick.xAxis.value), y: Double(g.leftThumbstick.yAxis.value)))
@@ -1151,6 +1154,22 @@ final class DesktopPad: ObservableObject {
 
     /// A PlayStation controller's touchpad finger (0 or 1), touching or lifted, at x, y 0…1 (y down): from macOS
     /// (GameController) or from the controller's own reports.
+    /// Each GameController touchpad's fingers as last passed on, so only changes go to the profile.
+    private var gcTouches: [ObjectIdentifier: [ReportPadState.Touch]] = [:]
+    /// A GameController controller's touchpad, read as it is now: on its handlers, before its buttons (so a click
+    /// lands in the zone under the finger) and on the 4 ms timer (in case macOS skips a handler in the background).
+    func sampleTouchpad(_ c: GCController) {
+        guard engine != nil, let now = PadGC.touches(c) else { return }
+        let id = ObjectIdentifier(c), before = gcTouches[id]
+        guard now != before else { return }
+        gcTouches[id] = now
+        for (f, t) in now.prefix(2).enumerated() where before.map({ $0.indices.contains(f) ? $0[f] != t : true }) ?? true {
+            // A finger that stays up (or only its resting position changed while up) needs nothing.
+            if !t.down, before.map({ $0.indices.contains(f) && !$0[f].down }) == true { continue }
+            touchpad(finger: f, down: t.down, x: t.x, y: t.y)
+        }
+    }
+
     func touchpad(finger: Int, down: Bool, x: Float, y: Float) {
         guard let e = engine else { return }
         let settings = steamLeftSettings

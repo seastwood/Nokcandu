@@ -823,23 +823,8 @@ final class PadTester: ObservableObject {
                 lastGyroShown = t
             }
         }
-        let pads = c.physicalInputProfile.allElements.compactMap { $0 as? GCControllerTouchpad }
-            .sorted { ($0.localizedName ?? "") < ($1.localizedName ?? "") }
-        for (i, tp) in pads.prefix(2).enumerated() where engine != nil {
-            touch(finger: i, down: tp.touchState != .up, x: (tp.touchSurface.xAxis.value + 1) / 2, y: (1 - tp.touchSurface.yAxis.value) / 2)
-        }
-        // No touchpad element (a DualShock 4): its finger direction pads, at exactly 0, 0 while untouched.
-        if pads.isEmpty, let e = engine {
-            let fingers: [GCControllerDirectionPad?]
-            if let ds = c.extendedGamepad as? GCDualSenseGamepad { fingers = [ds.touchpadPrimary, ds.touchpadSecondary] }
-            else if let ds4 = c.extendedGamepad as? GCDualShockGamepad { fingers = [ds4.touchpadPrimary, ds4.touchpadSecondary] }
-            else { fingers = [] }
-            for (i, pad) in fingers.enumerated() {
-                guard let pad else { continue }
-                let x = pad.xAxis.value, y = pad.yAxis.value
-                _ = e
-                touch(finger: i, down: x != 0 || y != 0, x: (x + 1) / 2, y: (1 - y) / 2)
-            }
+        if engine != nil, let touches = PadGC.touches(c) {
+            for (i, t) in touches.prefix(2).enumerated() { touch(finger: i, down: t.down, x: t.x, y: t.y) }
         }
     }
 
@@ -1226,33 +1211,41 @@ enum PadGC {
         }
     }
 
-    /// The touchpad's fingers (DualSense, DualShock 4): 0 or 1, touching or lifted, at x, y 0…1 (y down).
-    static func watchTouchpads(_ c: GCController, _ f: @escaping (Int, Bool, Float, Float) -> Void) {
+    /// The touchpad's two fingers now (DualSense, DualShock 4), each touching or lifted at x, y 0…1 (y down);
+    /// nil for a controller without a touchpad. Read from the elements' current state, never from a handler's
+    /// arguments: with Nokcandu behind another app, macOS called the touch handlers with a position of 0, 0
+    /// (the pad's middle), so every touch landed in the bottom-right zone (GitHub issue 12).
+    static func touches(_ c: GCController) -> [ReportPadState.Touch]? {
         let pads = c.physicalInputProfile.allElements.compactMap { $0 as? GCControllerTouchpad }
             .sorted { ($0.localizedName ?? "") < ($1.localizedName ?? "") }
-        for (i, tp) in pads.prefix(2).enumerated() {
-            let finger = i
-            let report: GCControllerTouchpadHandler = { _, x, y, _, _ in f(finger, true, (x + 1) / 2, (1 - y) / 2) }
-            tp.touchDown = report
-            tp.touchMoved = report
-            tp.touchUp = { _, x, y, _, _ in f(finger, false, (x + 1) / 2, (1 - y) / 2) }
+        if !pads.isEmpty {
+            return pads.prefix(2).map { tp in
+                .init(down: tp.touchState != .up, x: (tp.touchSurface.xAxis.value + 1) / 2, y: (1 - tp.touchSurface.yAxis.value) / 2)
+            }
         }
-        guard pads.isEmpty else { return }
         // Where macOS gives no touchpad element (a DualShock 4, for one), the profile's two finger direction pads:
         // they rest at exactly 0, 0 while no finger is on them.
-        let fingers: [GCControllerDirectionPad?]
+        let fingers: [GCControllerDirectionPad]
         if let ds = c.extendedGamepad as? GCDualSenseGamepad { fingers = [ds.touchpadPrimary, ds.touchpadSecondary] }
         else if let ds4 = c.extendedGamepad as? GCDualShockGamepad { fingers = [ds4.touchpadPrimary, ds4.touchpadSecondary] }
-        else { fingers = [] }
-        for (i, pad) in fingers.enumerated() {
-            let finger = i
-            var was = false
-            pad?.valueChangedHandler = { _, x, y in
-                let down = x != 0 || y != 0
-                guard down || was else { return }
-                was = down
-                f(finger, down, (x + 1) / 2, (1 - y) / 2)
-            }
+        else { return nil }
+        return fingers.map { p in
+            let x = p.xAxis.value, y = p.yAxis.value
+            return .init(down: x != 0 || y != 0, x: (x + 1) / 2, y: (1 - y) / 2)
+        }
+    }
+
+    /// Calls `changed` whenever the touchpad changes (any finger, any way it's reported). The handler only says
+    /// that something changed; the state comes from `touches`.
+    static func watchTouchpads(_ c: GCController, _ changed: @escaping () -> Void) {
+        for tp in c.physicalInputProfile.allElements.compactMap({ $0 as? GCControllerTouchpad }) {
+            let report: GCControllerTouchpadHandler = { _, _, _, _, _ in changed() }
+            tp.touchDown = report; tp.touchMoved = report; tp.touchUp = report
+        }
+        if let ds = c.extendedGamepad as? GCDualSenseGamepad {
+            ds.touchpadPrimary.valueChangedHandler = { _, _, _ in changed() }; ds.touchpadSecondary.valueChangedHandler = { _, _, _ in changed() }
+        } else if let ds4 = c.extendedGamepad as? GCDualShockGamepad {
+            ds4.touchpadPrimary.valueChangedHandler = { _, _, _ in changed() }; ds4.touchpadSecondary.valueChangedHandler = { _, _, _ in changed() }
         }
     }
 

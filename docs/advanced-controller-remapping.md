@@ -103,3 +103,25 @@ motion axes still require hands-on acceptance. Unit and transport tests do not e
 New inputs are appended after the existing ones (`PE_INPUTS` 112 → 122), so earlier indices and profile files are
 unchanged; device inputs follow `PE_INPUTS` and are addressed by name. Older versions read the new inputs and the
 `driving` stick mode as unknown and ignore them. Tests: `PadDrivingFlickMidTests`.
+
+## A stick's directions, each on its own (December 11, 2026)
+
+GitHub issue 14. `PadProfiles.Stick.directionSettings` holds one `StickDirection` for up, down, left and right;
+every value unset means the stick's own, so profiles without any compile and work as before (no `d…=` written).
+
+- **Four directions:** `activation` (how far pushed before it counts; default past the dead zone and at least 40%
+  for a direction that presses something), `width` (its slice in degrees; default 135° eight ways, 90° four ways)
+  and `scrolls` (scrolls instead of pressing its mapping: up and down the wheel, left and right sideways, in
+  proportion to the push past its activation, up to `scrollSpeed` lines a second with `scrollCurve`).
+  `fourWays`: only the direction whose centre is nearest counts (`ways=4`).
+- **Mouse:** `mouseSpeed` and `mouseCurve` per direction. Left/right movement uses the left or right direction's,
+  up/down the up or down direction's; the push's direction is kept, so a diagonal mixes them.
+- **Scrolling:** `scrollSpeed` and `scrollCurve` for up and down.
+
+The earlier `directionsScroll` (up and down scroll, left and right buttons, every slice 90°) still reads: it's
+read as up and down scrolling (`Stick.direction(_:)`), and the first change writes it out as each direction's own
+(`setDirection`). Engine: `stick … ways=4 d0=activation,width,scroll,speed,power … d3=…` (0: the stick's own),
+`dir_active`, `stick_dirs`, `sticks_continuous`. The editor's **Directions** section has a clickable diagram
+(`StickDirectionsDiagram`: slices, where each starts counting, the stick and the held directions live in the
+test) and the chosen direction's settings; Mouse and Scrolling have **Each Direction** / **Up and Down**.
+Tests: `StickDirectionTests`.

@@ -208,9 +208,19 @@ import NokcanduRemotePlay
                 MainActor.assumeIsolated { self?.motion(n, gyro: r, accel: a) }
             }
         }
-        PadGC.watchTouchpads(c) { [weak self] finger, down, x, y in
-            if let self, self.playstation != nil { self.playStationTouch(Int(finger), down: down, x: Double(x), y: Double(y)); return }
-            LiSendControllerTouchEvent(UInt8(n), UInt8(down ? LI_TOUCH_EVENT_DOWN : LI_TOUCH_EVENT_UP), UInt32(finger), x, y, down ? 1 : 0)
+        // The touchpad as it is now (not a handler's arguments), each finger only when it changed.
+        nonisolated(unsafe) let watched = c
+        var last: [ReportPadState.Touch] = []
+        PadGC.watchTouchpads(c) { [weak self] in
+            guard let now = PadGC.touches(watched) else { return }
+            for (finger, t) in now.prefix(2).enumerated() {
+                let before = last.indices.contains(finger) ? last[finger] : nil
+                guard before != t, t.down || before?.down == true else { continue }
+                let (down, x, y) = (t.down, t.x, t.y)
+                if let self, self.playstation != nil { self.playStationTouch(finger, down: down, x: Double(x), y: Double(y)); continue }
+                LiSendControllerTouchEvent(UInt8(n), UInt8(down ? LI_TOUCH_EVENT_DOWN : LI_TOUCH_EVENT_UP), UInt32(finger), x, y, down ? 1 : 0)
+            }
+            last = now
         }
     }
 

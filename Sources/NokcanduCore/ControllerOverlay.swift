@@ -109,6 +109,8 @@ public struct ControllerOverlaySettings: Codable, Equatable, Sendable {
         }
     }
     public var mappings: Mappings = .off
+    /// With mappings shown: what each control says (what it's mapped to, the profile's hints, or both).
+    public var mappingLabels: PadProfiles.LabelMode = .both
     /// The "Show mappings on the overlay" button also grows the controller big in the middle of the screen while
     /// mappings show (with "Always", while it's held), and shrinks it back to its place after.
     public var zoomWithMappings = true
@@ -174,6 +176,7 @@ public struct ControllerOverlaySettings: Codable, Equatable, Sendable {
         screen = try? c.decodeIfPresent(String.self, forKey: .screen)
         hideWithoutController = (try? c.decode(Bool.self, forKey: .hideWithoutController)) ?? base.hideWithoutController
         mappings = (try? c.decode(Mappings.self, forKey: .mappings)) ?? base.mappings
+        mappingLabels = (try? c.decode(PadProfiles.LabelMode.self, forKey: .mappingLabels)) ?? base.mappingLabels
         headMotion = (try? c.decode(DevicePanel.self, forKey: .headMotion)) ?? base.headMotion
         zoomWithMappings = (try? c.decode(Bool.self, forKey: .zoomWithMappings)) ?? base.zoomWithMappings
         layerIndicator = (try? c.decode(Bool.self, forKey: .layerIndicator)) ?? base.layerIndicator

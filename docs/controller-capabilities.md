@@ -235,3 +235,22 @@ profile in use maps one of those buttons (`pe_input_bound`), Nokcandu sets that 
 `preferredSystemGestureState` to `.disabled` (and back to `.enabled` otherwise), so the press reaches the profile
 (`PadGC.systemGestures`). macOS may still keep a gesture while another app is in front; a controller Nokcandu takes
 from macOS never reaches its gestures. Not yet verified on hardware.
+
+## Touchpad read as it is (December 11, 2026)
+
+GitHub issue 12, follow-up: with Nokcandu behind another app, GameController called a touchpad's touch handlers
+with a position of 0, 0 (the middle), so every touch counted in the bottom-right zone; the editor's test, which
+reads the elements' values, was right. `PadGC.touches` now reads both fingers from the elements (touch state and
+surface, or a DualShock 4's finger direction pads), and the handlers only say that something changed.
+`DesktopPad.sampleTouchpad` passes on what changed: on the handlers, before each button report (so a click lands
+in the zone under the finger) and on the 4 ms timer. Streams read the touchpad the same way.
+
+## Hints (December 11, 2026)
+
+GitHub issue 15. `PadProfiles.Binding.hints` holds a short text per action (`HintPart`: press, tap, hold, double,
+long hold, release, together, cycle; at most 40 characters). A binding with only hints is kept (`hasContent`) but
+compiles to nothing, so a button left as itself can say what it does. `PadProfiles.LabelMode` chooses what's
+written: mapped keys, hints (keys where there's none) or both. The profile editor's **Show** (app-wide,
+`pictureLabels`) applies to the controller picture and touchpad zones; the 3D overlay's **Mappings → Write**
+(`ControllerOverlaySettings.mappingLabels`) to the overlay, where a hint shows even on a button left as itself.
+`PadLabel.text(_:mode:)` writes both: the hint on the cap with the keys under it. Tests: `MappingHintTests`.

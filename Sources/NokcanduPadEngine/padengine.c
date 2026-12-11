@@ -71,6 +71,12 @@ typedef struct {
     double xs, ys;               // left/right and up/down speed (1 = as set)
     double ramp, ramptime, edge;   // mouse: speed up the longer it's held at the edge
     bool vscroll;                // four directions: up and down scroll instead (lines a second: sens)
+    // Each direction on its own (up, down, left, right); 0 or less: the stick's own.
+    bool four;                   // four directions: one at a time (the nearest), not eight ways
+    double dact[4];              // four directions: how far pushed before it counts (0…1)
+    double dwidth[4];            // four directions: its slice, degrees
+    bool dscroll[4];             // four directions: scrolls smoothly (up/down: the wheel, left/right: sideways)
+    double dspeed[4], dpower[4]; // mouse, scrolling and scrolling directions: speed at full push, and its curve
     // state
     double x, y;                 // −1…1, y up
     double ramp_t;
@@ -197,7 +203,7 @@ struct pe_engine {
     stick_t stick_cfg[MAX_LAYERS][2]; bool stick_has[MAX_LAYERS][2]; int stick_layer[2];
     gyro_cfg_t gyro_cfg[MAX_LAYERS]; bool gyro_has[MAX_LAYERS]; int gyro_layer;
     bool g_euro; double g_mincut, g_beta, eu_x[2], eu_dx[2], eu_prev[2]; bool eu_init;
-    double scroll_rest;
+    double scroll_rest, hscroll_rest;
     // touchpad
     int touch_mode; double touch_sens, touch_scroll; bool f_down[2]; double f_x[2], f_y[2]; int touch_zone, touch_click_in;
     // tilt
@@ -489,6 +495,21 @@ pe_engine *pe_create(const char *text, pe_sink sink) {
             k->xs = opt_d(OPT("xs"), 1); k->ys = opt_d(OPT("ys"), 1);
             k->ramp = opt_d(OPT("ramp"), 0); k->ramptime = opt_d(OPT("ramptime"), 0.4); k->edge = opt_d(OPT("edge"), 0.9);
             k->vscroll = opt_d(OPT("vscroll"), 0) != 0;
+            k->four = opt_d(OPT("ways"), 8) == 4;
+            {
+                // d0…d3 (up, down, left, right) = activation,width,scroll,speed,power; any left out or 0: the stick's own.
+                static const char *dn[4] = { "d0", "d1", "d2", "d3" };
+                for (int i = 0; i < 4; i++) {
+                    double v[5] = { 0, 0, 0, 0, 0 };
+                    const char *d = OPT(dn[i]);
+                    if (d) sscanf(d, "%lf,%lf,%lf,%lf,%lf", &v[0], &v[1], &v[2], &v[3], &v[4]);
+                    k->dact[i] = v[0] > 0 ? fmin(0.98, v[0]) : 0;
+                    k->dwidth[i] = v[1] > 0 ? fmax(10, fmin(180, v[1])) : 0;
+                    k->dscroll[i] = v[2] != 0 || (k->vscroll && i < 2);
+                    k->dspeed[i] = v[3] > 0 ? fmin(100000, v[3]) : 0;
+                    k->dpower[i] = v[4] > 0 ? fmax(0.2, fmin(6, v[4])) : 0;
+                }
+            }
             k->ring = fmax(0.3, fmin(1, opt_d(OPT("ring"), 0.9)));
             k->touchonly = opt_d(OPT("touch"), 0) != 0;
             const char *ks = OPT("keys");
@@ -1202,19 +1223,29 @@ static void stick_keys(pe_engine *e, stick_t *k) {
     }
 }
 // The stick as four buttons (eight ways: up-right holds both), each set like any button.
+// Four directions: how far direction i must be pushed (its own, or the stick's: past the dead zone, at least 0.4 for a
+// press; a scrolling direction scrolls from the dead zone), its slice (its own, or 135° eight ways, 90° four ways or
+// with up and down scrolling), and how far the stick at angle a (degrees clockwise from up) is from its centre.
+static double dir_activation(const stick_t *k, int i) { return k->dact[i] > 0 ? k->dact[i] : k->dscroll[i] ? k->dz : fmax(k->dz, 0.4); }
+static double dir_width(const stick_t *k, int i) { return k->dwidth[i] > 0 ? k->dwidth[i] : (k->four || k->vscroll) ? 90 : 135; }
+static double dir_off(double a, int i) { static const double c[4] = { 0, 180, -90, 90 }; double d = fabs(a - c[i]); return d > 180 ? 360 - d : d; }
+// Which directions the stick is in now (scrolling ones too): past their activation and inside their slice; four ways,
+// only the one whose centre is nearest.
+static void dir_active(const stick_t *k, bool in[4]) {
+    double m = sqrt(k->x * k->x + k->y * k->y), a = atan2(k->x, k->y) * 180 / M_PI;
+    int best = -1; double bestOff = 999;
+    for (int i = 0; i < 4; i++) {
+        in[i] = m > dir_activation(k, i) && dir_off(a, i) < dir_width(k, i) / 2;
+        if (in[i] && dir_off(a, i) < bestOff) { bestOff = dir_off(a, i); best = i; }
+    }
+    if (k->four) for (int i = 0; i < 4; i++) in[i] = i == best;
+}
 static void stick_dirs(pe_engine *e, int s, double now) {
     stick_t *k = &e->stick[s];
-    double m = sqrt(k->x * k->x + k->y * k->y);
-    bool want[4] = { false, false, false, false };       // up, down, left, right
-    if (m > fmax(k->dz, 0.4)) {
-        double a = atan2(k->x, k->y) * 180 / M_PI;
-        if (k->vscroll) {
-            // Up and down scroll (in sticks_continuous): left and right only when pushed mostly sideways.
-            want[3] = a > 45 && a < 135; want[2] = a < -45 && a > -135;
-        } else {
-            want[0] = fabs(a) < 67.5; want[1] = fabs(a) > 112.5; want[3] = a > 22.5 && a < 157.5; want[2] = a < -22.5 && a > -157.5;
-        }
-    }
+    bool want[4];                                         // up, down, left, right
+    dir_active(k, want);
+    // A scrolling direction scrolls (sticks_continuous) and presses nothing.
+    for (int i = 0; i < 4; i++) if (k->dscroll[i]) want[i] = false;
     for (int i = 0; i < 4; i++) {
         int in = PE_LS_UP + 4 * s + i;
         if (want[i] != e->physical[in]) { e->physical[in] = want[i]; if (want[i]) input_down(e, in, now); else input_up(e, in, now); }
@@ -1257,18 +1288,38 @@ static void sticks_continuous(pe_engine *e, double dt) {
             if (m >= k->edge && k->ramp > 0) k->ramp_t += dt; else k->ramp_t = 0;
             if (m > 0) {
                 double boost = k->ramp > 0 ? 1 + k->ramp * fmin(1, k->ramptime > 0 ? k->ramp_t / k->ramptime : 1) : 1;
-                double speed = k->sens * pow(m, k->power) * boost * dt;
-                mouse_out(e, x / m * speed * k->xs, -(k->invy ? -y : y) / m * speed * k->ys);
+                // Left/right go by the left or right direction's speed and curve, up/down by up's or down's (each the
+                // stick's own unless set), so every direction can feel different; the push's direction is kept.
+                int h = x >= 0 ? 3 : 2, v = y >= 0 ? 0 : 1;
+                double sh = (k->dspeed[h] > 0 ? k->dspeed[h] : k->sens) * pow(m, k->dpower[h] > 0 ? k->dpower[h] : k->power) * boost * dt;
+                double sv = (k->dspeed[v] > 0 ? k->dspeed[v] : k->sens) * pow(m, k->dpower[v] > 0 ? k->dpower[v] : k->power) * boost * dt;
+                mouse_out(e, x / m * sh * k->xs, -(k->invy ? -y : y) / m * sv * k->ys);
             }
-        } else if (k->mode == S_SCROLL || (k->mode == S_DIRS && k->vscroll)) {
+        } else if (k->mode == S_SCROLL) {
             double x, y, m; stick_shape(k, k->x, k->y, &x, &y, &m);
-            // Four directions with up and down scrolling: only while pushed mostly up or down.
-            if (k->mode == S_DIRS && fabs(y) < fabs(x)) m = 0;
             if (m > 0) {
-                e->scroll_rest += (k->invy ? -y : y) / m * k->sens * pow(m, k->power) * dt;
+                int v = y >= 0 ? 0 : 1;
+                e->scroll_rest += (k->invy ? -y : y) / m * (k->dspeed[v] > 0 ? k->dspeed[v] : k->sens) * pow(m, k->dpower[v] > 0 ? k->dpower[v] : k->power) * dt;
                 int n = (int)e->scroll_rest;
                 if (n) { e->scroll_rest -= n; if (e->sink.wheel) e->sink.wheel(e->sink.ctx, n); }
             }
+        } else if (k->mode == S_DIRS) {
+            // Scrolling directions: faster the further past their activation, up to their speed (lines a second).
+            bool in[4]; dir_active(k, in);
+            double r = sqrt(k->x * k->x + k->y * k->y);
+            for (int i = 0; i < 4; i++) {
+                if (!k->dscroll[i] || !in[i] || r <= 0) continue;
+                double act = dir_activation(k, i), span = fmax(0.02, k->outer - act);
+                double push = fmin(1, (r - act) / span);
+                if (push <= 0) continue;
+                double amount = (k->dspeed[i] > 0 ? k->dspeed[i] : k->sens) * pow(push, k->dpower[i] > 0 ? k->dpower[i] : k->power) * dt;
+                if (i < 2) e->scroll_rest += (k->invy ? -k->y : k->y) / r * amount;
+                else e->hscroll_rest += k->x / r * amount;
+            }
+            int n = (int)e->scroll_rest;
+            if (n) { e->scroll_rest -= n; if (e->sink.wheel) e->sink.wheel(e->sink.ctx, n); }
+            int hn = (int)e->hscroll_rest;
+            if (hn) { e->hscroll_rest -= hn; if (e->sink.hwheel) e->sink.hwheel(e->sink.ctx, hn); }
         } else if (k->mode == S_FLICK && k->flicking) {
             double step = k->flick_rate * dt;
             if (fabs(step) >= fabs(k->flick_left)) { step = k->flick_left; k->flicking = false; }
@@ -1687,7 +1738,8 @@ double pe_next_deadline(const pe_engine *e) {
         const stick_t *k = &e->stick[s];
         if (k->mode == S_MOUSE && sqrt(k->x * k->x + k->y * k->y) > k->dz) continuous = true;
         if (k->mode == S_FLICK && k->flicking) continuous = true;
-        if ((k->mode == S_SCROLL || (k->mode == S_DIRS && k->vscroll)) && sqrt(k->x * k->x + k->y * k->y) > k->dz) continuous = true;
+        if (k->mode == S_SCROLL && sqrt(k->x * k->x + k->y * k->y) > k->dz) continuous = true;
+        if (k->mode == S_DIRS && (k->dscroll[0] || k->dscroll[1] || k->dscroll[2] || k->dscroll[3]) && sqrt(k->x * k->x + k->y * k->y) > k->dz) continuous = true;
     }
     for (int dv = 1; dv <= e->ndev; dv++) for (int n = 0; n < PE_DEV_AXES; n++)
         if (e->dev[dv].ax[n].mode == A_MOUSE && e->dev[dv].ax[n].v != 0) continuous = true;

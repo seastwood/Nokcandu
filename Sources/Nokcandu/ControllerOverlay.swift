@@ -705,9 +705,13 @@ final class ControllerOverlay: NSObject, ObservableObject, NSWindowDelegate {
         let layer = min(max(0, pad.overlayLayer), p.layers.count - 1)
         let live = pad.overlayLive(), fam = family
         func binding(_ i: PadProfiles.Input) -> PadProfiles.Binding? { p.layers[layer].bindings[i] ?? (layer > 0 ? p.layers[0].bindings[i] : nil) }
+        let labels = settings.mappingLabels
         func text(_ i: PadProfiles.Input) -> PadLabel.Text? {
-            guard let b = binding(i), !b.isEmpty, !OverlayMappingRules.isItself(b, i) else { return nil }
-            return PadLabel.text(b, family: fam, macros: p.macros, menus: p.menus)
+            guard let b = binding(i) else { return nil }
+            // A hint shows even on a button left as itself (its hint says what it does in the game).
+            if labels != .mapped, let hint = b.mainHint, b.isEmpty || OverlayMappingRules.isItself(b, i) { return PadLabel.Text(main: hint) }
+            guard !b.isEmpty, !OverlayMappingRules.isItself(b, i) else { return nil }
+            return PadLabel.text(b, family: fam, macros: p.macros, menus: p.menus, mode: labels)
         }
         var m = OverlayMappings()
         for i in PadProfiles.Input.allCases where !i.isVirtual {
@@ -998,6 +1002,12 @@ struct ControllerOverlaySettingsView: View {
                     ForEach(ControllerOverlaySettings.Mappings.allCases.filter { $0 == .off || $0 == .always || $0 == overlay.settings.mappings }, id: \.self) { Text($0.title).tag($0) }
                 }
                 Text(mappingsNote).font(.caption).foregroundStyle(.secondary)
+                Picker("Write", selection: $overlay.settings.mappingLabels) {
+                    ForEach(PadProfiles.LabelMode.allCases, id: \.self) { Text($0.title).tag($0) }
+                }
+                .disabled(overlay.settings.mappings == .off)
+                Text("Hints are your own words for what a button does (Reload, Heal), set beside each action in a controller profile. A button without a hint shows what it's mapped to.")
+                    .font(.caption).foregroundStyle(.secondary)
                 Toggle("Show the layer that's on", isOn: $overlay.settings.layerIndicator)
                 Text("A dot on the controller in the colour of the profile's layer that's on, the same colours as the layer tabs in the profile. Hidden when the profile has only its base layer.")
                     .font(.caption).foregroundStyle(.secondary)
