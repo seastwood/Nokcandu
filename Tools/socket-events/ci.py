@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[2]
 ASSETS = {
     '10.0_8': ('Sikarugir-App/Engines', 'v1.0', 'WS12WineSikarugir10.0_8.tar.xz', '2a6bcf2a3bf13cddf825599b6bc1e3659cbf71e1282c6d77141a92f6ac8d4c68'),
     '11.0_1': ('Sikarugir-App/Engines', 'v1.0', 'WS12WineSikarugir11.0_1.tar.xz', '67e29fb3d74f363af39c69ba11f9b13a79812c5db07cf4748672658e4a200a0e'),
-    'template': ('Sikarugir-App/Template', 'v1.0', 'Template-1.0.24.tar.xz', '4b5f89eeb9ef139936bdfad33d9b420b05ea4597cb7d63376674f7a8e171321c'),
+    'template': ('Sikarugir-App/Template', 'v1.0', 'Template-1.0.30.tar.xz', 'addfb59e7eebf19a8a5cd119f968c73c6ab81ef0b3f6b47d4ebc74383e920eca'),
 }
 COMPILER = 'llvm-mingw-20261006-ucrt-macos-universal'
 ASSETS['compiler'] = ('mstorsjo/llvm-mingw', '20261006', COMPILER+'.tar.xz',
