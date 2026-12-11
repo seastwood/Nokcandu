@@ -106,7 +106,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
     /// With the menu bar menu on, Nokcandu keeps running after its window closes (the menu brings it back).
-    func applicationWillTerminate(_ notification: Notification) { MainActor.assumeIsolated { StreamsModel.shared.endStreamForQuit(); PadDSUBridge.shared.stop(); PadProfileEdits.shared.flushAll(); ControllerOverlay.shared.flushSave(); MacGameKeys.shared.stop(); DesktopPad.shared.stop() } }
+    func applicationWillTerminate(_ notification: Notification) { MainActor.assumeIsolated { StreamsModel.shared.endStreamForQuit(); PadDSUBridge.shared.stop(); PadProfileEdits.shared.flushAll(); ControllerOverlay.shared.flushSave(); Routines.shared.stop(); Routines.shared.stopRecording(keep: false); Routines.shared.flushSave(); MacGameKeys.shared.stop(); DesktopPad.shared.stop() } }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { !MenuBarSetting.on }
 }
 
@@ -242,7 +242,9 @@ struct LibraryView: View {
                         }
                     }
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity).clipped()
+                // No ideal height: the window's minimum size isn't raised by a long list or footer (AppKit sizes the
+                // split view from the sidebar's ideal height).
+                .frame(maxWidth: .infinity, minHeight: 0, idealHeight: 0, maxHeight: .infinity).clipped()
             }
             .navigationSplitViewColumnWidth(min: 236, ideal: 260)
             .toolbar {

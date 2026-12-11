@@ -41,7 +41,13 @@ enum {
     // More pad zones (radial layouts of six and eight slices), taps then clicks, left pad then right.
     PE_LPAD_ZT6, PE_LPAD_ZT7, PE_LPAD_ZT8, PE_LPAD_ZC6, PE_LPAD_ZC7, PE_LPAD_ZC8,
     PE_RPAD_ZT6, PE_RPAD_ZT7, PE_RPAD_ZT8, PE_RPAD_ZC6, PE_RPAD_ZC7, PE_RPAD_ZC8,
-    PE_INPUTS                               // 112
+    // A trigger pulled past its middle point (the trigger's `mid`; off unless set), held like a button.
+    PE_LT_MID, PE_RT_MID,
+    // A quick flick of a stick: out to its edge and back to the centre within a moment, as a tap (up, down,
+    // left, right; left stick then right).
+    PE_LS_FLICK_UP, PE_LS_FLICK_DOWN, PE_LS_FLICK_LEFT, PE_LS_FLICK_RIGHT,
+    PE_RS_FLICK_UP, PE_RS_FLICK_DOWN, PE_RS_FLICK_LEFT, PE_RS_FLICK_RIGHT,
+    PE_INPUTS                               // 122
 };
 // Axes: SDL2's order. Sticks -32768…32767 (y down), triggers 0…32767.
 enum { PE_AXIS_LX, PE_AXIS_LY, PE_AXIS_RX, PE_AXIS_RY, PE_AXIS_LT, PE_AXIS_RT, PE_AXES };
@@ -122,7 +128,9 @@ double pe_next_deadline(const pe_engine *e);
 bool pe_uses_gyro(const pe_engine *e);
 /// Steering-wheel turn (degrees, right +) from which way is up in the controller's terms (SDL axes).
 double pe_wheel_angle(const double up[3]);
-enum { PE_KEYBOARD_MENU = 255, PE_RUMBLE_MENU = 254, PE_OVERLAY_MENU = 253, PE_HEAD_CENTER_MENU = 252, PE_HEAD_PRECISE_MENU = 251 };   // PE_OVERLAY_MENU: slice 1 pressed, 0 let go   // sink.menu ids: the on-screen keyboard, a rumble
+enum { PE_KEYBOARD_MENU = 255, PE_RUMBLE_MENU = 254, PE_OVERLAY_MENU = 253, PE_HEAD_CENTER_MENU = 252, PE_HEAD_PRECISE_MENU = 251,
+       PE_OVERLAY_SHOW_MENU = 250, PE_OVERLAY_MAPS_HOLD_MENU = 249, PE_OVERLAY_MAPS_TOGGLE_MENU = 248, PE_OVERLAY_STYLE_MENU = 247, PE_OVERLAY_RECENTER_MENU = 246,
+       PE_ROUTINE_MENU = 200, PE_ROUTINE_MAX = 32 };   // routines: sink.menu(PE_ROUTINE_MENU + n, 1) on a press of `routine:<n>`   // 3D overlay buttons: show/hide, mappings while held (slice 1 pressed, 0 let go), mappings on/off, next style, recentre   // PE_OVERLAY_MENU: slice 1 pressed, 0 let go   // sink.menu ids: the on-screen keyboard, a rumble
 /// The touchpad: finger 0 or 1 touching (or lifted), at x, y 0…1 (y down).
 void pe_touch(pe_engine *e, int finger, bool down, float x, float y, double now);
 // A trackpad direction, edge, tap or zone input (PE_LPAD_UP…PE_RPAD_ZC5) held or let go.

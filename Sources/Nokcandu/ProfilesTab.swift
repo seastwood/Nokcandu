@@ -8,6 +8,8 @@ struct ProfilesSidebar: View {
     @EnvironmentObject var model: AppModel
     @ObservedObject var pad = DesktopPad.shared
     @ObservedObject var devices = ControllerDevices.shared
+    @ObservedObject var overlay = ControllerOverlay.shared
+    @ObservedObject var routines = Routines.shared
     @State private var pads: [PadProfiles.Profile] = []
     @State private var layouts: [KeyRemap.Layout] = []
     @State private var padDefault: String?
@@ -36,6 +38,8 @@ struct ProfilesSidebar: View {
                     .tag("mac")
                 row(title: "Controller Settings", subtitle: "Gyro, notes, capture, headphones", symbol: "slider.horizontal.3")
                     .tag("settings")
+                row(title: "3D Overlay", subtitle: overlaySubtitle, symbol: "cube.transparent")
+                    .tag("overlay")
             }
             Section {
                 if pads.isEmpty {
@@ -57,11 +61,29 @@ struct ProfilesSidebar: View {
                         .tag("keys:" + l.id)
                 }
             }
+            Section {
+                if routines.list.isEmpty {
+                    Text("None yet").foregroundStyle(.secondary).selectionDisabled()
+                }
+                ForEach(routines.list) { r in
+                    row(title: r.name, subtitle: routineSubtitle(r), symbol: routines.running == r.id ? "play.circle.fill" : routines.recording == r.id ? "record.circle" : "repeat.circle")
+                        .tag("routine:" + r.id)
+                }
+            } header: {
+                Text("Routines")
+            }
         }
         // Right-click any profile or layout.
         .contextMenu(forSelectionType: String.self) { ids in
             if let id = ids.first {
                 if id.hasPrefix("pad:"), let p = pads.first(where: { $0.id == String(id.dropFirst(4)) }) { padMenu(p) }
+                else if id.hasPrefix("routine:"), let r = routines.routine(String(id.dropFirst(8))) {
+                    Button(routines.running == r.id ? "Stop" : "Run") { routines.toggle(r.id) }.disabled(r.steps.isEmpty)
+                    Button("Duplicate") { var c = r; c.name = r.name; if let n = routines.add(c) { model.profileSelection = "routine:" + n } }
+                    Button("Export…") { RoutineActions.export(r.id, model: model) }
+                    Divider()
+                    Button("Delete", role: .destructive) { routines.delete(r.id); if model.profileSelection == id { model.profileSelection = "mac" } }
+                }
                 else if id.hasPrefix("keys:"), let l = layouts.first(where: { $0.id == String(id.dropFirst(5)) }) { layoutMenu(l) }
             }
         }
@@ -92,6 +114,20 @@ struct ProfilesSidebar: View {
                     if !layouts.isEmpty { items.append(.divider); items += layouts.map { l in .item("Copy of \(l.name)") { newLayout(from: l) } } }
                     return items
                 }
+                FooterMenuButton(title: "New Routine", systemImage: "plus.circle") {
+                    [.item("Blank Routine") { newRoutine(.blank()) },
+                     .item("Record a Routine") {
+                         var r = Routine.blank(); r.name = "Recorded Routine"; r.steps = []
+                         if let id = newRoutine(r) { routines.record(into: id, append: false) }
+                     },
+                     .divider,
+                     .item("Auto Clicker") { newRoutine(.autoClicker()) },
+                     .item("Hold a Key") { newRoutine(.holdKey()) },
+                     .item("Press a Controller Button") { newRoutine(.buttonMasher()) },
+                     .divider,
+                     .item("Import from File…") { RoutineActions.importFile(model: model) },
+                     .item("Export All Routines…", enabled: !routines.list.isEmpty) { RoutineActions.exportAll(model: model) }]
+                }
             }
             .buttonStyle(.borderless)
             .labelStyle(AlignedIconLabelStyle())
@@ -103,6 +139,25 @@ struct ProfilesSidebar: View {
         .onChange(of: model.libraryRevision) { _, _ in load() }
     }
 
+    @discardableResult func newRoutine(_ r: Routine) -> String? {
+        guard let id = routines.add(r) else { return nil }
+        model.profileSelection = "routine:" + id
+        return id
+    }
+    func routineSubtitle(_ r: Routine) -> String {
+        if routines.running == r.id { return routines.countdown.map { "Starting in \($0)…" } ?? (routines.paused ? "Paused · waiting for \(r.appName ?? "its app")" : "Running · pass \(routines.pass)") }
+        if routines.recording == r.id { return "Recording…" }
+        let steps = "\(r.steps.count) step\(r.steps.count == 1 ? "" : "s")"
+        switch r.repeatMode { case .once: return steps; case .count: return "\(steps) · \(r.count)×"; case .untilStopped: return "\(steps) · until stopped" }
+    }
+    var overlaySubtitle: String {
+        let o = overlay.settings
+        switch o.mode {
+        case .off: return "Off"
+        case .onScreen: return overlay.hiddenByButton ? "Hidden with its button" : "Over games and streams"
+        case .window: return overlay.hiddenByButton ? "Hidden with its button" : "In its own window"
+        }
+    }
     var controllersSubtitle: String {
         let n = devices.connected.count
         return n == 0 ? "None connected" : n == 1 ? "1 connected" : "\(n) connected"
@@ -526,13 +581,17 @@ struct ProfilesTabDetail: View {
                 KeyLayoutPage(layout: l).id(l.id + l.name)
             } else if sel == "controllers" {
                 ControllersPanel()
+            } else if sel.hasPrefix("routine:") {
+                RoutinePage(id: String(sel.dropFirst(8))).id(sel)
+            } else if sel == "overlay" {
+                Form { ControllerOverlaySettingsView() }.formStyle(.grouped)
             } else if sel == "settings" {
                 // Everything about controllers that isn't one profile: in games, on the Mac and in streams.
                 Form {
                     ControllerOwnershipSettings()
                     PadDSUSettings()
                     PadGyroAndNotesSettings()
-                    ControllerOverlaySettingsView()
+                    DSXBridgeSettings()
                     PadCaptureSettings()
                     PadHeadTrackingSettings()
                     PadDiagnosticsSettings()

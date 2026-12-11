@@ -109,7 +109,9 @@ enum UICheck {
             let r = tabs.convert(tabs.bounds, to: nil)
             let visible = window.contentLayoutRect
             if r.minY < visible.minY - 1 || r.maxY > visible.maxY + 1 {
-                problems.append("sidebar tabs are outside the window (at y \(Int(r.minY))–\(Int(r.maxY)), visible \(Int(visible.minY))–\(Int(visible.maxY)))")
+                problems.append("sidebar tabs are outside the window (at y \(Int(r.minY))–\(Int(r.maxY)), visible \(Int(visible.minY))–\(Int(visible.maxY)))"
+                                + "; scroll views: " + all(NSScrollView.self, in: hosting).map { v in let f = v.convert(v.bounds, to: nil); return "\(Int(f.minX)),\(Int(f.minY)) \(Int(f.width))×\(Int(f.height)) doc \(Int(v.documentView?.frame.height ?? -1))" }.joined(separator: " | ")
+                                + "; split views: " + all(NSSplitView.self, in: hosting).map { v in let f = v.convert(v.bounds, to: nil); return "\(Int(f.minY))–\(Int(f.maxY)) [" + v.arrangedSubviews.map { "\(Int($0.frame.height))" }.joined(separator: ",") + "]" }.joined(separator: " | "))
             }
         } else if model.features.visible.count > 1 {
             problems.append("sidebar tabs weren't laid out")

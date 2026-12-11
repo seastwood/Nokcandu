@@ -4,9 +4,11 @@
 //   nokpad 1
 //   gyro out=mouse|lstick|rstick|scroll|off (scroll: scrollrate= ticks per degree; world=1: left/right is turning about gravity) on=1 min=6 max=14 lo=0 hi=75 smooth=4 tight=2 invx=0 invy=0 yaw=yaw|roll|both
 //        stickfull=300 stickmin=0.1 cal=auto
-//   stick 0|1 mode=pad|mouse|flick|keys|none to=0|1 dz=0.15 outer=0.95 sens=1500 power=1.5 flick360=4000
+//   stick 0|1 mode=pad|mouse|flick|keys|none|drive to=0|1 dz=0.15 outer=0.95 sens=1500 power=1.5 flick360=4000
 //        flicktime=0.1 keys=<up>,<down>,<left>,<right> (Mac key codes) invy=0
-//   trigger 0|1 mode=pad|none soft=0.3 full=0.95
+//   trigger 0|1 mode=pad|none soft=0.3 full=0.95 mid=0.6 (mid: the trigger's middle input; 0 or absent: off)
+//   (stick mode=drive: one-stick driving: left and right steer with the left stick, up is the right trigger
+//    (throttle), down the left trigger (brake or reverse), each in proportion)
 //   bind <layer> <input> press=<outs> tap=<outs> hold=<outs> double=<outs> turbo=<ms> sim=<input> simout=<outs>
 //        holdtime=0.2 doubletime=0.22 release=<outs> cycle=<outs>|<outs>… longhold=<outs> longtime=0.8 instant=1
 // <outs>: comma-separated: pad:<button> trig:l|r key:<code> mouse:left|right|middle|back|forward wheel:up|down
@@ -42,7 +44,7 @@
 
 enum { O_NONE, O_PAD, O_TRIG, O_KEY, O_MOUSE, O_WHEEL, O_GYRO_ON, O_GYRO_OFF, O_GYRO_TOGGLE, O_LAYER_HOLD, O_LAYER_TOGGLE,
        O_MACRO, O_MENU, O_KEYBOARD, O_CALIBRATE, O_RUMBLE, O_KEY_TOGGLE, O_MOUSE_TOGGLE, O_PAD_TOGGLE, O_TRIG_TOGGLE, O_OVERLAY, O_HEAD_CENTER, O_HEAD_PRECISE,
-       O_HWHEEL, O_LAYER_BASE };
+       O_HWHEEL, O_LAYER_BASE, O_OVERLAY_SHOW, O_OVERLAY_MAPS_HOLD, O_OVERLAY_MAPS_TOGGLE, O_OVERLAY_STYLE, O_OVERLAY_RECENTER, O_ROUTINE };
 #define MAX_CYCLE 4
 typedef struct { unsigned char kind; short code; } out_t;
 typedef struct { out_t o[MAX_OUTS]; int n; } outs_t;
@@ -59,7 +61,7 @@ typedef struct {
     bool instant;          // the tap fires the moment it's pressed (a hold or double tap still follows)
 } binding_t;
 
-enum { S_PAD, S_MOUSE, S_FLICK, S_KEYS, S_NONE, S_DIRS, S_SCROLL };
+enum { S_PAD, S_MOUSE, S_FLICK, S_KEYS, S_NONE, S_DIRS, S_SCROLL, S_DRIVE };
 typedef struct {
     int mode, to;
     double dz, outer, sens, power, flick360, flicktime;
@@ -95,7 +97,7 @@ typedef struct {
 } device_t;
 
 typedef struct { double at; int kind; int a, b; } timer_t_;
-enum { T_RELEASE_OUTS, T_HOLD, T_DOUBLE_WAIT, T_TURBO, T_SIM_WAIT, T_MACRO, T_LONG };
+enum { T_RELEASE_OUTS, T_HOLD, T_DOUBLE_WAIT, T_TURBO, T_SIM_WAIT, T_MACRO, T_LONG, T_INPUT_UP };
 
 typedef struct {
     int out, yaw; bool def, invx, invy, autocal, euro;
@@ -162,6 +164,9 @@ struct pe_engine {
     int trig_mode[2], trig_behavior[2]; double trig_soft[2], trig_full[2], trig_delay[2], trig_distance[2];
     // How a trigger's pull is sent on as a trigger: nothing below adz, all the way from aout, curved by acurve.
     double trig_adz[2], trig_aout[2], trig_acurve[2];
+    double trig_mid[2];          // the middle input's point (0: off)
+    // Stick flicks: back near the centre since the last flick (ready), out at the edge since `flick_out` (armed).
+    bool flk_ready[2], flk_armed[2]; double flk_out[2]; int flk_dir[2];
     bool trig_started[2], trig_fast[2], trig_hair[2], trig_hair_seen[2];
     double trig_at[2], trig_peak[2], trig_bottom[2];
     bool menu_consumed[PE_PAD_BUTTONS];
@@ -231,7 +236,9 @@ static const char *input_names[PE_INPUTS] = {
     "lpg1", "lpg2", "lpg3", "lpg4", "rpg1", "rpg2", "rpg3", "rpg4",
     "hm1", "hm2", "hm3", "hm4", "hm5", "hm6", "hm7", "hm8",
     "lsring", "rsring",
-    "lpt6", "lpt7", "lpt8", "lpc6", "lpc7", "lpc8", "rpt6", "rpt7", "rpt8", "rpc6", "rpc7", "rpc8"
+    "lpt6", "lpt7", "lpt8", "lpc6", "lpc7", "lpc8", "rpt6", "rpt7", "rpt8", "rpc6", "rpc7", "rpc8",
+    "ltmid", "rtmid",
+    "lsflickup", "lsflickdown", "lsflickleft", "lsflickright", "rsflickup", "rsflickdown", "rsflickleft", "rsflickright"
 };
 static int dev_in(int slot, int k) { return PE_INPUTS + (slot - 1) * PE_DEV_INPUTS + k; }
 enum { K_HAT = PE_DEV_BUTTONS, K_AXIS = PE_DEV_BUTTONS + 4 };
@@ -276,6 +283,11 @@ static bool parse_out(const char *s, out_t *o) {
     if (!strcmp(buf, "none")) { o->kind = O_NONE; return true; }
     if (!strcmp(buf, "keyboard")) { o->kind = O_KEYBOARD; return true; }
     if (!strcmp(buf, "overlay")) { o->kind = O_OVERLAY; return true; }
+    if (!strcmp(buf, "overlayshow")) { o->kind = O_OVERLAY_SHOW; return true; }
+    if (!strcmp(buf, "overlaymapshold")) { o->kind = O_OVERLAY_MAPS_HOLD; return true; }
+    if (!strcmp(buf, "overlaymapstoggle")) { o->kind = O_OVERLAY_MAPS_TOGGLE; return true; }
+    if (!strcmp(buf, "overlaystyle")) { o->kind = O_OVERLAY_STYLE; return true; }
+    if (!strcmp(buf, "overlayrecenter")) { o->kind = O_OVERLAY_RECENTER; return true; }
     if (!strcmp(buf, "headcenter")) { o->kind = O_HEAD_CENTER; return true; }
     if (!strcmp(buf, "headprecise")) { o->kind = O_HEAD_PRECISE; return true; }
     if (!strcmp(buf, "calibrate")) { o->kind = O_CALIBRATE; return true; }
@@ -283,6 +295,7 @@ static bool parse_out(const char *s, out_t *o) {
     if (!v) return false;
     if (!strcmp(buf, "macro")) { int n = atoi(v); if (n < 0 || n >= MAX_MACROS) return false; o->kind = O_MACRO; o->code = n; return true; }
     if (!strcmp(buf, "menu")) { int n = atoi(v); if (n < 0 || n >= MAX_MENUS) return false; o->kind = O_MENU; o->code = n; return true; }
+    if (!strcmp(buf, "routine")) { int n = atoi(v); if (n < 0 || n >= PE_ROUTINE_MAX) return false; o->kind = O_ROUTINE; o->code = n; return true; }
     if (!strcmp(buf, "pad") || !strcmp(buf, "padtoggle")) { int i = pe_input_named(v); if (i < 0 || i >= PE_PAD_BUTTONS) return false; o->kind = !strcmp(buf, "padtoggle") ? O_PAD_TOGGLE : O_PAD; o->code = i; return true; }
     if (!strcmp(buf, "trig") || !strcmp(buf, "trigtoggle")) { o->kind = !strcmp(buf, "trigtoggle") ? O_TRIG_TOGGLE : O_TRIG; o->code = v[0] == 'r'; return true; }
     if (!strcmp(buf, "keytoggle")) { int k = atoi(v); if (k < 0 || k >= KEYS) return false; o->kind = O_KEY_TOGGLE; o->code = k; return true; }
@@ -466,7 +479,7 @@ pe_engine *pe_create(const char *text, pe_sink sink) {
             stick_t *k = &e->stick_cfg[L][s];
             e->stick_has[L][s] = true;
             const char *m = OPT("mode");
-            if (m) k->mode = !strcmp(m, "mouse") ? S_MOUSE : !strcmp(m, "flick") ? S_FLICK : !strcmp(m, "keys") ? S_KEYS : !strcmp(m, "none") ? S_NONE : !strcmp(m, "dirs") ? S_DIRS : !strcmp(m, "scroll") ? S_SCROLL : S_PAD;
+            if (m) k->mode = !strcmp(m, "mouse") ? S_MOUSE : !strcmp(m, "flick") ? S_FLICK : !strcmp(m, "keys") ? S_KEYS : !strcmp(m, "none") ? S_NONE : !strcmp(m, "dirs") ? S_DIRS : !strcmp(m, "scroll") ? S_SCROLL : !strcmp(m, "drive") ? S_DRIVE : S_PAD;
             k->to = (int)opt_d(OPT("to"), s) ? 1 : 0;
             k->dz = opt_d(OPT("dz"), k->dz); k->outer = opt_d(OPT("outer"), k->outer);
             k->anti = fmax(0, fmin(0.5, opt_d(OPT("anti"), 0)));
@@ -484,6 +497,7 @@ pe_engine *pe_create(const char *text, pe_sink sink) {
             int t = atoi(words[1]); if (t < 0 || t > 1) continue;
             const char *m = OPT("mode"); if (m) e->trig_mode[t] = !strcmp(m, "none") ? 1 : 0;
             e->trig_soft[t] = opt_d(OPT("soft"), e->trig_soft[t]); e->trig_full[t] = opt_d(OPT("full"), e->trig_full[t]);
+            { double mid = opt_d(OPT("mid"), 0); e->trig_mid[t] = mid > 0 ? fmax(0.05, fmin(0.98, mid)) : 0; }
             e->trig_behavior[t] = (int)fmax(0, fmin(3, opt_d(OPT("behavior"), 0)));
             e->trig_delay[t] = fmax(0.01, fmin(0.5, opt_d(OPT("delay"), 0.15)));
             e->trig_distance[t] = fmax(0.01, fmin(0.5, opt_d(OPT("distance"), 0.08)));
@@ -616,6 +630,7 @@ static void emit_axis(pe_engine *e, int axis, int v) {
     if (e->sink.pad_axis) e->sink.pad_axis(e->sink.ctx, axis, v);
 }
 static void update_triggers(pe_engine *e);
+static int drive_trigger(const pe_engine *e, int t);
 
 static bool gyro_enabled(const pe_engine *e);
 static bool layer_active(const pe_engine *e, int l);
@@ -703,6 +718,12 @@ static void out_set(pe_engine *e, out_t o, bool down) {
     case O_CALIBRATE: if (down) pe_calibrate(e, e->last_tick); break;
     case O_RUMBLE: if (down && e->sink.menu) e->sink.menu(e->sink.ctx, PE_RUMBLE_MENU, 1); break;
     case O_OVERLAY: if (e->sink.menu) e->sink.menu(e->sink.ctx, PE_OVERLAY_MENU, down ? 1 : 0); break;
+    case O_OVERLAY_SHOW: if (down && e->sink.menu) e->sink.menu(e->sink.ctx, PE_OVERLAY_SHOW_MENU, 1); break;
+    case O_OVERLAY_MAPS_HOLD: if (e->sink.menu) e->sink.menu(e->sink.ctx, PE_OVERLAY_MAPS_HOLD_MENU, down ? 1 : 0); break;
+    case O_OVERLAY_MAPS_TOGGLE: if (down && e->sink.menu) e->sink.menu(e->sink.ctx, PE_OVERLAY_MAPS_TOGGLE_MENU, 1); break;
+    case O_OVERLAY_STYLE: if (down && e->sink.menu) e->sink.menu(e->sink.ctx, PE_OVERLAY_STYLE_MENU, 1); break;
+    case O_OVERLAY_RECENTER: if (down && e->sink.menu) e->sink.menu(e->sink.ctx, PE_OVERLAY_RECENTER_MENU, 1); break;
+    case O_ROUTINE: if (down && e->sink.menu) e->sink.menu(e->sink.ctx, PE_ROUTINE_MENU + o.code, 1); break;
     case O_HEAD_CENTER: if (down && e->sink.menu) e->sink.menu(e->sink.ctx, PE_HEAD_CENTER_MENU, 1); break;
     case O_HEAD_PRECISE: if (e->sink.menu) e->sink.menu(e->sink.ctx, PE_HEAD_PRECISE_MENU, down ? 1 : 0); break;
     default: break;
@@ -914,6 +935,36 @@ static void set_input(pe_engine *e, int in, bool down, double now) {
     e->physical[in] = down;
     if (down) input_down(e, in, now); else input_up(e, in, now);
 }
+// Stick flicks: pushed from near the centre out to the edge and back within FLICK_TIME, a tap of the direction it
+// went (held FLICK_HOLD so a binding sees a press). A push held out longer is not a flick. Only worked out while
+// one of the stick's flicks is set, so a stick without them pays nothing.
+#define FLICK_TIME 0.25
+#define FLICK_HOLD 0.05
+#define FLICK_OUT 0.85
+#define FLICK_IN 0.3
+static bool bound_anywhere(const pe_engine *e, int in);
+static void stick_flicks(pe_engine *e, int s, double x, double y, double now) {
+    int base = s ? PE_RS_FLICK_UP : PE_LS_FLICK_UP;
+    bool any = false;
+    for (int d = 0; d < 4 && !any; d++) any = bound_anywhere(e, base + d);
+    if (!any) { e->flk_armed[s] = false; e->flk_ready[s] = true; return; }
+    double m = sqrt(x * x + y * y);
+    if (e->flk_armed[s] && now - e->flk_out[s] > FLICK_TIME) e->flk_armed[s] = false;     // held out: not a flick
+    if (e->flk_armed[s]) {
+        if (m < FLICK_IN) {
+            e->flk_armed[s] = false; e->flk_ready[s] = true;
+            int in = base + e->flk_dir[s];
+            if (!e->physical[in]) { set_input(e, in, true, now); timer_add(e, now + FLICK_HOLD, T_INPUT_UP, in, 0); }
+        }
+        return;
+    }
+    if (m < FLICK_IN) { e->flk_ready[s] = true; return; }
+    if (e->flk_ready[s] && m >= FLICK_OUT) {
+        e->flk_ready[s] = false; e->flk_armed[s] = true; e->flk_out[s] = now;
+        // 0 up, 1 down, 2 left, 3 right (y up).
+        e->flk_dir[s] = fabs(y) >= fabs(x) ? (y > 0 ? 0 : 1) : (x < 0 ? 2 : 3);
+    }
+}
 static int touch_zone_of(double x, double y) { return (x >= 0.5) + 2 * (y >= 0.5); }
 
 void pe_pad_zone(pe_engine *e, int input, bool down, double now) {
@@ -1029,6 +1080,7 @@ static void update_triggers(pe_engine *e) {
         // Only the full pull set: the trigger stays itself up to there (a two-stage trigger), as when nothing is set.
         else if (route == 0 && e->trig_mode[t] == 0 && !lookup(e, PE_LT + t) && v == 0) v = shaped_trigger(e, t);
         if (e->ndev) { int dv = (int)lround(fmin(1, dev_pad(e, 4 + t)) * 32767); if (dv > v) v = dv; }
+        { int dv = drive_trigger(e, t); if (dv > v) v = dv; }
         emit_axis(e, PE_AXIS_LT + t, v);
     }
 }
@@ -1061,6 +1113,11 @@ static void trigger_input(pe_engine *e, int t, double now) {
         }
         sdown = e->trig_hair[t];
     }
+    // The middle input: held past `mid`, let go a little below it (so it doesn't flicker there).
+    if (e->trig_mid[t] > 0) {
+        int mid = PE_LT_MID + t;
+        set_input(e, mid, v >= e->trig_mid[t] || (e->physical[mid] && v >= e->trig_mid[t] - 0.03), now);
+    }
     // Pressing: soft pull, then full. Letting go: full, then soft.
     if (sdown && !e->physical[soft]) { e->physical[soft] = true; input_down(e, soft, now); }
     if (fdown != e->physical[full]) { e->physical[full] = fdown; if (fdown) input_down(e, full, now); else input_up(e, full, now); }
@@ -1075,11 +1132,33 @@ static void stick_shape(const stick_t *k, double x, double y, double *ox, double
     double r = (m - k->dz) / (k->outer - k->dz); if (r > 1) r = 1;
     *ox = x / m * r; *oy = y / m * r; *mag = r;
 }
+// One axis of a driving stick: its own dead zone and full point (axial, so steering never touches the throttle),
+// straight in between, keeping the sign. (A trigger's own response curve doesn't apply; the game's does.)
+static double drive_axis(const stick_t *k, double v) {
+    double a = fabs(v);
+    if (a <= k->dz) return 0;
+    double r = (a - k->dz) / fmax(0.01, k->outer - k->dz); if (r > 1) r = 1;
+    return v < 0 ? -r : r;
+}
+// How far a driving stick pulls trigger t (0 brake/left, 1 throttle/right): 0…32767.
+static int drive_trigger(const pe_engine *e, int t) {
+    int v = 0;
+    for (int s = 0; s < 2; s++) {
+        const stick_t *k = &e->stick[s];
+        if (k->mode != S_DRIVE || e->control_route[s] == 1 || e->control_route[s] == 3) continue;
+        double y = drive_axis(k, k->invy ? -k->y : k->y) * k->ys;
+        double pull = t == 1 ? y : -y;
+        if (pull > 0) { int p = (int)lround(fmin(1, pull) * 32767); if (p > v) v = p; }
+    }
+    return v;
+}
 static void update_pad_sticks(pe_engine *e) {
     double sx[2] = {0, 0}, sy[2] = {0, 0};
     for (int s = 0; s < 2; s++) {
         stick_t *k = &e->stick[s];
-        if (k->mode != S_PAD || e->control_route[s] == 1 || e->control_route[s] == 3) continue;
+        if (e->control_route[s] == 1 || e->control_route[s] == 3) continue;
+        if (k->mode == S_DRIVE) { sx[0] += drive_axis(k, k->x) * k->xs; continue; }
+        if (k->mode != S_PAD) continue;
         double x, y, m; stick_shape(k, k->x, k->y, &x, &y, &m);
         // Anti-deadzone: any movement past this stick's own dead zone starts beyond the game's.
         if (k->anti > 0 && m > 0) { double r = k->anti + (1 - k->anti) * m; x *= r / m; y *= r / m; }
@@ -1218,6 +1297,7 @@ void pe_axis(pe_engine *e, int axis, int value, double now) {
         double m = sqrt(k->x * k->x + k->y * k->y), at = k->ring > 0 ? k->ring : 0.9;
         bool menu = e->menu_open >= 0 && e->menus[e->menu_open].stick == s;
         set_input(e, ring, !menu && (m >= at || (e->physical[ring] && m >= at - 0.05)), now);
+        if (!menu) stick_flicks(e, s, k->x, k->y, now);
     }
     // A radial menu is open on this stick: the stick points at a slice and does nothing else.
     if (e->menu_open >= 0 && e->menus[e->menu_open].stick == s) {
@@ -1232,6 +1312,7 @@ void pe_axis(pe_engine *e, int axis, int value, double now) {
     else if (k->mode == S_DIRS) stick_dirs(e, s, now);
     else if (k->mode == S_FLICK) stick_flick(e, k, now);
     update_pad_sticks(e);
+    if (k->mode == S_DRIVE) update_triggers(e);
 }
 
 // MARK: Gyro
@@ -1586,6 +1667,7 @@ void pe_tick(pe_engine *e, double now) {
                 if (p->phase == P_SIM_PENDING) { p->phase = P_IDLE; begin_press(e, t.a, p->b, t.at); }
                 break;
             case T_MACRO: run_macro(e, t.a, t.at); break;
+            case T_INPUT_UP: set_input(e, t.a, false, t.at); break;
             }
             e->current_input = old_origin;
             break;
@@ -1777,6 +1859,7 @@ static void apply_layers(pe_engine *e) {
     for (int i = 0; i < ns - 1; i++) if (e->gyro_has[st[i]]) { G = st[i]; break; }
     if (G != e->gyro_layer) { load_gyro(e, &e->gyro_cfg[G]); e->gyro_layer = G; e->gyro_stick_x = e->gyro_stick_y = 0; e->eu_init = false; }
     update_pad_sticks(e);
+    update_triggers(e);      // a driving stick may have come or gone
 }
 
 // MARK: Macros
@@ -2110,8 +2193,8 @@ static bool update_tuning(pe_engine *e, const char *text) {
     for (int l = 0; l < MAX_LAYERS; l++) {
         for (int s = 0; s < 2; s++) {
             const stick_t *old = &e->stick_cfg[l][s], *n = &next->stick_cfg[l][s];
-            bool old_simple = old->mode == S_PAD || old->mode == S_MOUSE || old->mode == S_SCROLL || old->mode == S_NONE || old->mode == S_KEYS;
-            bool new_simple = n->mode == S_PAD || n->mode == S_MOUSE || n->mode == S_SCROLL || n->mode == S_NONE || n->mode == S_KEYS;
+            bool old_simple = old->mode == S_PAD || old->mode == S_MOUSE || old->mode == S_SCROLL || old->mode == S_NONE || old->mode == S_KEYS || old->mode == S_DRIVE;
+            bool new_simple = n->mode == S_PAD || n->mode == S_MOUSE || n->mode == S_SCROLL || n->mode == S_NONE || n->mode == S_KEYS || n->mode == S_DRIVE;
             bool structure_changed = old->mode != n->mode || old->to != n->to || memcmp(old->keys, n->keys, sizeof old->keys);
             if (e->stick_has[l][s] != next->stick_has[l][s] ||
                 (structure_changed && !(old_simple && new_simple)) || old->mode == S_FLICK) compatible = false;
@@ -2144,6 +2227,7 @@ static bool update_tuning(pe_engine *e, const char *text) {
         memset(e->smooth_buf, 0, sizeof e->smooth_buf); e->smooth_i = 0; e->eu_init = false;
     }
     update_pad_sticks(e);
+    update_triggers(e);
     free(e->source_text); e->source_text = next->source_text; next->source_text = NULL;
     pe_destroy(next);
     return true;

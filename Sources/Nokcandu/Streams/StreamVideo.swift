@@ -73,7 +73,8 @@ final class StreamVideoDecoder: @unchecked Sendable {
     func cleanup() {
         lock.lock(); defer { lock.unlock() }
         invalidate()
-        os_unfair_lock_lock(&frameLock); pending.removeAll(); arrivals.removeAll(); receipts.removeAll(); os_unfair_lock_unlock(&frameLock)
+        os_unfair_lock_lock(&frameLock); pending.removeAll(); arrivals.removeAll(); receipts.removeAll(); let gen = frameGenerator; frameGenerator = nil; os_unfair_lock_unlock(&frameLock)
+        gen?.stop()
         DispatchQueue.main.async { [layer] in layer.flushAndRemoveImage() }
     }
 
@@ -279,12 +280,43 @@ final class StreamVideoDecoder: @unchecked Sendable {
             }
         }
         m.setHDR(currentHDR)
+        m.pictureShape = scalingMode
         if variableRefresh { m.setSync(vsync: vsync, variableRefresh: true) }
         os_unfair_lock_lock(&frameLock); metal = m; os_unfair_lock_unlock(&frameLock)
         StreamLog.shared.add("Video: drawing with Metal on \(m.deviceName), " + (variableRefresh ? "variable refresh (VRR)" : "V-sync \(vsync ? "on" : "off")"))
         self.requestKeyFrame()
         return (m.layer, nil)
     }
+
+    /// Frame generation (Metal only): a generated frame between each two decoded ones. Main thread.
+    private var frameGenerator: StreamFrameGenerator?      // guarded by frameLock
+    func setFrameGeneration(_ on: Bool) {
+        os_unfair_lock_lock(&frameLock); let old = frameGenerator; os_unfair_lock_unlock(&frameLock)
+        guard on != (old != nil) else { return }
+        var made: StreamFrameGenerator?
+        if on {
+            made = StreamFrameGenerator(displayRate: { [weak self] in
+                guard let self else { return nil }
+                os_unfair_lock_lock(&self.frameLock); let m = self.metal; os_unfair_lock_unlock(&self.frameLock)
+                return m?.displayRefreshRate.map(Double.init)
+            }) { [weak self] f in
+                guard let self else { return }
+                os_unfair_lock_lock(&self.frameLock); let m = self.metal; os_unfair_lock_unlock(&self.frameLock)
+                m?.submit(f)
+            }
+        }
+        os_unfair_lock_lock(&frameLock); frameGenerator = made; os_unfair_lock_unlock(&frameLock)
+        old?.stop()
+        if !on { StreamLog.shared.add("Video: frame generation off") }
+    }
+
+    /// How a picture of another shape is shown, for both renderers (main thread).
+    func setScaling(_ mode: StreamProfile.Video.Scaling) {
+        scalingMode = mode
+        layer.videoGravity = mode == .fit ? .resizeAspect : mode == .fill ? .resizeAspectFill : .resize
+        metalRenderer?.pictureShape = mode
+    }
+    private(set) var scalingMode: StreamProfile.Video.Scaling = .fit
 
     /// The Metal renderer in use, if any (main thread: to size its layer).
     var metalRenderer: StreamMetalRenderer? { os_unfair_lock_lock(&frameLock); defer { os_unfair_lock_unlock(&frameLock) }; return metal }
@@ -317,7 +349,12 @@ final class StreamVideoDecoder: @unchecked Sendable {
 
     private func enqueue(_ image: CVPixelBuffer, decodedAt: CFTimeInterval, receivedAt: CFTimeInterval?) {
         os_unfair_lock_lock(&frameLock); let metal = self.metal; os_unfair_lock_unlock(&frameLock)
-        if let metal { metal.submit(.init(image: image, receivedAt: receivedAt, decodedAt: decodedAt)); return }
+        if let metal {
+            let frame = StreamMetalRenderer.Frame(image: image, receivedAt: receivedAt, decodedAt: decodedAt)
+            os_unfair_lock_lock(&frameLock); let gen = frameGenerator; os_unfair_lock_unlock(&frameLock)
+            if let gen { gen.submit(frame) } else { metal.submit(frame) }
+            return
+        }
         attachHDR(image)
         var desc: CMVideoFormatDescription?
         CMVideoFormatDescriptionCreateForImageBuffer(allocator: nil, imageBuffer: image, formatDescriptionOut: &desc)

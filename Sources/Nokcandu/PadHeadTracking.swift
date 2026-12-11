@@ -299,7 +299,7 @@ struct PadHeadProfileSettings: View {
                     Text(String(format: "A direction is held once you turn %.0f° (%.0f%% of the way out), and let go when you come back.", settings.selectAt * settings.stickRange * 180 / Double.pi, settings.selectAt * 100))
                         .font(.caption).foregroundStyle(.secondary)
                     settleControls
-                    Text("Show it with the controller overlay: Settings → Controller overlay → Headphone motion picture.").font(.caption).foregroundStyle(.secondary)
+                    Text("Show it with the controller overlay: Controls → 3D Overlay → Headphone motion picture.").font(.caption).foregroundStyle(.secondary)
                     ForEach(PadHeadDirections.inputs(settings.sectors), id: \.self) { i in
                         DisclosureGroup(i.title(family)) { editInput(i) }
                     }

@@ -85,3 +85,21 @@ no build-script/icon-source change was made. The installed application was not r
 
 Physical-controller input, actual Mac/Wine gameplay, live stream absolute positioning, and emulator
 motion axes still require hands-on acceptance. Unit and transport tests do not establish those results.
+
+
+## One-stick driving, stick flicks and the mid pull (December 9, 2026)
+
+- **One-stick driving** (a stick's Works as → One-stick driving; engine `stick N mode=drive`): left and right steer
+  the left stick; up is the right trigger (throttle), down the left trigger (brake or reverse), each in proportion.
+  Each axis has its own dead zone and full point (axial), so steering never touches the throttle. The stick's
+  left/right and up/down speeds scale steering and the pull; Invert swaps throttle and brake. The real triggers still
+  work (the larger pull wins).
+- **Stick flicks** (inputs `lsflickup` … `rsflickright`, stick page → Flicks): out past 85% from near the centre and
+  back under 30% within 0.25 s taps the direction the stick went out (held 50 ms). A longer push is not a flick. The
+  stick still moves as set. Worked out only while one of the stick's flicks is bound.
+- **Mid pull** (trigger page → Mid pull; engine `trigger N mid=0.6`; inputs `ltmid`, `rtmid`): held while the trigger
+  is past its middle point, released 3% below it. Independent of the two-stage behaviour.
+
+New inputs are appended after the existing ones (`PE_INPUTS` 112 → 122), so earlier indices and profile files are
+unchanged; device inputs follow `PE_INPUTS` and are addressed by name. Older versions read the new inputs and the
+`driving` stick mode as unknown and ignore them. Tests: `PadDrivingFlickMidTests`.

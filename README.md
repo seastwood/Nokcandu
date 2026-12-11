@@ -50,8 +50,11 @@
 - **Layers** you hold or toggle, each with its own sticks, trackpads and gyro.
 - **Gyro aiming** as mouse or stick, with automatic calibration and drift correction.
 - **Steam Controller (2015 and 2026), read directly:** both trackpads (mouse, trackball, stick, mouse-like stick, scroll wheel, zones), back grips, gyro and haptics. No Steam needed.
+- **DualSense adaptive triggers** set per profile or layer (resistance, trigger wall, vibration and more), and DSX effects from Windows game mods (experimental, off by default).
+- **3D controller overlay** over games and streams, with saved styles and buttons to show it, show your mappings or switch styles.
+- **Routines:** record or build sequences of keys, clicks, mouse paths and controller buttons, and run them once, a number of times or until stopped, in any app or just one, started from a key, the menu bar or a controller button. Many online games ban automation; check each game's rules.
 - **Emulated controllers:** present any controller as an Xbox, DualShock 4 or Switch Pro Controller, with your mappings applied.
-- **Streaming client** for Sunshine, Apollo and GameStream hosts: H.264, HEVC and AV1 up to 120 fps, your controller profile, keyboard, mouse and Mac microphone sent to the PC.
+- **Streaming client** for Sunshine, Apollo and GameStream hosts: H.264, HEVC and AV1 up to 120 fps, optional MetalFX upscaling and frame generation, Fit/Fill/Stretch picture shape, your controller profile, keyboard, mouse and Mac microphone sent to the PC.
 - **PlayStation streams:** play your PS5 or PS4 with Remote Play on your home network, with your controller profiles sent as a DualSense, adaptive triggers, haptics and voice chat. Not made or approved by Sony: Sony's terms allow it to act against a PSN account or console for unauthorized software, so use it at your own risk. To keep that risk low it never streams through Sony's servers (no Remote Play over the internet).
 - **Windows games as Mac apps (experimental),** built on Wine: install from a disc, installer, folder, Steam, GOG, Epic, Amazon or Battle.net, keep them on an external drive, and fix them with one click.
 
@@ -79,6 +82,7 @@ Nokcandu reads your controller, applies your profile, and hands the result to wh
 - Games with kernel-level anti-cheat generally can't run under Wine. Streaming them from a PC is fine.
 - Apple has announced full Rosetta ends with macOS 28. Wine engines are Intel code today; controller profiles and streams don't need Rosetta.
 - Problems? [Open an issue](https://github.com/seastwood/Nokcandu/issues). For a game, save its **Diagnostics** report first.
+- Security problems: please report them privately, as described in [SECURITY.md](SECURITY.md).
 
 ## Build from source
 

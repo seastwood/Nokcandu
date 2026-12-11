@@ -142,7 +142,7 @@ final class AppModel: ObservableObject {
         if featureServicesReady { ControllerOwnershipCoordinator.shared.start() }
         if let visible = features.selection(sidebarTab) { sidebarTab = visible }
         if gamesEnabled { SharedSteam.refreshHostScriptsIfNeeded() }
-        if featureServicesReady { DesktopPad.shared.start(); PadDSUBridge.shared.configure(); ControllerOverlay.shared.start() }
+        if featureServicesReady { DesktopPad.shared.start(); PadDSUBridge.shared.configure(); ControllerOverlay.shared.start(); Routines.shared.watchShortcuts(); DualSenseEffects.shared.start() }
         Notifier.shared.start { [weak self] id in self?.selection = id }
         showWhatsNew = !showWelcome && WhatsNew.shouldShow()
         if let crash = NokcanduCrashReports.checkAtLaunch() {
@@ -313,8 +313,15 @@ final class AppModel: ObservableObject {
         if p.runModal() == .OK, let u = p.url { folderOfGames = u }
     }
     func handleDrop(_ urls: [URL]) {
+        let kind = DropToAdd.classify(urls)
+        // Controller profiles and routines need no Games; everything else adds a game.
+        switch kind {
+        case .controllerProfiles(let files): ProfileActions.importFiles(files, model: self); return
+        case .routines(let files): RoutineActions.importFiles(files, model: self); return
+        default: break
+        }
         guard gamesEnabled else { say("Enable Games in Settings → General to add games."); return }
-        switch DropToAdd.classify(urls) {
+        switch kind {
         case .installer(let u):
             installer.startCustom(name: DropToAdd.name(for: u), source: .installer, library: games, inputs: ["installerPath": u.path])
             showInstaller = true
@@ -328,7 +335,7 @@ final class AppModel: ObservableObject {
             let n = LibraryDiscovery.add(folders)
             refresh()
             say(n > 0 ? "Added the games in \(folders.map(\.lastPathComponent).joined(separator: ", ")). Nothing was copied." : "Those games are already in your library.")
-        case .controllerProfiles(let files): ProfileActions.importFiles(files, model: self)
+        case .controllerProfiles, .routines: break
         case .unknown(let why): fail(NokError(why))
         }
     }

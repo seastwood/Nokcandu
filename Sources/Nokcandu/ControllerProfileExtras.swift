@@ -7,10 +7,12 @@ import GameController
 struct PadExtras {
     var macros: [(String, String)] = []
     var menus: [(String, String)] = []
+    var routines: [(String, String)] = []
     func title(_ o: PadProfiles.Output, _ family: Controllers.Family?) -> String {
         switch o {
         case .macro(let id): return "Macro: " + (macros.first { $0.0 == id }?.1 ?? "removed")
         case .menu(let id): return "Menu: " + (menus.first { $0.0 == id }?.1 ?? "removed")
+        case .routine(let id): return "Routine: " + (routines.first { $0.0 == id }?.1 ?? "removed")
         default: return o.title(family)
         }
     }

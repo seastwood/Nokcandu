@@ -504,6 +504,8 @@ final class DesktopPad: ObservableObject {
                                   menus: Dictionary(PadProfiles.collected(p, all: all, \.menus).map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a }))
         }
         let settings = chosen.map { PadProfiles.layerSettings($0, all: all) } ?? [:]
+        layerTriggers = chosen.map { PadProfiles.adaptiveTriggers($0, all: all) } ?? []
+        applyLayerTriggers(overlayLayer)
         layerColors = layerNames.enumerated().map { i, n in settings[i == 0 ? "base" : n.lowercased()]?.color }
         rumble = chosen.flatMap { PadProfiles.top($0, all: all, \.rumbleOnLayer) } ?? false
         gyroRumble = chosen.flatMap { PadProfiles.top($0, all: all, \.rumbleOnGyro) } ?? false
@@ -511,6 +513,7 @@ final class DesktopPad: ObservableObject {
         layerRumble = (chosen.flatMap { PadProfiles.top($0, all: all, \.layerRumbleStrength) } ?? PadProfiles.Profile.defaultLayerRumble.strength,
                        chosen.flatMap { PadProfiles.top($0, all: all, \.layerRumbleLength) } ?? PadProfiles.Profile.defaultLayerRumble.length)
         menus = chosen.map { Array(PadProfiles.collected($0, all: all, \.menus).prefix(8)) } ?? []
+        routineIDs = chosen.map { PadProfiles.routineIDs($0, all: all) } ?? []
         applyLayerLights(layer: 0)
         shownLayer = 0; shownGyro = chosen.map { PadProfiles.merged($0, all: all).gyro.output == .off ? -1 : (PadProfiles.merged($0, all: all).gyro.startsOn ? 1 : 0) } ?? -1
         if !focusChanged && !sourceChanged, let e = engine, text.withCString({ pe_update_profile(e, $0) }) {
@@ -581,6 +584,8 @@ final class DesktopPad: ObservableObject {
     private(set) var layerColors: [String?] = []
     private var rumble = false
     private var menus: [PadProfiles.RadialMenu] = []
+    /// The routines the running profile's buttons start, as the engine numbers them.
+    private var routineIDs: [String] = []
     /// Each layer's routing while a Mac app in front could have its controller taken from macOS (nil: it can't).
     private var takeoverRoutings: [PadProfiles.RoutingMode]?
     /// The controller is taken from macOS while the layer on top sends only its mappings, or always with the virtual
@@ -621,8 +626,14 @@ final class DesktopPad: ObservableObject {
         applyLayerLights(layer: engine.map { Int(pe_active_layer($0)) } ?? 0)
     }
 
+    /// DualSense adaptive triggers for each layer of the profile in use (DualSenseEffects plays them).
+    private var layerTriggers: [PadAdaptiveTriggers?] = []
+    private func applyLayerTriggers(_ layer: Int) {
+        DualSenseEffects.shared.setProfile(layerTriggers.indices.contains(layer) ? layerTriggers[layer] : layerTriggers.first ?? nil)
+    }
+
     func stateChanged(layer: Int, gyro: Int) {
-        if layer != overlayLayer { overlayLayer = layer }
+        if layer != overlayLayer { overlayLayer = layer; applyLayerTriggers(layer) }
         if layer != shownLayer { updateTakeover() }
         if layer != shownLayer {
             if rumble { rumbleMain(strength: layerRumble.strength, seconds: layerRumble.length) }
@@ -710,11 +721,13 @@ final class DesktopPad: ObservableObject {
     }
 
     private func padOut(button b: Int, _ down: Bool) {
+        if Routines.capturingOutputs, let i = PadProfiles.Input(rawValue: String(cString: pe_input_name(Int32(b)))) { Routines.shared.recordOutput(.pad(i, down)) }
         if streaming { stream?.padButton(b, down) }
         else if PadFeed.shared.button(b, down) { }     // a Windows game in front: its Wine driver presents it
         else { MacVirtualControllers.shared.button(b, down) }
     }
     private func padOut(axis a: Int, _ v: Int) {
+        if Routines.capturingOutputs { Routines.shared.recordOutput(.axis(a, v)) }
         if streaming { stream?.padAxis(a, v) }
         else if PadFeed.shared.axis(a, v) { }
         else { MacVirtualControllers.shared.axis(a, v) }
@@ -743,6 +756,17 @@ final class DesktopPad: ObservableObject {
     func menuChanged(_ m: Int, _ slice: Int) {
         if m == Int(PE_RUMBLE_MENU) { rumbleMain(strong: true); return }
         if m == Int(PE_OVERLAY_MENU) { ControllerOverlay.shared.mappingsButton(down: slice == 1); return }
+        if m == Int(PE_OVERLAY_SHOW_MENU) { ControllerOverlay.shared.toggleShown(); return }
+        if m == Int(PE_OVERLAY_MAPS_HOLD_MENU) { ControllerOverlay.shared.mappingsHoldButton(down: slice == 1); return }
+        if m == Int(PE_OVERLAY_MAPS_TOGGLE_MENU) { ControllerOverlay.shared.mappingsToggleButton(); return }
+        if m == Int(PE_OVERLAY_STYLE_MENU) { ControllerOverlay.shared.nextStyle(); return }
+        if m == Int(PE_OVERLAY_RECENTER_MENU) { ControllerOverlay.shared.recenter(); return }
+        if m >= Int(PE_ROUTINE_MENU), m < Int(PE_ROUTINE_MENU) + Int(PE_ROUTINE_MAX) {
+            let n = m - Int(PE_ROUTINE_MENU)
+            guard routineIDs.indices.contains(n) else { return }
+            Routines.shared.toggleFromController(routineIDs[n])
+            return
+        }
         if m == Int(PE_HEAD_CENTER_MENU) { PadHeadTracking.shared.recenter(); return }
         if m == Int(PE_HEAD_PRECISE_MENU) { PadHeadTracking.shared.precise = slice == 1; return }
         if m == Int(PE_KEYBOARD_MENU) {
@@ -1133,6 +1157,7 @@ final class DesktopPad: ObservableObject {
     // MARK: Keys and mouse to macOS
 
     private func key(_ k: Int, _ down: Bool) {
+        if Routines.capturingOutputs { Routines.shared.recordOutput(.key(k, down)) }
         if streaming { stream?.key(k, down); return }
         guard let ev = CGEvent(keyboardEventSource: PadEventSource.source(), virtualKey: CGKeyCode(k), keyDown: down) else { return }
         diagnostic(down ? "key down" : "key up")
@@ -1175,6 +1200,7 @@ final class DesktopPad: ObservableObject {
     }
     private var cursor: CGPoint { CGEvent(source: nil)?.location ?? .zero }
     private func mouse(_ b: Int, _ down: Bool) {
+        if Routines.capturingOutputs { Routines.shared.recordOutput(.mouse(b, down)) }
         if streaming { stream?.mouseButton(b, down); return }
         let target = absolutePointer == nil ? (PadCapture.shared.targetPID ?? 0) : 0
         let wineTarget = target == 0 || target == gamePID ? gamePID : 0
@@ -1240,6 +1266,7 @@ final class DesktopPad: ObservableObject {
         // Headphone mouse output uses this same picker; engine-generated gyro,
         // stick and touchpad mouse output is intercepted before its output sink.
         if let engine, pe_menu_mouse(engine, fx, fy) { PadTrace.shared.add("move menu"); return }
+        if Routines.capturingOutputs, dx != 0 || dy != 0 { Routines.shared.recordOutput(.move(dx, dy)) }
         if fx != 0 || fy != 0 { absolutePointer = nil }
         let whole = dx != 0 || dy != 0
         if streaming { PadTrace.shared.add("move stream \(dx),\(dy)"); if whole { stream?.mouseMove(dx, dy) }; return }
@@ -1363,7 +1390,38 @@ final class DesktopPad: ObservableObject {
         PadCapture.shared.stop()
     }
 
+    // MARK: Routines
+
+    /// Routines send their keys, mouse and controller through the same paths as profiles: to the front stream, a
+    /// Windows game's controller, or macOS.
+    func routineKey(_ k: Int, _ down: Bool) { key(k, down) }
+    func routineMouse(_ b: Int, _ down: Bool) { mouse(b, down) }
+    func routineMove(_ dx: Int, _ dy: Int) { move(dx, dy) }
+    /// In a stream in front: the host's pointer to where this Mac screen point falls in the picture. Recording
+    /// starts with this, so a routine recorded in a stream begins from a position it can return to.
+    func alignStreamPointer(_ p: CGPoint) {
+        guard streaming, let s = stream, let f = s.pictureFraction(forScreenPoint: p) else { return }
+        s.absoluteMouse(f)
+    }
+    /// The pointer to a spot on the screen. In a stream, the host's pointer goes to the same spot of the picture
+    /// (the stream sends exact positions even while it holds the mouse); in a game Nokcandu holds the mouse for,
+    /// only relative movement applies.
+    func routineMoveTo(_ p: CGPoint) {
+        if Routines.capturingOutputs { Routines.shared.recordOutput(.moveTo(p.x, p.y)) }
+        if streaming { alignStreamPointer(p); return }
+        guard PadCapture.shared.targetPID == nil else { return }
+        absolutePointer = nil
+        let now = Self.now()
+        CGWarpMouseCursorPosition(p)
+        pointerContinuity.posted(p, at: now)
+        if let ev = PadMouseEvent.movement(at: p, dx: 0, dy: 0, heldButtons: buttonsDown, flags: flags) { ev.post(tap: .cghidEventTap) }
+    }
+    func routineWheel(_ n: Int) { wheel(n) }
+    func routinePad(button b: Int, _ down: Bool) { padOut(button: b, down) }
+    func routinePad(axis a: Int, _ v: Int) { padOut(axis: a, v) }
+
     private func wheel(_ n: Int) {
+        if Routines.capturingOutputs { Routines.shared.recordOutput(.scroll(n)) }
         if streaming { stream?.wheel(n); return }
         CGEvent(scrollWheelEvent2Source: PadEventSource.source(), units: .line, wheelCount: 1, wheel1: Int32(n), wheel2: 0, wheel3: 0)?.post(tap: .cghidEventTap)
     }

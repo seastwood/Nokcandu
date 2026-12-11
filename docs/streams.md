@@ -151,9 +151,45 @@ Since then, to match VBAN Talkie: packets are sent on a steady clock (macOS deli
 
 With "Share the clipboard" on (Keyboard and Mouse, on by default), the Mac's clipboard text goes to the host when the stream window comes to the front (if it changed), and the host's comes back when you switch away. The Stream menu has "Send Clipboard to Host" and "Copy the Host's Clipboard". On a host without the endpoints the automatic sync stops quietly after the first 404; the menu items say why. Text only. Not yet verified against an Apollo host.
 
+## MetalFX upscaling (December 9, 2026)
+
+Stream profile → Picture → **Upscaling (MetalFX)**, for Moonlight and PlayStation streams alike. Off by default. With the
+Metal renderer, a frame shown at least 5% larger than it's sent is converted to RGB at its own size (8-bit BGRA when the
+screen is 8-bit SDR, as precise as what's shown and half the memory traffic; 16-bit float for 10-bit HDR),
+scaled by MetalFX's spatial scaler (`MTLFXSpatialScaler`, perceptual colour processing, so SDR and PQ/HLG-encoded HDR
+are both handled as they're encoded) to the size it's drawn at, then drawn into the frame; overlays follow in the same
+render pass. All of it runs in the frame's own command buffer, so nothing waits; the cost is GPU time, shown in the
+statistics. At the window's own resolution it isn't used. The setting applies immediately during a stream. Shown
+greyed out with the reason without the Metal renderer or on a GPU without MetalFX. The profile field (`upscaling`) is
+the one that existed hidden before; no profile had it on. Not yet measured on hardware: GPU time per frame at 1080p →
+2560×1600 is the number to record.
+
+## Picture shape and frame generation (December 10, 2026)
+
+**Picture shape** (Picture, both stream types): how a picture whose shape differs from the screen or window is
+shown. *Keep its shape* (the default, unchanged) letterboxes; *Fill the screen* covers it and trims the edges
+(`StreamMetalRenderer.placement` takes the centred part with the area's shape; the display layer uses
+`resizeAspectFill`); *Stretch* covers it at its shape (`resize`). The absolute-mouse mapping (`StreamView.videoRect`)
+follows the same rectangle, so a pointer still lands where it's drawn. Applies immediately. 16:10 presets were added
+at 800p, 900p and 1050p, which fill a 16:10 screen exactly.
+
+**Frame generation** (Picture, both stream types; profile field `interpolation`, off by default): Apple's low-latency
+frame interpolation (`VTLowLatencyFrameInterpolationConfiguration`, one interpolated frame, VideoToolbox, macOS 26)
+in `StreamFrameGenerator`, between the decoder and the Metal renderer. For each decoded frame after the first, the
+frame halfway from the previous one is made and shown as soon as it's ready, and the real frame half a smoothed frame
+interval later (or at once when a newer frame arrives first). While a frame is being made, newer frames pass straight
+through, so it never falls behind. The processor session starts in the background (its model can take longer than a
+frame to load); frames pass through until it's ready. Used only when the decoded pixel format is one both the
+processor and the renderer take; otherwise the log says why and frames are shown as they come. Generated frames are
+in the decoded format with its colour attachments. Latency: about half a frame interval plus processing; the
+statistics' decode-to-screen time includes it. While the stream's own frame rate doubled wouldn't fit the
+display's refresh rate (with 10% room: 120 fps on a 120 Hz screen, 60 fps on 60 Hz), it pauses and frames pass
+straight through, since the extra frames couldn't be shown and would only add latency; the log says when it pauses
+and resumes (`StreamFrameGenerator.helps`).
+
 ## Not ported yet
 
-From VoidLink, still to do: Apple's low-latency frame interpolation and super resolution (macOS 26, `VTLowLatencyFrameInterpolation`; the profile settings exist but are hidden), sending the microphone (VoidLink's Sunshine build), DualSense haptics (adaptive triggers were added November 19, 2026), trigger rumble, VoidLink-host extras (bitrate changes during a stream, Mac trackpad gestures). Left out on purpose: iOS-only features (on-screen controls, touch modes, Apple Pencil, rotation).
+From VoidLink, still to do: sending the microphone (VoidLink's Sunshine build), DualSense haptics (adaptive triggers were added November 19, 2026), trigger rumble, VoidLink-host extras (bitrate changes during a stream, Mac trackpad gestures). Left out on purpose: iOS-only features (on-screen controls, touch modes, Apple Pencil, rotation).
 
 ## Troubleshooting
 

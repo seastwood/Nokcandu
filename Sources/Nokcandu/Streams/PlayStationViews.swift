@@ -738,6 +738,9 @@ extension StreamProfileEditor {
                     .labelsHidden().frame(maxWidth: 260)
             }
             if profile.video.renderer == .metal { SettingToggle(title: "V-sync", isOn: $profile.video.vsync) }
+            StreamScalingRow(video: $profile.video)
+            StreamUpscalingRow(video: $profile.video)
+            StreamFrameGenerationRow(video: $profile.video)
             SettingRow(title: "Pacing") {
                 Picker("Pacing", selection: $profile.video.pacing) { ForEach(StreamProfile.Video.Pacing.allCases, id: \.self) { Text($0.title).tag($0) } }
                     .labelsHidden().pickerStyle(.segmented).frame(maxWidth: 360)

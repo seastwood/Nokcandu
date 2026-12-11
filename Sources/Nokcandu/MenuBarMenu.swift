@@ -28,7 +28,7 @@ struct MenuBarMenu: View {
             }
         }
         Divider()
-        if model.remappingEnabled { DesktopPadMenu() }
+        if model.remappingEnabled { DesktopPadMenu(); RoutinesMenu() }
         Divider()
         Button("Open Nokcandu") { show() }.keyboardShortcut("o")
         if model.gamesEnabled {

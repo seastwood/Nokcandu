@@ -90,7 +90,7 @@ struct ControllerProfileEditor: View {
         case .touchpad: return ["touch"]
         case .tilt: return ["tilt"]
         case .triggers: return ["lt", "rt"]
-        case .input(let input) where input.isTrigger: return [input == .lt || input == .ltfull ? "lt" : "rt"]
+        case .input(let input) where input.isTrigger || input == .ltmid || input == .rtmid: return [input == .lt || input == .ltfull || input == .ltmid ? "lt" : "rt"]
         default: return []
         }
     }
@@ -393,7 +393,8 @@ struct ControllerProfileEditor: View {
             tester.stop()
         }
         .environment(\.padExtras, PadExtras(macros: PadProfiles.collected(profile, all: everything, \.macros).map { ($0.id, $0.name) },
-                                              menus: PadProfiles.collected(profile, all: everything, \.menus).map { ($0.id, $0.name) }))
+                                              menus: PadProfiles.collected(profile, all: everything, \.menus).map { ($0.id, $0.name) },
+                                              routines: Routines.shared.list.map { ($0.id, $0.name) }))
         .onChange(of: profile) { old, p in
             // Undo: one step per burst of changes (dragging a slider is one change).
             if !undoing {
@@ -642,6 +643,7 @@ struct ControllerProfileEditor: View {
         case .mouse: return "Mouse"
         case .flick: return "Flick"
         case .scroll: return "Scroll"
+        case .driving: return "Drive"
         case .off: return "Off"
         case .keys: return Self.keyRow(st.keys.map { PadProfiles.keyTitle($0) })
         case .directions:
@@ -684,9 +686,13 @@ struct ControllerProfileEditor: View {
         case .keyboard: return "Kbd"
         case .calibrate: return "Calib"
         case .rumble: return "Rumble"
-        case .overlayMappings: return "Map"
+        case .overlayMappings, .overlayMappingsHold, .overlayMappingsToggle: return "Map"
+        case .overlayShowHide: return "3D"
+        case .overlayNextStyle: return "Style"
+        case .overlayRecenter: return "3D ◎"
         case .recenterHead: return "⊕"
         case .headPrecision: return "Fine"
+        case .routine(let id): let n = Routines.shared.routine(id)?.name ?? "Routine"; return n.count <= 8 ? n : String(n.prefix(7)) + "…"
         case .nothing: return "—"
         }
     }
@@ -802,6 +808,12 @@ struct ControllerProfileEditor: View {
                 slider("Flick time", st.flickTime, 0...0.3, "%.2f s")
             case .scroll:
                 slider("Speed", Binding(get: { st.wrappedValue.scrollSpeed ?? 20 }, set: { var v = st.wrappedValue; v.scrollSpeed = $0; st.wrappedValue = v }), 2...80, "%.0f lines/s")
+            case .driving:
+                slider("Steering", Binding(get: { st.wrappedValue.xScale ?? 1 }, set: { var v = st.wrappedValue; v.xScale = abs($0 - 1) < 0.01 ? nil : ($0 * 20).rounded() / 20; st.wrappedValue = v }), 0.25...1.5, "%.0f%%", scale: 100,
+                       info: "How far the game's steering goes at full push. Below 100% keeps steering gentle.")
+                slider("Throttle and brake", Binding(get: { st.wrappedValue.yScale ?? 1 }, set: { var v = st.wrappedValue; v.yScale = abs($0 - 1) < 0.01 ? nil : ($0 * 20).rounded() / 20; st.wrappedValue = v }), 0.25...1.5, "%.0f%%", scale: 100,
+                       info: "How far the triggers are pulled at full push up or down.")
+                Toggle("Swap throttle and brake", isOn: st.invertY)
             case .directions:
                 Toggle("Up and down scroll", isOn: Binding(get: { st.wrappedValue.directionsScroll == true }, set: { var v = st.wrappedValue; v.directionsScroll = $0 ? true : nil; st.wrappedValue = v }))
                     .help("Pushing up or down scrolls smoothly, faster the further it's pushed; left and right stay set on their own below.")
@@ -828,7 +840,9 @@ struct ControllerProfileEditor: View {
                 if profile.layers.count > 1 { copyStickMenu(s).font(.callout) }
             }
         } footer: {
-            if st.wrappedValue.mode == .flick {
+            if st.wrappedValue.mode == .driving {
+                Text("Left and right steer with the left stick; push up for the right trigger (throttle) and down for the left trigger (brake or reverse), each in proportion. Steering and throttle have dead zones of their own, so steering never touches the throttle. The real triggers still work too.").font(.caption).foregroundStyle(.secondary)
+            } else if st.wrappedValue.mode == .flick {
                 Text("Push the stick to the edge to turn to face that way; rotate it around the edge to keep turning. Pairs well with gyro aim.").font(.caption).foregroundStyle(.secondary)
             } else if st.wrappedValue.mode == .directions {
                 Text(st.wrappedValue.directionsScroll == true ? "Up and down scroll; left and right each work like a button (a key, a mouse button, tap and hold, layers…) while the stick is pushed mostly sideways." : "Each direction works like a button: a key, a mouse button, a controller button, scrolling, tap and hold, layers… Diagonals press both.").font(.caption).foregroundStyle(.secondary)
@@ -882,6 +896,14 @@ struct ControllerProfileEditor: View {
             inputEditor(PadProfiles.Input.stickRing(s))
         } header: { Text("Outer Ring") } footer: {
             Text("Something extra while the stick is pushed near its edge, on top of what it already does: walk, and hold Shift to run at the edge.").font(.caption).foregroundStyle(.secondary)
+        }
+        Section {
+            ForEach(PadProfiles.Input.stickFlicks(s), id: \.self) { f in
+                LabeledContent(["Flick up", "Flick down", "Flick left", "Flick right"][PadProfiles.Input.stickFlicks(s).firstIndex(of: f) ?? 0]) { EmptyView() }
+                inputEditor(f)
+            }
+        } header: { Text("Flicks") } footer: {
+            Text("A quick flick out to the edge and straight back (within a quarter of a second) taps what's set for that direction, on top of what the stick already does. Pushing and holding isn't a flick. Nothing is worked out while no flick is set.").font(.caption).foregroundStyle(.secondary)
         }
         Section {
             BindingEditor(binding: bindingFor(s == 0 ? .ls : .rs), input: s == 0 ? .ls : .rs, family: family,
@@ -1067,11 +1089,25 @@ struct ControllerProfileEditor: View {
                 slider("Release distance", Binding(get: { t.wrappedValue.releaseDistance ?? 0.08 }, set: { t.wrappedValue.releaseDistance = $0 }), 0.02...0.3, "%.0f%%", scale: 100, info: "After the first press, ease off by this much to release, then pull by this much to press again without returning to rest.")
             }
             slider("Full pull at", t.full, 0.5...1, "%.0f%%", scale: 100, info: "When \(PadProfiles.Input.ltfull.title(family)) and \(PadProfiles.Input.rtfull.title(family)) count: a second action at the end of the pull.")
+            Toggle("Mid pull (a third stage)", isOn: Binding(get: { t.wrappedValue.mid != nil }, set: { t.wrappedValue.mid = $0 ? min(max(0.6, t.wrappedValue.soft + 0.05), t.wrappedValue.full - 0.05) : nil }))
+                .help("Adds \(PadProfiles.Input.ltmid.title(family)) and \(PadProfiles.Input.rtmid.title(family)): held while a trigger is pulled past its middle point, between the soft and full pulls.")
+            if let mid = t.wrappedValue.mid {
+                slider("Mid pull at", Binding(get: { mid }, set: { t.wrappedValue.mid = $0 }), 0.1...0.95, "%.0f%%", scale: 100,
+                       info: "How far a trigger is pulled for its mid pull. It lets go a little below this, so it doesn't flicker there.")
+            }
         } header: {
             InspectorTitle(title: "Trigger Pull", subtitle: nil, symbol: "r2.button.roundedtop.horizontal")
         } footer: {
             if layerIndex > 0 { Text("Trigger pull is set once for the whole profile: changing it here changes it in every layer.").font(.caption).foregroundStyle(.orange) }
             Text("A trigger with nothing set stays a trigger. Set \(PadProfiles.Input.rt.title(family)) and \(PadProfiles.Input.rtfull.title(family)) to different things for a two-stage trigger.").font(.caption).foregroundStyle(.secondary)
+        }
+        if t.wrappedValue.mid != nil {
+            Section("Mid Pull") {
+                LabeledContent(PadProfiles.Input.ltmid.title(family)) { EmptyView() }
+                inputEditor(.ltmid)
+                LabeledContent(PadProfiles.Input.rtmid.title(family)) { EmptyView() }
+                inputEditor(.rtmid)
+            }
         }
         Section {
             slider("Dead zone", Binding(get: { t.wrappedValue.analogDeadzone ?? 0 }, set: { t.wrappedValue.analogDeadzone = $0 < 0.005 ? nil : $0 }), 0...0.5, "%.0f%%", scale: 100,
@@ -1085,6 +1121,7 @@ struct ControllerProfileEditor: View {
         } footer: {
             Text("How far the game sees the trigger pulled, when it stays a trigger (left as itself, or set to a trigger). Keys and buttons set on the trigger aren't affected. No added delay.").font(.caption).foregroundStyle(.secondary)
         }
+        adaptiveTriggerSections
     }
 
     /// Left/right and up/down speed as percentages of the main setting.
@@ -1452,9 +1489,31 @@ struct OutputMenu: View {
             Menu("On-screen menu") { ForEach(extras.menus, id: \.0) { m in Button(m.1) { pick(.menu(m.0)) } } }
         }
         Button("On-screen keyboard") { pick(.keyboard) }
-        Button("Show mappings on the overlay") { pick(.overlayMappings) }
+        Menu("3D Overlay") {
+            Button("Show/hide the overlay") { pick(.overlayShowHide) }
+                .help("Each press hides the 3D overlay or shows it again, over games, in streams and in its own window.")
+            Divider()
+            Button("Mappings while held") { pick(.overlayMappingsHold) }
+                .help("Writes what each button does on the overlay's controller while this is held. If the overlay is hidden, it shows while the mappings do.")
+            Button("Mappings on/off") { pick(.overlayMappingsToggle) }
+                .help("Each press writes what each button does on the overlay's controller, or takes it away.")
+            Divider()
+            Button("Next style") { pick(.overlayNextStyle) }
+                .help("Switches to the next style saved in 3D Overlay.")
+            Button("Recentre") { pick(.overlayRecenter) }
+                .help("The way you hold the controller now becomes level and facing the front on the overlay.")
+        }
         Button("Recenter head motion") { pick(.recenterHead) }
         Button("Precise head motion while held") { pick(.headPrecision) }
+        Menu("Routine") {
+            if extras.routines.isEmpty {
+                Text("No routines yet: make one in Controls → Routines")
+            }
+            ForEach(extras.routines, id: \.0) { r in
+                Button(r.1) { pick(.routine(r.0)) }
+                    .help("Each press starts “\(r.1)”, or stops it while it runs. Escape stops it too.")
+            }
+        }
         if !layers.isEmpty {
             Menu("Layer") {
                 ForEach(layers, id: \.self) { n in
@@ -1780,6 +1839,76 @@ struct WheelLiveBar: View {
                 }
             } else {
                 Text("Turn the controller to see the wheel here while this profile is mapping it.").font(.caption).foregroundStyle(.secondary)
+            }
+        }
+    }
+}
+
+
+// MARK: - DualSense adaptive triggers
+
+extension ControllerProfileEditor {
+    /// The profile's adaptive triggers, or this layer's own (a layer starts from the profile's when first changed).
+    private var adaptiveBinding: Binding<PadAdaptiveTriggers> {
+        Binding(get: { (layerIndex > 0 ? profile.layers[layerIndex].adaptiveTriggers : nil) ?? profile.adaptiveTriggers ?? PadAdaptiveTriggers() },
+                set: { v in
+                    if layerIndex > 0 { profile.layers[layerIndex].adaptiveTriggers = v }
+                    else { profile.adaptiveTriggers = v.isOff ? nil : v }
+                })
+    }
+
+    @ViewBuilder var adaptiveTriggerSections: some View {
+        let t = adaptiveBinding
+        Section {
+            adaptiveTriggerEditor("L2", Binding(get: { t.wrappedValue.left }, set: { t.wrappedValue.left = $0 }))
+        } header: {
+            InspectorTitle(title: "Adaptive Triggers", subtitle: "DualSense and DualSense Edge", symbol: "l2.button.roundedtop.horizontal")
+        } footer: {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("How L2 and R2 feel while this profile\(layerIndex > 0 ? "'s \(layerName) layer is on" : " is in use"), in games and on the Mac. A game that sets its own effects (through DSX, or a stream's host) takes over while it does.")
+                if layerIndex > 0 {
+                    if profile.layers[layerIndex].adaptiveTriggers != nil {
+                        Button("Use the Profile's Triggers in This Layer") { profile.layers[layerIndex].adaptiveTriggers = nil }.buttonStyle(.link)
+                    } else {
+                        Text("This layer uses the profile's triggers; changing them here gives it its own.")
+                    }
+                }
+            }
+            .font(.caption).foregroundStyle(.secondary)
+        }
+        Section {
+            adaptiveTriggerEditor("R2", Binding(get: { t.wrappedValue.right }, set: { t.wrappedValue.right = $0 }))
+        }
+    }
+
+    @ViewBuilder func adaptiveTriggerEditor(_ name: String, _ t: Binding<PadAdaptiveTrigger>) -> some View {
+        Picker(name, selection: Binding(get: { t.wrappedValue.mode }, set: { t.wrappedValue.mode = $0 })) {
+            ForEach(PadAdaptiveTrigger.Mode.allCases, id: \.self) { Text($0.title).tag($0) }
+        }
+        let m = t.wrappedValue.mode
+        if m.usesStart {
+            slider(m == .wall ? "Wall starts at" : "Starts at", Binding(get: { t.wrappedValue.start }, set: { t.wrappedValue.start = $0 }), 0...0.9, "%.0f%%", scale: 100,
+                   info: "How far along the pull the effect begins (0% released).")
+        }
+        if m.usesEnd {
+            slider("Gives way at", Binding(get: { t.wrappedValue.end }, set: { t.wrappedValue.end = $0 }), 0.1...1, "%.0f%%", scale: 100,
+                   info: "Where the wall breaks and the trigger goes on freely, like a gun's trigger.")
+        }
+        if m.usesStrength {
+            slider(m.usesFrequency ? "Strength" : "Resistance", Binding(get: { t.wrappedValue.strength }, set: { t.wrappedValue.strength = $0 }), 0.05...1, "%.0f%%", scale: 100)
+        }
+        if m.usesFrequency {
+            slider("Speed", Binding(get: { t.wrappedValue.frequency }, set: { t.wrappedValue.frequency = $0 }), 0.01...1, "%.0f%%", scale: 100,
+                   info: m == .gallop ? "Slow, rhythmic pulses." : m == .machineGun ? "A fast rattle." : "How fast it vibrates.")
+        }
+        if m == .zones {
+            DisclosureGroup("Resistance in each zone") {
+                ForEach(0..<10, id: \.self) { z in
+                    slider("Zone \(z + 1)\(z == 0 ? " (released)" : z == 9 ? " (fully pulled)" : "")",
+                           Binding(get: { t.wrappedValue.zones.indices.contains(z) ? t.wrappedValue.zones[z] : 0 },
+                                   set: { v in var x = t.wrappedValue; while x.zones.count < 10 { x.zones.append(0) }; x.zones[z] = v; t.wrappedValue = x }),
+                           0...1, "%.0f%%", scale: 100)
+                }
             }
         }
     }

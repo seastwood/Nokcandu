@@ -1,6 +1,6 @@
 # Controller overlay
 
-Controls → Controller Settings → **Controller overlay** (November 19, 2026): a 3D controller showing the buttons,
+Controls → **3D Overlay** (its own page since December 9, 2026; first added November 19, 2026 under Controller Settings): a 3D controller showing the buttons,
 sticks, triggers and trackpads as they're used, turning with the gyro. For streaming or recording.
 
 - **Show**: *Over games and streams*, a click-through panel above everything (full-screen games and streams too),
@@ -19,6 +19,29 @@ sticks, triggers and trackpads as they're used, turning with the gyro. For strea
   (`ControllerOverlaySettings.Model.forName`, Xbox's for anything unknown). Gravity's sign differs between sources:
   one that reads up as negative at first is turned round. Settings saved by the first version (only "steam2015")
   become *The controller in use*.
+
+## Profile buttons (December 9, 2026)
+
+A controller profile's **Add → 3D Overlay** menu holds every overlay action:
+
+| Action | Token | What it does |
+|---|---|---|
+| Show/hide the overlay | `overlayshow` | Each press hides the overlay or brings it back. Over the screen the panel is ordered out and SceneKit paused; in a full-screen stream the overlay is removed from the frame pipeline (no per-frame cost while hidden); in its own window only the controller disappears, so a capture source keeps its window. Not saved: switching the overlay off and on, or relaunching, shows it again. |
+| Mappings while held | `overlaymapshold` | Mappings shown while held, whatever **Show mappings** is set to; with *Always*, it zooms instead. Also shows a hidden overlay while held. |
+| Mappings on/off | `overlaymapstoggle` | Each press shows or hides the mappings (zoom toggle with *Always*). |
+| Next style | `overlaystyle` | Default, then each saved style, round again. |
+| Recentre | `overlayrecenter` | Same as the Recentre button and the Back+Start hold. |
+
+The original `overlay` token ("Show mappings on the overlay") still works as before and follows **Show mappings**;
+it is no longer offered in the menu. **Show mappings** now offers *Off* and *Always*; the older *While held* and *On
+and off* choices appear only while selected. The pad engine reports these actions through `sink.menu` ids 246–250.
+Profiles saved with them read as *Nothing* in older versions (lenient decoding).
+
+## Saved styles
+
+**Styles** keeps named looks (size, opacity, view angle, colours, gradients, background) under the
+`controllerOverlayStyles` default, at most 50. *Default* is built in. A style is in use when the current look equals it
+exactly; any change shows as unsaved. Copy Style / Paste Style still exchange a style as text.
 
 ## How it's built
 

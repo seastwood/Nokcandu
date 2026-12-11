@@ -247,6 +247,59 @@ public struct ControllerOverlaySettings: Codable, Equatable, Sendable {
     }
 }
 
+/// A look for the overlay saved under a name (3D Overlay → Styles), to switch to from the settings or with a button
+/// set to "Next overlay style".
+public struct ControllerOverlaySavedStyle: Codable, Equatable, Identifiable, Sendable {
+    public var id: String
+    public var name: String
+    public var style: ControllerOverlaySettings.Style
+    public init(id: String = UUID().uuidString, name: String, style: ControllerOverlaySettings.Style) {
+        self.id = id; self.name = name; self.style = style
+    }
+}
+
+/// The saved styles: kept apart from the overlay's settings, at most `limit` of them.
+public enum ControllerOverlayStyles {
+    public static let key = "controllerOverlayStyles"
+    public static let limit = 50
+    /// The built-in look, always first and never saved or deleted.
+    public static let defaultName = "Default"
+    public static var defaultStyle: ControllerOverlaySettings.Style { ControllerOverlaySettings().style }
+
+    public static func load(_ defaults: UserDefaults = .standard) -> [ControllerOverlaySavedStyle] {
+        guard let data = defaults.data(forKey: key), let list = try? JSONDecoder().decode([ControllerOverlaySavedStyle].self, from: data) else { return [] }
+        return Array(list.prefix(limit))
+    }
+    public static func save(_ list: [ControllerOverlaySavedStyle], _ defaults: UserDefaults = .standard) {
+        if let data = try? JSONEncoder().encode(Array(list.prefix(limit))) { defaults.set(data, forKey: key) }
+    }
+
+    /// The name of the style the overlay has now: a saved one's, "Default", or nil when it matches none.
+    public static func name(of current: ControllerOverlaySettings.Style, in saved: [ControllerOverlaySavedStyle]) -> String? {
+        if let s = saved.first(where: { $0.style == current }) { return s.name }
+        return current == defaultStyle ? defaultName : nil
+    }
+
+    /// The style after the current one, going round Default and then each saved style; from the start when the
+    /// current look matches none of them.
+    public static func next(after current: ControllerOverlaySettings.Style, in saved: [ControllerOverlaySavedStyle]) -> (name: String, style: ControllerOverlaySettings.Style) {
+        let all = [(defaultName, defaultStyle)] + saved.map { ($0.name, $0.style) }
+        // The last match: Default and a saved style can look the same, and going round should still move on.
+        guard let i = all.lastIndex(where: { $0.1 == current }) else { return all.count > 1 ? all[1] : all[0] }
+        return all[(i + 1) % all.count]
+    }
+
+    /// A name not already used ("Neon", "Neon 2", …).
+    public static func uniqueName(_ wanted: String, in saved: [ControllerOverlaySavedStyle]) -> String {
+        let base = wanted.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Style" : wanted.trimmingCharacters(in: .whitespacesAndNewlines)
+        let taken = Set(saved.map { $0.name.lowercased() } + [defaultName.lowercased()])
+        if !taken.contains(base.lowercased()) { return base }
+        var n = 2
+        while taken.contains("\(base) \(n)".lowercased()) { n += 1 }
+        return "\(base) \(n)"
+    }
+}
+
 /// What the overlay draws: one moment of a controller.
 public struct ControllerOverlayInput: Equatable, Sendable {
     public var buttons: Set<PadProfiles.Input> = []

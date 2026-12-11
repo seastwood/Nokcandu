@@ -503,3 +503,22 @@ private struct FocusWhilePlayingRow: View {
         missing = [FocusWhilePlaying.startName, FocusWhilePlaying.stopName].filter { !names.contains($0) }
     }
 }
+
+
+/// Controls → Controller Settings: the DSX bridge for Windows game mods.
+struct DSXBridgeSettings: View {
+    @ObservedObject private var effects = DualSenseEffects.shared
+    var body: some View {
+        Section("DualSense Effects from Game Mods (DSX, experimental)") {
+            Toggle("Play DSX effects on the DualSense", isOn: Binding(get: { effects.bridgeOn }, set: { effects.bridgeOn = $0 }))
+            if effects.bridgeOn {
+                LabeledContent("Status") {
+                    Text(effects.bridgeStatus + (effects.lastMessage.map { " · last effect \($0.formatted(.relative(presentation: .named)))" } ?? ""))
+                        .foregroundStyle(effects.bridgeStatus.hasPrefix("Listening") ? Color.secondary : Color.orange)
+                }
+            }
+            Text("Many Windows game mods (Cyberpunk 2077, Red Dead Redemption 2, GTA V, Skyrim, Forza and more) give the DualSense adaptive triggers, light-bar colours and rumble through DSX (DualSenseX). With this on, Nokcandu takes their place: it listens on this Mac only (127.0.0.1, UDP port 6969, as DSX does) and plays what it can on your DualSense. Experimental: mods differ in what they send, and few have been tried with it. Adaptive triggers become the nearest standard effect; DSX's raw custom values aren't supported. While a mod sends effects they replace the profile's; 10 seconds after it stops, the profile's come back. Off by default.")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+    }
+}

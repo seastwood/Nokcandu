@@ -68,3 +68,48 @@ public enum StreamAdaptiveTrigger: Equatable {
         }
     }
 }
+
+extension StreamAdaptiveTrigger {
+    /// The controller's raw effect bytes for this effect (type then ten parameter bytes), for a DualSense Nokcandu
+    /// reads itself (taken from macOS), where GameController can't reach it. The inverse of `decode` for the
+    /// zoned effects; the single-start forms are written as the zoned effect they amount to.
+    public var rawEffect: [UInt8] {
+        let n = Self.zones
+        func level(_ v: Float) -> Int { v.isFinite ? Int((min(1, max(0, v)) * 8).rounded()) : 0 }
+        func zone(_ v: Float) -> Int { v.isFinite ? Int((min(1, max(0, v)) * Float(n - 1)).rounded()) : 0 }
+        /// Ten levels 0…8 as active-zone bits and 3-bit (level − 1) values.
+        func zoned(_ type: UInt8, _ levels: [Int], frequency: UInt8 = 0) -> [UInt8] {
+            var active = 0, packed = 0
+            for (z, l) in levels.prefix(n).enumerated() where l > 0 { active |= 1 << z; packed |= (l - 1) << (3 * z) }
+            guard active != 0 else { return Self.off.rawEffect }
+            var r = [UInt8](repeating: 0, count: 1 + Self.payloadSize)
+            r[0] = type; r[1] = UInt8(active & 0xFF); r[2] = UInt8(active >> 8)
+            for i in 0..<4 { r[3 + i] = UInt8((packed >> (8 * i)) & 0xFF) }
+            if type == 0x26 { r[9] = frequency }
+            return r
+        }
+        func hz(_ f: Float) -> UInt8 { UInt8(max(1, min(255, Int(((f.isFinite ? f : 0) * 255).rounded())))) }
+        switch self {
+        case .off:
+            return [0x05] + [UInt8](repeating: 0, count: Self.payloadSize)
+        case .feedback(let z):
+            return zoned(0x21, z.map(level))
+        case .feedbackFrom(let start, let strength):
+            let s = zone(start), l = level(strength)
+            return zoned(0x21, (0..<n).map { $0 >= s ? l : 0 })
+        case .weapon(let start, let end, let strength):
+            let l = level(strength)
+            guard l > 0 else { return Self.off.rawEffect }
+            let a = max(2, min(7, zone(start))), b = max(a + 1, min(8, zone(end)))
+            let bits = (1 << a) | (1 << b)
+            var r = [UInt8](repeating: 0, count: 1 + Self.payloadSize)
+            r[0] = 0x25; r[1] = UInt8(bits & 0xFF); r[2] = UInt8(bits >> 8); r[3] = UInt8(l - 1)
+            return r
+        case .vibration(let z, let f):
+            return zoned(0x26, z.map(level), frequency: hz(f))
+        case .vibrationFrom(let start, let amplitude, let f):
+            let s = zone(start), l = level(amplitude)
+            return zoned(0x26, (0..<n).map { $0 >= s ? l : 0 }, frequency: hz(f))
+        }
+    }
+}

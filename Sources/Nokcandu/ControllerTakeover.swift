@@ -242,6 +242,10 @@ final class ControllerTakeover {
                 ControllerLog.add("Controller takeover: \(kind.name) " + (p.reports == 0 ? "still sends nothing; unplug and reconnect it, or turn off taking controllers in Controller Settings" : "is sending again"))
             }
         }
+        // A DualSense gets the adaptive-trigger effects in use once its start-up is through.
+        if kind == .ps5 {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { DualSenseEffects.shared.resync() }
+        }
         owned.insert(id)
         ownedKinds.formUnion(kind.gameControllerCategories)
         ControllerLog.add("Controller takeover: \(kind.name) (\(bluetooth ? "Bluetooth" : "USB")) taken from macOS")
@@ -280,7 +284,17 @@ final class ControllerTakeover {
         if rumbleEnds[id] != nil, pads[id]?.twin == false, var q = pads[id] {
             HIDOutput.send(q.decoder.rumble(low: 0, high: 0), to: q.device); pads[id] = q
         }
+        // Triggers back to normal before macOS has it again: its own driver doesn't reset them.
+        if let sent = triggersSent[id], sent != [Self.offEffect, Self.offEffect], var q = pads[id], !q.twin,
+           let r = q.decoder.triggers(left: Self.offEffect, right: Self.offEffect) {
+            HIDOutput.send(r, to: q.device); pads[id] = q
+        }
+        triggersSent[id] = nil
         guard let p = pads.removeValue(forKey: id) else { return }
+        // Handed back: macOS's copy gets the effects in use through GameController once it has it again.
+        if p.decoder.kind == .ps5, !p.twin {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { DualSenseEffects.shared.resync() }
+        }
         // Handed back. If macOS's controller support hasn't picked it up again shortly after, it goes back to the
         // simple reports it started in, so whatever reads it by its HID description gets real presses, not the full
         // reports Nokcandu set up read as random ones. One macOS has is left as macOS set it.
@@ -418,6 +432,33 @@ final class ControllerTakeover {
         let r = p.decoder.rumble(low: strength, high: strength)
         pads[id] = p
         HIDOutput.send(r, to: p.device)
+    }
+
+    // MARK: DualSense adaptive triggers
+
+    /// GameController can't set the triggers of a DualSense taken from macOS, so Nokcandu writes them in its
+    /// output reports. What every taken-over DualSense should have, as raw effects (left, right).
+    private var triggerEffects: [[UInt8]] = [offEffect, offEffect]
+    private var triggersSent: [UInt64: [[UInt8]]] = [:]
+    static let offEffect = StreamAdaptiveTrigger.off.rawEffect
+    /// Whether a DualSense is taken over now (its triggers are set here, not through GameController).
+    var hasDualSense: Bool { pads.values.contains { $0.decoder.kind == .ps5 && !$0.twin } }
+
+    /// Sets the adaptive triggers of every DualSense taken over (raw effects, type then ten bytes; nil: normal).
+    func setDualSenseTriggers(left: [UInt8]?, right: [UInt8]?) {
+        triggerEffects = [left ?? Self.offEffect, right ?? Self.offEffect]
+        for (id, p) in pads where p.decoder.kind == .ps5 { sendTriggers(id) }
+    }
+
+    private func sendTriggers(_ id: UInt64) {
+        guard var p = pads[id], !p.twin, p.decoder.kind == .ps5 else { return }
+        let want = triggerEffects
+        // Never set (normal since it connected) and still normal: nothing to send.
+        guard triggersSent[id] != want, triggersSent[id] != nil || want != [Self.offEffect, Self.offEffect],
+              let r = p.decoder.triggers(left: want[0], right: want[1]) else { return }
+        pads[id] = p
+        HIDOutput.send(r, to: p.device)
+        triggersSent[id] = want
     }
 
     private var steamNoteLogged = false

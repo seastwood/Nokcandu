@@ -404,7 +404,8 @@ struct StreamProfileEditor: View {
     }
 
     private static let resolutions: [(String, Int, Int)] = [("720p", 1280, 720), ("1080p", 1920, 1080), ("1440p", 2560, 1440), ("4K", 3840, 2160),
-                                                            ("1080p ultrawide", 2560, 1080), ("1440p ultrawide", 3440, 1440), ("16:10 1200p", 1920, 1200), ("16:10 1600p", 2560, 1600)]
+                                                            ("1080p ultrawide", 2560, 1080), ("1440p ultrawide", 3440, 1440), ("16:10 800p", 1280, 800), ("16:10 900p", 1440, 900),
+                                                            ("16:10 1050p", 1680, 1050), ("16:10 1200p", 1920, 1200), ("16:10 1600p", 2560, 1600)]
 
     private var videoSection: some View {
         SettingsSection(title: "Picture") {
@@ -501,6 +502,9 @@ struct StreamProfileEditor: View {
                 variableRefreshRow
 
             }
+            StreamScalingRow(video: $profile.video)
+            StreamUpscalingRow(video: $profile.video)
+            StreamFrameGenerationRow(video: $profile.video)
             SettingRow(title: "Frame pacing", info: "Lowest latency shows each frame the moment it's decoded. Balanced waits for the display's next refresh. Smoothest holds a frame in reserve to hide network hiccups, adding about one frame of delay.") {
                 Picker("Frame pacing", selection: $profile.video.pacing) { ForEach(StreamProfile.Video.Pacing.allCases, id: \.self) { Text($0.title).tag($0) } }
                     .labelsHidden().frame(maxWidth: 180)
@@ -1038,6 +1042,63 @@ enum StreamPictureExtras {
         case 0: ""
         case 1: items[0]
         default: items.dropLast().joined(separator: ", ") + " and " + items.last!
+        }
+    }
+}
+
+/// Stream profile → Picture: optional MetalFX upscaling, for Moonlight and PlayStation streams alike. Shown greyed out
+/// with the reason where it can't be used.
+struct StreamUpscalingRow: View {
+    @Binding var video: StreamProfile.Video
+    private static let available = StreamMetalRenderer.upscalingAvailable
+
+    var body: some View {
+        let usable = Self.available && video.renderer == .metal
+        SettingToggle(title: "Upscaling (MetalFX)",
+                      info: "MetalFX's spatial scaler sharpens a stream sent at a lower resolution than your window or screen (for example 1080p shown at 2560×1600), instead of plain stretching. Off by default: at the window's own resolution there's nothing to upscale and it isn't used. It adds a little GPU time per frame (shown in the statistics) and no waiting, and applies at once during a stream. Useful to save bandwidth or decoding with a lower stream resolution.",
+                      isOn: $video.upscaling)
+            .disabled(!usable && !video.upscaling)
+            .opacity(usable ? 1 : 0.55)
+        if !Self.available {
+            SettingNote("This Mac's GPU doesn't have MetalFX's spatial scaler.")
+        } else if video.renderer != .metal {
+            SettingNote("Needs the Metal renderer.")
+        }
+    }
+}
+
+/// Stream profile → Picture: how a picture of another shape than the screen is shown (Moonlight and PlayStation).
+struct StreamScalingRow: View {
+    @Binding var video: StreamProfile.Video
+    var body: some View {
+        SettingRow(title: "Picture shape", info: "When the stream's shape differs from your screen or window (a 16:9 stream on a 16:10 MacBook screen, say): keep its shape with black bars, fill the screen and trim the edges that don't fit, or stretch it to the screen. A resolution with your screen's shape fills it exactly whichever you choose. It applies at once during a stream and adds no delay.") {
+            Picker("Picture shape", selection: $video.scaling) {
+                ForEach(StreamProfile.Video.Scaling.allCases, id: \.self) { Text($0.title).tag($0) }
+            }
+            .labelsHidden().frame(maxWidth: 260)
+        }
+    }
+}
+
+/// Stream profile → Picture: frame generation (Apple's low-latency frame interpolation), off by default, with its
+/// latency cost spelled out. Greyed out with the reason where it can't be used.
+struct StreamFrameGenerationRow: View {
+    @Binding var video: StreamProfile.Video
+    private static let available = StreamFrameGenerator.available
+
+    var body: some View {
+        let usable = Self.available && video.renderer == .metal
+        SettingToggle(title: "Frame generation (Apple frame interpolation)",
+                      info: "Makes a frame between each two the host sends, so the screen shows twice as many: smoother motion, for example a 60 fps stream shown at 120 on a 120 Hz screen. A made-up frame can only be made once the next real frame has arrived, so everything you see is about half a frame later (about 8 ms at 60 fps, 4 ms at 120 fps) plus the time to make it. Generated frames can show smearing around fast motion and on-screen text. Off by default; not for competitive play. Uses Apple's low-latency frame interpolation (VideoToolbox, macOS 26). Applies at once during a stream.",
+                      isOn: $video.interpolation)
+            .disabled(!usable && !video.interpolation)
+            .opacity(usable ? 1 : 0.55)
+        if !Self.available {
+            SettingNote("Needs macOS 26 on a Mac that supports Apple's frame interpolation.")
+        } else if video.renderer != .metal {
+            SettingNote("Needs the Metal renderer.")
+        } else if video.interpolation {
+            SettingNote("Adds about half a frame of latency (\(String(format: "%.0f", 500.0 / Double(max(1, video.fps)))) ms at \(video.fps) fps) plus processing time. It helps most when the stream's frame rate is below your screen's.", warning: true)
         }
     }
 }

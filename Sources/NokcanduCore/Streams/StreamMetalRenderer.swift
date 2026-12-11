@@ -5,6 +5,7 @@
 import CoreVideo
 import Foundation
 import Metal
+import MetalFX
 import QuartzCore
 import os
 
@@ -53,7 +54,38 @@ public final class StreamMetalRenderer: @unchecked Sendable {
     private var display: CGColorSpace?
     private var params = [Float](repeating: 0, count: 36)
     private var pipelines: [MTLPixelFormat: MTLRenderPipelineState] = [:]
+    private var copyPipelines: [MTLPixelFormat: MTLRenderPipelineState] = [:]
     private var failures = 0, failed = false
+
+    // MARK: MetalFX upscaling
+
+    /// MetalFX's spatial scaler sharpens a stream smaller than the window up to the window's size (off unless the
+    /// stream profile turns it on). Only used when the picture is shown at least 5% larger than it's sent: at the
+    /// same size there's nothing to gain. It costs a little GPU time per frame (statistics → GPU time) and no
+    /// waiting: the frame is converted at its own size, scaled, then drawn as usual, all in one command buffer.
+    public var upscaling: Bool {
+        get { os_unfair_lock_lock(&lock); defer { os_unfair_lock_unlock(&lock) }; return upscalingWanted }
+        set { os_unfair_lock_lock(&lock); upscalingWanted = newValue; os_unfair_lock_unlock(&lock) }
+    }
+    private var upscalingWanted = false   // guarded by `lock`
+    /// How a picture of another shape is placed: whole with black bars, filling with the edges trimmed, or stretched.
+    public var pictureShape: StreamProfile.Video.Scaling {
+        get { os_unfair_lock_lock(&lock); defer { os_unfair_lock_unlock(&lock) }; return scalingMode }
+        set { os_unfair_lock_lock(&lock); scalingMode = newValue; os_unfair_lock_unlock(&lock) }
+    }
+    private var scalingMode: StreamProfile.Video.Scaling = .fit   // guarded by `lock`
+    /// Whether the Mac's preferred GPU has MetalFX's spatial scaler (for settings, before a stream starts).
+    public static var upscalingAvailable: Bool { preferredDevice().map { MTLFXSpatialScalerDescriptor.supportsDevice($0) } ?? false }
+    /// Whether this Mac's GPU has MetalFX's spatial scaler.
+    public var upscalingSupported: Bool { MTLFXSpatialScalerDescriptor.supportsDevice(device) }
+    /// Render queue: the scaler and its textures for the current sizes.
+    private struct Scaling { let scaler: MTLFXSpatialScaler; let input: MTLTexture; let output: MTLTexture; let key: [Int] }
+    private var scaling: Scaling?
+    private var scalingNoted: [Int]?
+    /// The intermediate format, by what the screen shows: 8-bit for an 8-bit (SDR) frame, as precise as the screen
+    /// and half the memory traffic (on Apple silicon's shared memory, bandwidth is the cost); 16-bit float for
+    /// 10-bit HDR, which keeps its precision.
+    static func scalingFormat(for target: MTLPixelFormat) -> MTLPixelFormat { target == .bgra8Unorm ? .bgra8Unorm : .rgba16Float }
 
     /// A frame was drawn and handed to the display (render queue), and the time it was actually shown (Metal's
     /// presented handler: CACurrentMediaTime of the display update).
@@ -239,6 +271,8 @@ public final class StreamMetalRenderer: @unchecked Sendable {
     /// The screen's top refresh rate: V-sync on asks for it (a ProMotion or other variable-rate screen otherwise
     /// may run slower).
     private var refreshRate: Float?
+    /// Any thread: the display's refresh rate as last set (nil: not known yet).
+    public var displayRefreshRate: Float? { os_unfair_lock_lock(&lock); defer { os_unfair_lock_unlock(&lock) }; return refreshRate }
     public func setRefreshRate(_ hz: Float) {
         guard hz > 0 else { return }
         os_unfair_lock_lock(&lock); refreshRate = hz; let l = link; os_unfair_lock_unlock(&lock)
@@ -314,7 +348,8 @@ public final class StreamMetalRenderer: @unchecked Sendable {
         }
         failures = 0
         guard let drawable = given ?? layer.nextDrawable(), let buffer = commandQueue.makeCommandBuffer() else { return }
-        guard let encoder = encode(image, luma: luma, chroma: chroma, pipeline: pipeline, into: drawable.texture, buffer: buffer) else { return }
+        guard let encoder = encodeUpscaled(image, luma: luma, chroma: chroma, into: drawable.texture, buffer: buffer)
+                ?? encode(image, luma: luma, chroma: chroma, pipeline: pipeline, into: drawable.texture, buffer: buffer) else { return }
         os_unfair_lock_lock(&lock); let over = overlays; os_unfair_lock_unlock(&lock)
         for o in over { o.draw(encoder, drawable.texture) }
         encoder.endEncoding()
@@ -386,23 +421,8 @@ public final class StreamMetalRenderer: @unchecked Sendable {
         pass.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 1)
         pass.colorAttachments[0].storeAction = .store
         guard let encoder = buffer.makeRenderCommandEncoder(descriptor: pass) else { return nil }
-        let size = CGSize(width: CVPixelBufferGetWidth(image), height: CVPixelBufferGetHeight(image))
-        var clean = CVImageBufferGetCleanRect(image)
-        if clean.width <= 0 || clean.height <= 0 { clean = CGRect(origin: .zero, size: size) }
-        os_unfair_lock_lock(&lock); let inset = min(Double(topInset), Double(target.height) / 2); os_unfair_lock_unlock(&lock)
-        // Fitted inside the area below `inset`, then mapped back to the whole target's coordinates.
-        let area = Double(target.height) - inset, share = Float(area / Double(target.height))
-        var r = StreamColorConversion.fit(width: clean.width, height: clean.height, in: Double(target.width), area)
-        r.y = -1 + (r.y + 1) * share; r.h *= share
-        let u0 = Float(clean.minX / size.width), u1 = Float(clean.maxX / size.width)
-        let v0 = Float(clean.minY / size.height), v1 = Float(clean.maxY / size.height)
-        // x, y, z, w, u, v and padding: the shader's Vertex (float4 + float2, 32 bytes).
-        var vertices: [Float] = [
-            r.x, r.y, 0, 1, u0, v1, 0, 0,
-            r.x, r.y + r.h, 0, 1, u0, v0, 0, 0,
-            r.x + r.w, r.y, 0, 1, u1, v1, 0, 0,
-            r.x + r.w, r.y + r.h, 0, 1, u1, v0, 0, 0,
-        ]
+        let p = placement(image, in: target)
+        var vertices = Self.quad(p.rect, u: p.u, v: p.v)
         encoder.setRenderPipelineState(pipeline)
         encoder.setVertexBytes(&vertices, length: vertices.count * MemoryLayout<Float>.size, index: 0)
         encoder.setFragmentBytes(&params, length: params.count * MemoryLayout<Float>.size, index: 0)
@@ -410,6 +430,130 @@ public final class StreamMetalRenderer: @unchecked Sendable {
         encoder.setFragmentTexture(chroma, index: 1)
         encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
         return encoder
+    }
+
+    /// Where the picture goes in `target` (normalised device coordinates) and the part of the frame shown (texture
+    /// coordinates): the clean aperture, fitted below the top inset, keeping its shape.
+    private func placement(_ image: CVPixelBuffer, in target: MTLTexture) -> (rect: (x: Float, y: Float, w: Float, h: Float), u: (Float, Float), v: (Float, Float), clean: CGRect) {
+        let size = CGSize(width: CVPixelBufferGetWidth(image), height: CVPixelBufferGetHeight(image))
+        var clean = CVImageBufferGetCleanRect(image)
+        if clean.width <= 0 || clean.height <= 0 { clean = CGRect(origin: .zero, size: size) }
+        os_unfair_lock_lock(&lock); let inset = min(Double(topInset), Double(target.height) / 2), mode = scalingMode; os_unfair_lock_unlock(&lock)
+        // Placed inside the area below `inset`, then mapped back to the whole target's coordinates.
+        let area = Double(target.height) - inset, share = Float(area / Double(target.height))
+        var r: (x: Float, y: Float, w: Float, h: Float)
+        // Fill: the part of the picture with the area's shape, from its middle (`shown`, in the picture's pixels).
+        var shown = clean
+        switch mode {
+        case .fit: r = StreamColorConversion.fit(width: clean.width, height: clean.height, in: Double(target.width), area)
+        case .stretch: r = (-1, -1, 2, 2)
+        case .fill:
+            r = (-1, -1, 2, 2)
+            let pictureShape = clean.width / max(1, clean.height), areaShape = Double(target.width) / max(1, area)
+            if pictureShape > areaShape { shown = clean.insetBy(dx: (clean.width - clean.height * areaShape) / 2, dy: 0) }
+            else if pictureShape < areaShape { shown = clean.insetBy(dx: 0, dy: (clean.height - clean.width / areaShape) / 2) }
+        }
+        r.y = -1 + (r.y + 1) * share; r.h *= share
+        return ((r.x, r.y, r.w, r.h), (Float(shown.minX / size.width), Float(shown.maxX / size.width)),
+                (Float(shown.minY / size.height), Float(shown.maxY / size.height)), shown)
+    }
+
+    /// x, y, z, w, u, v and padding: the shader's Vertex (float4 + float2, 32 bytes), as a triangle strip.
+    private static func quad(_ r: (x: Float, y: Float, w: Float, h: Float), u: (Float, Float), v: (Float, Float)) -> [Float] {
+        [r.x, r.y, 0, 1, u.0, v.1, 0, 0,
+         r.x, r.y + r.h, 0, 1, u.0, v.0, 0, 0,
+         r.x + r.w, r.y, 0, 1, u.1, v.1, 0, 0,
+         r.x + r.w, r.y + r.h, 0, 1, u.1, v.0, 0, 0]
+    }
+
+    /// With upscaling on and the picture shown larger than it's sent: converts the frame to RGB at its own size,
+    /// has MetalFX scale it to the size it's shown at, and draws that into `target`. Returns the render pass's
+    /// encoder, still open for the overlays; nil to draw the usual way (off, not larger, or MetalFX unavailable).
+    private func encodeUpscaled(_ image: CVPixelBuffer, luma: MTLTexture, chroma: MTLTexture, into target: MTLTexture, buffer: MTLCommandBuffer) -> MTLRenderCommandEncoder? {
+        os_unfair_lock_lock(&lock); let wanted = upscalingWanted; os_unfair_lock_unlock(&lock)
+        guard wanted else { if scaling != nil { scaling = nil; scalingNoted = nil }; return nil }
+        let p = placement(image, in: target)
+        let inW = Int(p.clean.width.rounded()), inH = Int(p.clean.height.rounded())
+        let outW = Int((Double(p.rect.w) / 2 * Double(target.width)).rounded()), outH = Int((Double(p.rect.h) / 2 * Double(target.height)).rounded())
+        guard inW > 0, inH > 0, Double(outW) >= Double(inW) * 1.05, Double(outH) >= Double(inH) * 1.05 else { noteScaling(nil); return nil }
+        let format = Self.scalingFormat(for: target.pixelFormat)
+        let key = [inW, inH, outW, outH, Int(format.rawValue)]
+        if scaling?.key != key { scaling = makeScaling(key, format: format) }
+        guard let sc = scaling, let convert = try? pipeline(for: format), let copy = try? copyPipeline(for: target.pixelFormat) else { return nil }
+        noteScaling(key)
+        // 1. YUV to RGB at the frame's own size (only the visible part).
+        let first = MTLRenderPassDescriptor()
+        first.colorAttachments[0].texture = sc.input
+        first.colorAttachments[0].loadAction = .dontCare
+        first.colorAttachments[0].storeAction = .store
+        guard let e1 = buffer.makeRenderCommandEncoder(descriptor: first) else { return nil }
+        var full = Self.quad((-1, -1, 2, 2), u: p.u, v: p.v)
+        e1.setRenderPipelineState(convert)
+        e1.setVertexBytes(&full, length: full.count * MemoryLayout<Float>.size, index: 0)
+        e1.setFragmentBytes(&params, length: params.count * MemoryLayout<Float>.size, index: 0)
+        e1.setFragmentTexture(luma, index: 0)
+        e1.setFragmentTexture(chroma, index: 1)
+        e1.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
+        e1.endEncoding()
+        // 2. MetalFX scales it up.
+        sc.scaler.colorTexture = sc.input
+        sc.scaler.outputTexture = sc.output
+        sc.scaler.inputContentWidth = inW
+        sc.scaler.inputContentHeight = inH
+        sc.scaler.encode(commandBuffer: buffer)
+        // 3. Into the frame, where the picture goes, on black.
+        let pass = MTLRenderPassDescriptor()
+        pass.colorAttachments[0].texture = target
+        pass.colorAttachments[0].loadAction = .clear
+        pass.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 1)
+        pass.colorAttachments[0].storeAction = .store
+        guard let e2 = buffer.makeRenderCommandEncoder(descriptor: pass) else { return nil }
+        var placed = Self.quad(p.rect, u: (0, 1), v: (0, 1))
+        e2.setRenderPipelineState(copy)
+        e2.setVertexBytes(&placed, length: placed.count * MemoryLayout<Float>.size, index: 0)
+        e2.setFragmentTexture(sc.output, index: 0)
+        e2.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
+        return e2
+    }
+
+    private func makeScaling(_ key: [Int], format: MTLPixelFormat) -> Scaling? {
+        guard MTLFXSpatialScalerDescriptor.supportsDevice(device) else { return nil }
+        let d = MTLFXSpatialScalerDescriptor()
+        d.inputWidth = key[0]; d.inputHeight = key[1]; d.outputWidth = key[2]; d.outputHeight = key[3]
+        d.colorTextureFormat = format
+        d.outputTextureFormat = format
+        // The frame's values are gamma (SDR) or PQ/HLG encoded: perceptual, not linear.
+        d.colorProcessingMode = .perceptual
+        guard let scaler = d.makeSpatialScaler(device: device) else { return nil }
+        func texture(_ w: Int, _ h: Int, _ usage: MTLTextureUsage) -> MTLTexture? {
+            let t = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: format, width: w, height: h, mipmapped: false)
+            t.usage = usage; t.storageMode = .private
+            return device.makeTexture(descriptor: t)
+        }
+        guard let input = texture(key[0], key[1], scaler.colorTextureUsage.union(.renderTarget)),
+              let output = texture(key[2], key[3], scaler.outputTextureUsage.union(.shaderRead)) else { return nil }
+        return Scaling(scaler: scaler, input: input, output: output, key: key)
+    }
+
+    /// Logs when upscaling starts, changes size or stops being used.
+    private func noteScaling(_ key: [Int]?) {
+        guard key != scalingNoted else { return }
+        scalingNoted = key
+        if let k = key { Self.log?("Video: MetalFX upscales \(k[0])×\(k[1]) to \(k[2])×\(k[3])") }
+        else if upscalingSupported { Self.log?("Video: MetalFX upscaling not needed (the picture isn't shown larger than it's sent)") }
+        else { Self.log?("Video: MetalFX upscaling isn't available on this Mac's GPU") }
+    }
+
+    /// Draws a texture as it is: MetalFX's output into the frame.
+    private func copyPipeline(for format: MTLPixelFormat) throws -> MTLRenderPipelineState {
+        if let p = copyPipelines[format] { return p }
+        let d = MTLRenderPipelineDescriptor()
+        d.vertexFunction = library.makeFunction(name: "vs_draw")
+        d.fragmentFunction = library.makeFunction(name: "ps_copy")
+        d.colorAttachments[0].pixelFormat = format
+        let p = try device.makeRenderPipelineState(descriptor: d)
+        copyPipelines[format] = p
+        return p
     }
 
     /// For tests: draws one frame exactly as a stream would, into an offscreen 8-bit BGRA picture of this size,
@@ -423,7 +567,8 @@ public final class StreamMetalRenderer: @unchecked Sendable {
             d.usage = [.renderTarget, .shaderRead]
             d.storageMode = .managed
             guard let target = device.makeTexture(descriptor: d), let buffer = commandQueue.makeCommandBuffer(),
-                  let drawn = encode(image, luma: planes.0, chroma: planes.1, pipeline: pipeline, into: target, buffer: buffer) else { return nil }
+                  let drawn = encodeUpscaled(image, luma: planes.0, chroma: planes.1, into: target, buffer: buffer)
+                    ?? encode(image, luma: planes.0, chroma: planes.1, pipeline: pipeline, into: target, buffer: buffer) else { return nil }
             if drawOverlays { os_unfair_lock_lock(&lock); let over = overlays; os_unfair_lock_unlock(&lock); for o in over { o.draw(drawn, target) } }
             drawn.endEncoding()
             guard let blit = buffer.makeBlitCommandEncoder() else { return nil }
@@ -532,6 +677,8 @@ public final class StreamMetalRenderer: @unchecked Sendable {
         default: return nil
         }
     }
+    /// Whether frames in this pixel format can be drawn.
+    public static func canDraw(_ f: OSType) -> Bool { planeFormats(f) != nil }
     private static func isTenBit(_ f: OSType) -> Bool { planeFormats(f)?.first == .r16Unorm }
     private static func isFullRange(_ f: OSType) -> Bool {
         [kCVPixelFormatType_420YpCbCr8BiPlanarFullRange, kCVPixelFormatType_444YpCbCr8BiPlanarFullRange,
@@ -600,6 +747,10 @@ public final class StreamMetalRenderer: @unchecked Sendable {
             rgb = linear_to_srgb(float3(dot(p.gamut0.xyz, l), dot(p.gamut1.xyz, l), dot(p.gamut2.xyz, l)));
         }
         return float4(rgb, 1.0);
+    }
+
+    fragment float4 ps_copy(Vertex v [[ stage_in ]], texture2d<float> image [[ texture(0) ]]) {
+        return float4(image.sample(s, v.texCoords).rgb, 1.0);
     }
     """
 }

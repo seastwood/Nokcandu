@@ -35,12 +35,20 @@ public enum PadProfiles {
         case lsring, rsring
         /// More pad zones (radial layouts of six and eight slices): taps (t) and clicks (c) 6 to 8.
         case lpt6, lpt7, lpt8, lpc6, lpc7, lpc8, rpt6, rpt7, rpt8, rpc6, rpc7, rpc8
+        /// A trigger pulled past its middle point (Triggers.mid), held while it's there: a third stage between the
+        /// soft pull and the full pull.
+        case ltmid, rtmid
+        /// A quick flick of a stick out to its edge and back: a tap of the direction (up, down, left, right).
+        case lsflickup, lsflickdown, lsflickleft, lsflickright, rsflickup, rsflickdown, rsflickleft, rsflickright
+        public static func stickFlicks(_ s: Int) -> [Input] { s == 0 ? [.lsflickup, .lsflickdown, .lsflickleft, .lsflickright] : [.rsflickup, .rsflickdown, .rsflickleft, .rsflickright] }
+        public static let flicks: Set<Input> = Set(stickFlicks(0) + stickFlicks(1))
+        public static func triggerMid(_ right: Bool) -> Input { right ? .rtmid : .ltmid }
         public static func stickRing(_ s: Int) -> Input { s == 0 ? .lsring : .rsring }
         public static let headDirections: [Input] = [.hm1, .hm2, .hm3, .hm4, .hm5, .hm6, .hm7, .hm8]
         public static let touchSensors: Set<Input> = [.rpclick, .lgrip, .rgrip, .lstouch, .rstouch]
         public var id: String { rawValue }
         /// Not a button on the controller: a stick direction, a touchpad zone or a tilt.
-        public var isVirtual: Bool { isStickDirection || Self.touchZones.contains(self) || Self.tilts.contains(self) || Self.padZones.contains(self) || self == .lptap || self == .rptap || Self.padZoneInputs.contains(self) || Self.touchSensors.contains(self) || Self.gestureInputs.contains(self) || Self.headDirections.contains(self) || self == .lsring || self == .rsring }
+        public var isVirtual: Bool { isStickDirection || Self.touchZones.contains(self) || Self.tilts.contains(self) || Self.padZones.contains(self) || self == .lptap || self == .rptap || Self.padZoneInputs.contains(self) || Self.touchSensors.contains(self) || Self.gestureInputs.contains(self) || Self.headDirections.contains(self) || self == .lsring || self == .rsring || self == .ltmid || self == .rtmid || Self.flicks.contains(self) }
         /// Zone `n` (0-based) of a pad: its tap, and its click.
         public static let maxPadZones = 8
         public static func padZoneTap(_ side: Int, _ n: Int) -> Input {
@@ -118,6 +126,13 @@ public enum PadProfiles {
             case (.lpup, _): "Left pad up"; case (.lpdown, _): "Left pad down"; case (.lpleft, _): "Left pad left"; case (.lpright, _): "Left pad right"; case (.lpedge, _): "Left pad edge"
             case (.rpup, _): "Right pad up"; case (.rpdown, _): "Right pad down"; case (.rpleft, _): "Right pad left"; case (.rpright, _): "Right pad right"; case (.rpedge, _): "Right pad edge"
             case (.lptap, _): "Left pad tap"; case (.rptap, _): "Right pad tap"
+            case (.ltmid, _): Input.lt.title(family) + " (mid pull)"; case (.rtmid, _): Input.rt.title(family) + " (mid pull)"
+            case (.lsflickup, .valve): "Joystick flick up"; case (.lsflickdown, .valve): "Joystick flick down"
+            case (.lsflickleft, .valve): "Joystick flick left"; case (.lsflickright, .valve): "Joystick flick right"
+            case (.lsflickup, _): "Left stick flick up"; case (.lsflickdown, _): "Left stick flick down"
+            case (.lsflickleft, _): "Left stick flick left"; case (.lsflickright, _): "Left stick flick right"
+            case (.rsflickup, _): "Right stick flick up"; case (.rsflickdown, _): "Right stick flick down"
+            case (.rsflickleft, _): "Right stick flick left"; case (.rsflickright, _): "Right stick flick right"
             default: zoneTitle
             }
         }
@@ -150,9 +165,15 @@ public enum PadProfiles {
         case keyboard                                   // the on-screen keyboard
         case calibrate                                  // measure the gyro's resting drift now
         case rumble                                     // buzz the controller
-        case overlayMappings                            // the controller overlay shows what buttons do
+        case overlayMappings                            // the controller overlay shows what buttons do (as set in 3D Overlay)
+        case overlayShowHide                            // 3D overlay: each press hides or shows it
+        case overlayMappingsHold                        // 3D overlay: mappings shown while held
+        case overlayMappingsToggle                      // 3D overlay: each press shows or hides the mappings
+        case overlayNextStyle                           // 3D overlay: the next saved style
+        case overlayRecenter                            // 3D overlay: the way the controller is held becomes level
         case recenterHead                               // headphone motion: where the head points now is the centre
         case headPrecision                              // head motion moves less while held (fine aiming or looking)
+        case routine(String)                            // a routine's id: each press starts it, or stops it while it runs
         case nothing
 
         /// Outputs that can remain down between two physical presses.
@@ -194,8 +215,14 @@ public enum PadProfiles {
             case .layerHold(let n): "layerhold:\(n)"; case .layerToggle(let n): "layertoggle:\(n)"; case .layersOff: "layersoff"
             case .macro(let id): "macro:\(id)"; case .menu(let id): "menu:\(id)"; case .keyboard: "keyboard"; case .calibrate: "calibrate"; case .rumble: "rumble"
             case .overlayMappings: "overlay"
+            case .overlayShowHide: "overlayshow"
+            case .overlayMappingsHold: "overlaymapshold"
+            case .overlayMappingsToggle: "overlaymapstoggle"
+            case .overlayNextStyle: "overlaystyle"
+            case .overlayRecenter: "overlayrecenter"
             case .recenterHead: "headcenter"
             case .headPrecision: "headprecise"
+            case .routine(let id): "routine:\(id)"
             case .nothing: "none"
             }
         }
@@ -210,8 +237,16 @@ public enum PadProfiles {
             case "calibrate": self = .calibrate
             case "rumble": self = .rumble
             case "overlay": self = .overlayMappings
+            case "overlayshow": self = .overlayShowHide
+            case "overlaymapshold": self = .overlayMappingsHold
+            case "overlaymapstoggle": self = .overlayMappingsToggle
+            case "overlaystyle": self = .overlayNextStyle
+            case "overlayrecenter": self = .overlayRecenter
             case "headcenter": self = .recenterHead
             case "headprecise": self = .headPrecision
+            case "routine":
+                guard (1...64).contains(v.count), v.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-") }) else { return nil }
+                self = .routine(v)
             case "hwheel": self = .hwheel(right: v != "left")
             case "trig": self = .trigger(right: v == "r")
             case "padtoggle": guard let i = Input(rawValue: v), Input.padButtons.contains(i) else { return nil }; self = .padToggle(i)
@@ -265,8 +300,14 @@ public enum PadProfiles {
             case .layerHold(let n): "\(n) while held"; case .layerToggle(let n): "\(n) on/off"; case .layersOff: "Back to the base layer"
             case .macro: "Macro"; case .menu: "On-screen menu"; case .keyboard: "On-screen keyboard"; case .calibrate: "Calibrate the gyro"; case .rumble: "Rumble"
             case .overlayMappings: "Show mappings on the overlay"
+            case .overlayShowHide: "Show/hide the 3D overlay"
+            case .overlayMappingsHold: "Overlay mappings while held"
+            case .overlayMappingsToggle: "Overlay mappings on/off"
+            case .overlayNextStyle: "Next overlay style"
+            case .overlayRecenter: "Recentre the 3D overlay"
             case .recenterHead: "Recenter head motion"
             case .headPrecision: "Precise head motion while held"
+            case .routine: "Start/stop a routine"
             case .nothing: "Nothing"
             }
         }
@@ -338,6 +379,8 @@ public enum PadProfiles {
         /// game's own controller controls on or off. Only the whole-controller choices: Standard, Only what this
         /// profile maps, Mappings and the controller itself, The controller itself.
         public var routingMode: RoutingMode?
+        /// DualSense adaptive triggers while this layer is on (nil: the profile's).
+        public var adaptiveTriggers: PadAdaptiveTriggers?
         public init(id: String = UUID().uuidString, name: String, bindings: [String: Binding] = [:]) { self.id = id; self.name = name; self.bindings = bindings }
         public subscript(_ i: Input) -> Binding? {
             get { bindings[i.rawValue] }
@@ -468,12 +511,12 @@ public enum PadProfiles {
     }
 
     public enum StickMode: String, CaseIterable, Codable, Hashable, Sendable {
-        case stick, otherStick, mouse, flick, keys, directions, scroll, off
+        case stick, otherStick, mouse, flick, keys, directions, scroll, driving, off
         public var title: String {
             switch self {
             case .stick: "Stick"; case .otherStick: "The other stick"; case .mouse: "Mouse"
             case .flick: "Flick stick"; case .keys: "Keys"; case .directions: "Four directions, each set on its own"
-            case .scroll: "Scrolling"; case .off: "Nothing"
+            case .scroll: "Scrolling"; case .driving: "One-stick driving (steer, throttle, brake)"; case .off: "Nothing"
             }
         }
         /// The title on a given stick's page (0 left, 1 right): "Stick" and "The other stick" name the sticks, so
@@ -703,6 +746,8 @@ public enum PadProfiles {
     public struct Triggers: Codable, Hashable, Sendable {
         /// How far a trigger is pulled to count as pressed, and as fully pulled (0…1).
         public var soft = 0.3, full = 0.95
+        /// The middle input's point (ltmid, rtmid), between the soft and full pulls; nil: off.
+        public var mid: Double?
         public enum Behavior: String, Codable, CaseIterable, Sendable {
             case standard, hipFire, exclusive, hair
             public var title: String { switch self { case .standard: "Standard two-stage"; case .hipFire: "Fast full pull skips soft pull"; case .exclusive: "Soft or full, never both"; case .hair: "Hair trigger" } }
@@ -789,6 +834,8 @@ public enum PadProfiles {
         public var menus: [RadialMenu]?
         /// A short rumble when the layer changes.
         public var routingMode: RoutingMode?
+        /// DualSense adaptive triggers while the profile is in use (nil: as the profile underneath, or normal).
+        public var adaptiveTriggers: PadAdaptiveTriggers?
         public var buttonRoutes: [String: ButtonRoute]?
         public var controlRoutes: [String: ButtonRoute]?
         public var rumbleOnLayer: Bool?
@@ -821,6 +868,26 @@ public enum PadProfiles {
     // MARK: Compiling (profile + what it builds on → the helper's text)
 
     /// The profile and everything under it, bottom first (each once; loops are cut).
+    /// Most routines one profile can start (the engine numbers them).
+    public static let maxRoutines = 32
+    /// The routines a profile's buttons start, in the order the engine numbers them (`routine:<n>`): every routine
+    /// id in its stack, sorted, so the app and the compiled text agree without passing a table between them.
+    public static func routineIDs(_ p: Profile, all: [Profile]) -> [String] {
+        let enc = JSONEncoder()
+        var ids = Set<String>()
+        for q in stack(p, all: all) {
+            guard let text = (try? enc.encode(q)).map({ String(decoding: $0, as: UTF8.self) }), text.contains("routine:") else { continue }
+            var rest = text[...]
+            while let r = rest.range(of: "\"routine:") {
+                let tail = rest[r.upperBound...]
+                let id = tail.prefix { $0 != "\"" }
+                if Output(token: "routine:" + id) != nil { ids.insert(String(id)) }
+                rest = tail
+            }
+        }
+        return Array(ids.sorted().prefix(maxRoutines))
+    }
+
     public static func stack(_ p: Profile, all: [Profile]) -> [Profile] {
         var out: [Profile] = [], seen = Set<String>()
         func visit(_ q: Profile) {
@@ -852,6 +919,17 @@ public enum PadProfiles {
     }
 
     /// What layers set besides buttons, across the stack, by layer name (lowercased).
+    /// DualSense adaptive triggers for each layer of the merged profile (engine order): the layer's own, else the
+    /// profile's (the one on top of the stack wins).
+    public static func adaptiveTriggers(_ p: Profile, all: [Profile]) -> [PadAdaptiveTriggers?] {
+        let profileWide = top(p, all: all, \.adaptiveTriggers)
+        var own: [String: PadAdaptiveTriggers] = [:]
+        for q in stack(p, all: all) {
+            for (i, layer) in q.layers.enumerated() where i > 0 { if let t = layer.adaptiveTriggers { own[layer.name.lowercased()] = t } }
+        }
+        return merged(p, all: all).layers.enumerated().map { i, l in (i == 0 ? nil : own[l.name.lowercased()]) ?? profileWide }
+    }
+
     public static func layerSettings(_ p: Profile, all: [Profile]) -> [String: (left: Stick?, right: Stick?, gyro: Gyro?, color: String?)] {
         var out: [String: (left: Stick?, right: Stick?, gyro: Gyro?, color: String?)] = [:]
         for q in stack(p, all: all) {
@@ -962,6 +1040,7 @@ public enum PadProfiles {
         let macros = Array(collected(p, all: all, \.macros).prefix(16)), menus = Array(collected(p, all: all, \.menus).prefix(8))
         let macroIndex = Dictionary(macros.enumerated().map { ($0.element.id, $0.offset) }, uniquingKeysWith: { a, _ in a })
         let menuIndex = Dictionary(menus.enumerated().map { ($0.element.id, $0.offset) }, uniquingKeysWith: { a, _ in a })
+        let routineIndex = Dictionary(routineIDs(p, all: all).enumerated().map { ($0.element, $0.offset) }, uniquingKeysWith: { a, _ in a })
         func token(_ x: Output) -> String? {
             switch x {
             case .layerHold(let n): return layerIndex[n.lowercased()].map { "layer:hold:\($0)" }
@@ -969,6 +1048,7 @@ public enum PadProfiles {
             case .layersOff: return "layer:base"
             case .macro(let id): return macroIndex[id].map { "macro:\($0)" }
             case .menu(let id): return menuIndex[id].map { "menu:\($0)" }
+            case .routine(let id): return routineIndex[id].map { "routine:\($0)" }
             default: return x.token
             }
         }
@@ -994,6 +1074,7 @@ public enum PadProfiles {
             case .keys: mode = "keys"; to = i
             case .directions: mode = "dirs"; to = i
             case .scroll: mode = "scroll"; to = i
+            case .driving: mode = "drive"; to = 0
             case .off: mode = "none"; to = i
             }
             let k = s.keys.count == 4 ? s.keys : [13, 1, 0, 2]
@@ -1049,6 +1130,7 @@ public enum PadProfiles {
         }
         for t in 0..<2 {
             var line = "trigger \(t) soft=\(n(m.triggers.soft)) full=\(n(m.triggers.full))"
+            if let mid = m.triggers.mid, mid > 0 { line += " mid=\(n(mid))" }
             if let behavior = m.triggers.behavior, behavior != .standard {
                 line += " behavior=\(behavior.engine) delay=\(n(m.triggers.decisionTime ?? 0.15)) distance=\(n(m.triggers.releaseDistance ?? 0.08))"
             }

@@ -44,9 +44,13 @@ public enum PadLabel {
         case .keyboard: return "⌨"
         case .calibrate: return "◎"
         case .rumble: return "≋"
-        case .overlayMappings: return "Map"
+        case .overlayMappings, .overlayMappingsHold, .overlayMappingsToggle: return "Map"
+        case .overlayShowHide: return "3D"
+        case .overlayNextStyle: return "Style"
+        case .overlayRecenter: return "◎3D"
         case .recenterHead: return "⊕"
         case .headPrecision: return "Fine"
+        case .routine: return "▶︎"
         case .nothing: return "–"
         }
     }

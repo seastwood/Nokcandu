@@ -65,6 +65,10 @@ import Metal
         connection.video.pacing = next.video.pacing
         connection.video.frameBuffer = next.video.frameBuffer
         if next.video.renderer != old.video.renderer || next.video.vsync != old.video.vsync || next.video.vrr != old.video.vrr { applyRenderer() }
+        // MetalFX upscaling and how the picture fits apply from the next frame.
+        connection.video.metalRenderer?.upscaling = next.video.upscaling
+        if next.video.scaling != old.video.scaling { connection.video.setScaling(next.video.scaling) }
+        if next.video.interpolation != old.video.interpolation { applyFrameGeneration() }
         if next.video.vrr != old.video.vrr, let link = displayLink { holdTopRefreshRate(link) }
         connection.audio.volume = Float(next.audio.volume)
         connection.audio.outputDevice = next.audio.outputDevice
@@ -414,6 +418,15 @@ import Metal
     }
     private var lastVRRNote: String?
 
+    /// Frame generation: on when the profile asks, Metal draws, and this Mac has it.
+    private func applyFrameGeneration() {
+        let on = profile.video.interpolation && connection.video.metalRenderer != nil && StreamFrameGenerator.available
+        if profile.video.interpolation && !on {
+            StreamLog.shared.add("Video: frame generation not used: " + (StreamFrameGenerator.available ? "it needs the Metal renderer" : "it needs macOS 26 on a Mac that supports Apple's frame interpolation"))
+        }
+        connection.video.setFrameGeneration(on)
+    }
+
     private func applyRenderer() {
         let vrr = usesVariableRefresh
         let note = profile.video.vrr == true ? (vrr ? "Video: variable refresh (VRR) on" : "Video: variable refresh (VRR) not used: \(variableRefreshBlocker ?? "?"); V-sync \(profile.video.vsync ? "on" : "off") instead") : nil
@@ -427,6 +440,9 @@ import Metal
         if streamView.videoLayer !== r.layer { streamView.videoLayer = r.layer }
         refreshStatsPicture()
         if let hz = window?.screen?.maximumFramesPerSecond { connection.video.metalRenderer?.setRefreshRate(Float(hz)) }
+        connection.video.metalRenderer?.upscaling = profile.video.upscaling
+        connection.video.setScaling(profile.video.scaling)
+        applyFrameGeneration()
         if let problem = r.problem { flash("Metal isn't available on this Mac (\(problem)). Using the display layer.") }
         if connection.video.metalRenderer == nil {
             let shown = StreamPictureExtras.onScreen(profile)
@@ -469,7 +485,7 @@ import Metal
                 "    decode → screen \(ms(w.screenMs)) · decode \(ms(w.decodeMs)) · RTT \(ms(w.networkMs)) ms · estimated total \(ms(w.estimatedTotalMs)) ms"]
     }
     private static func rendererName(_ v: StreamProfile.Video, metal: Bool) -> String {
-        metal ? (v.vrr == true ? "Metal, VRR when available, else V-sync \(v.vsync ? "on" : "off")" : "Metal, V-sync \(v.vsync ? "on" : "off")") : "AVSampleBufferDisplayLayer"
+        metal ? (v.vrr == true ? "Metal, VRR when available, else V-sync \(v.vsync ? "on" : "off")" : "Metal, V-sync \(v.vsync ? "on" : "off")") + (v.upscaling ? ", MetalFX upscaling" : "") + (v.interpolation ? ", frame generation" : "") : "AVSampleBufferDisplayLayer"
     }
     private static func ms(_ value: Double?) -> String { value.map { String(format: "%.2f", $0) } ?? "N/A" }
     private func renderStats() {
@@ -1034,6 +1050,16 @@ import Metal
         guard state.connected, point.x.isFinite, point.y.isFinite else { return }
         LiSendMousePositionEvent(Int16(max(0,min(1,point.x))*4096),Int16(max(0,min(1,point.y))*4096),4096,4096)
     }
+    func pictureFraction(forScreenPoint p: CGPoint) -> CGPoint? {
+        guard let w = window, let top = NSScreen.screens.first?.frame.maxY else { return nil }
+        let inView = streamView.convert(w.convertPoint(fromScreen: NSPoint(x: p.x, y: top - p.y)), from: nil)
+        let r = streamView.videoRect
+        guard r.width > 0, r.height > 0 else { return nil }
+        // Anywhere over the stream's window counts; on its black bars, the nearest edge of the picture.
+        guard streamView.bounds.contains(inView) else { return nil }
+        let x = (inView.x - r.minX) / r.width, y = 1 - (inView.y - r.minY) / r.height
+        return CGPoint(x: min(1, max(0, x)), y: min(1, max(0, y)))
+    }
     func mouseMove(_ dx: Int, _ dy: Int) { LiSendMouseMoveEvent(Int16(clamping: dx), Int16(clamping: dy)) }
     func wheel(_ clicks: Int) { LiSendHighResScrollEvent(Int16(clamping: clicks * 120)) }
     func hwheel(_ clicks: Int) { LiSendHighResHScrollEvent(Int16(clamping: clicks * 120)) }
@@ -1094,7 +1120,16 @@ final class StreamView: NSView {
     /// Where the picture is inside the view (letterboxed to the stream's shape).
     var videoRect: CGRect {
         guard let c = controller, c.connection.video.width > 0 else { return bounds }
-        return AVMakeRect(aspectRatio: CGSize(width: c.connection.video.width, height: c.connection.video.height), insideRect: pictureArea)
+        let picture = CGSize(width: c.connection.video.width, height: c.connection.video.height), area = pictureArea
+        switch c.connection.video.scalingMode {
+        case .fit: return AVMakeRect(aspectRatio: picture, insideRect: area)
+        case .stretch: return area
+        case .fill:
+            // Larger than the area, centred: the trimmed edges are off its sides.
+            let scale = max(area.width / picture.width, area.height / picture.height)
+            let w = picture.width * scale, h = picture.height * scale
+            return CGRect(x: area.midX - w / 2, y: area.midY - h / 2, width: w, height: h)
+        }
     }
 
     override func updateTrackingAreas() {

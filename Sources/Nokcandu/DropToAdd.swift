@@ -12,6 +12,7 @@ enum DropToAdd {
         case folderOfGames(URL)            // a folder holding several game folders
         case nokcanduGames([URL])          // folders holding Nokcandu game apps
         case controllerProfiles([URL])     // profile files (.nokpad.json), a zip of them, or a folder of them
+        case routines([URL])               // routine files (.nokroutine.json)
         case unknown(String)
     }
 
@@ -21,6 +22,7 @@ enum DropToAdd {
         let fm = FileManager.default
         guard !urls.isEmpty else { return .unknown("Nothing to add.") }
         let ext = Set(urls.map { $0.pathExtension.lowercased() })
+        if urls.allSatisfy(RoutineFiles.isRoutineFile) { return .routines(urls) }
         if urls.allSatisfy(holdsControllerProfiles) { return .controllerProfiles(urls) }
         if ext.isSubset(of: discTypes) { return .discs(Discs.sorted(urls)) }
         if urls.count == 1, ["exe", "msi"].contains(urls[0].pathExtension.lowercased()) { return .installer(urls[0]) }
@@ -33,7 +35,7 @@ enum DropToAdd {
             if !FolderOfGames.hasOwnProgram(urls[0]), FolderOfGames.scan(urls[0]).count > 1 { return .folderOfGames(urls[0]) }
             return .gameFolder(urls[0])
         }
-        return .unknown("Drop a setup program (.exe or .msi), disc images, a game folder, games made with Nokcandu, or controller profiles (their files or a zip of them).")
+        return .unknown("Drop a setup program (.exe or .msi), disc images, a game folder, games made with Nokcandu, controller profiles (their files or a zip of them), or routine files.")
     }
     /// A controller profile file, a zip with profile files in it, or a folder with them directly in it.
     static func holdsControllerProfiles(_ u: URL) -> Bool {

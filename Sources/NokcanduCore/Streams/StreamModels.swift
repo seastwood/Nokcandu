@@ -137,9 +137,24 @@ public struct StreamProfile: Codable, Hashable, Identifiable, Sendable {
         /// 6.2.0): the hardware decoder and display layer handle it, and it keeps the host's full 0–255 range
         /// instead of squeezing it. Profiles saved before this field existed decode as limited (below).
         public var fullRange = true
-        /// Apple's low-latency frame interpolation doubles the frames shown (macOS 26 and later, Apple silicon).
+        /// Frame generation: Apple's low-latency frame interpolation shows a made-up frame between each two the host
+        /// sends, doubling the frames shown at the cost of about half a frame of latency (Metal, macOS 26 and later).
         public var interpolation = false
-        /// Apple's low-latency super resolution upscales a lower-resolution stream to the window (macOS 26 and later).
+        /// How a picture whose shape differs from the window or screen is shown.
+        public var scaling: Scaling = .fit
+        public enum Scaling: String, Codable, CaseIterable, Sendable {
+            /// Its whole picture, keeping its shape, with black bars where the shapes differ.
+            case fit
+            /// Covering the whole window or screen, keeping its shape: the edges that don't fit are trimmed.
+            case fill
+            /// Covering the whole window or screen, stretched to its shape.
+            case stretch
+            public var title: String {
+                switch self { case .fit: "Keep its shape (black bars)"; case .fill: "Fill the screen (trim the edges)"; case .stretch: "Stretch to the screen" }
+            }
+        }
+        /// Metal only: MetalFX's spatial scaler sharpens a stream sent smaller than the window up to the window's
+        /// size (off by default; used only when the picture is shown larger than it's sent).
         public var upscaling = false
         /// What draws the picture.
         public var renderer: Renderer = .displayLayer
@@ -336,7 +351,7 @@ public struct StreamProfile: Codable, Hashable, Identifiable, Sendable {
 }
 
 extension StreamProfile.Video {
-    private enum CodingKeys: String, CodingKey { case width, height, fps, bitrateKbps, codec, hdr, yuv444, pacing, fullRange, interpolation, upscaling, frameBuffer, renderer, vsync, vrr }
+    private enum CodingKeys: String, CodingKey { case width, height, fps, bitrateKbps, codec, hdr, yuv444, pacing, fullRange, interpolation, upscaling, scaling, frameBuffer, renderer, vsync, vrr }
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
         width = try c.decodeIfPresent(Int.self, forKey: .width)
@@ -350,6 +365,7 @@ extension StreamProfile.Video {
         fullRange = try c.decodeIfPresent(Bool.self, forKey: .fullRange) ?? false
         interpolation = try c.decodeIfPresent(Bool.self, forKey: .interpolation) ?? false
         upscaling = try c.decodeIfPresent(Bool.self, forKey: .upscaling) ?? false
+        scaling = (try? c.decodeIfPresent(Scaling.self, forKey: .scaling)) ?? .fit
         frameBuffer = (try c.decodeIfPresent(Int.self, forKey: .frameBuffer)).map { max(0, min(4, $0)) }
         renderer = (try? c.decodeIfPresent(Renderer.self, forKey: .renderer)) ?? .displayLayer
         vsync = try c.decodeIfPresent(Bool.self, forKey: .vsync) ?? true

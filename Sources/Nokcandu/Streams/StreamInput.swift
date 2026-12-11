@@ -544,14 +544,26 @@ import NokcanduRemotePlay
     /// DualSense controllers whose triggers the host changed, put back to normal when the stream stops.
     private var triggersSet: [ObjectIdentifier: GCDualSenseGamepad] = [:]
     private var triggerEffectsLogged = 0
+    /// The host's raw effects (left, right) for a DualSense Nokcandu reads itself; nil: normal.
+    private var hostRaw: [[UInt8]?] = [nil, nil]
 
     /// The host set adaptive-trigger effects (raw DualSense bytes) on player `n`. Applied to that player's
     /// DualSense; any other controller has no adaptive triggers and is left alone.
     func adaptiveTriggers(_ n: Int, flags: UInt8, typeLeft: UInt8, typeRight: UInt8, left: [UInt8], right: [UInt8]) {
+        // A DualSense Nokcandu reads itself (taken from macOS) gets the host's raw effects in its own reports:
+        // every effect the host sends, galloping and machine included, exactly as sent.
+        if usesProfile && n == 0 && ControllerTakeover.shared.hasDualSense {
+            DualSenseEffects.shared.hostControls = true
+            if flags & UInt8(DS_EFFECT_LEFT_TRIGGER) != 0 { hostRaw[0] = [typeLeft] + left }
+            if flags & UInt8(DS_EFFECT_RIGHT_TRIGGER) != 0 { hostRaw[1] = [typeRight] + right }
+            ControllerTakeover.shared.setDualSenseTriggers(left: hostRaw[0], right: hostRaw[1])
+            return
+        }
         let c: GCController?
         if usesProfile && n == 0 { c = Self.profileController(steam: profileReadsSteam).gc }
         else { c = GCController.controllers().first { numbers[ObjectIdentifier($0)] == n } }
         guard let ds = c?.extendedGamepad as? GCDualSenseGamepad else { return }
+        DualSenseEffects.shared.hostControls = true
         triggersSet[ObjectIdentifier(ds)] = ds
         if flags & UInt8(DS_EFFECT_LEFT_TRIGGER) != 0 { apply(StreamAdaptiveTrigger.decode(type: typeLeft, payload: left), typeLeft, to: ds.leftTrigger, "left") }
         if flags & UInt8(DS_EFFECT_RIGHT_TRIGGER) != 0 { apply(StreamAdaptiveTrigger.decode(type: typeRight, payload: right), typeRight, to: ds.rightTrigger, "right") }
@@ -581,7 +593,11 @@ import NokcanduRemotePlay
     /// Triggers back to normal (the stream ended or the controllers were set up again).
     private func resetTriggers() {
         for ds in triggersSet.values { ds.leftTrigger.setModeOff(); ds.rightTrigger.setModeOff() }
+        let had = !triggersSet.isEmpty || hostRaw != [nil, nil]
         triggersSet = [:]
+        hostRaw = [nil, nil]
+        // The profile's own trigger effects (if any) come back.
+        if had { DualSenseEffects.shared.hostControls = false }
     }
 }
 
@@ -731,6 +747,9 @@ enum StreamMouseButtons {
     func mouseButton(_ b: Int, _ down: Bool)
     func mouseMove(_ dx: Int, _ dy: Int)
     func absoluteMouse(_ point: CGPoint)
+    /// Where a point on the Mac's screen (points from the main display's top left) falls in the stream's picture,
+    /// 0…1 across and down; nil when it isn't over the stream's window.
+    func pictureFraction(forScreenPoint p: CGPoint) -> CGPoint?
     func wheel(_ clicks: Int)
     /// Sideways: + right, − left.
     func hwheel(_ clicks: Int)

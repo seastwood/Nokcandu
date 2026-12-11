@@ -710,6 +710,10 @@ final class PadTester: ObservableObject {
                 if steamSource { SteamControllerUSB.shared.rumble(strong: true) } else { PadFeedback.shared.rumble(GCController.controllers(), strong: true) }
                 return
             }
+            // The 3D overlay's buttons: shown as pressed here; the overlay itself isn't changed by a test.
+            if (Int(PE_OVERLAY_RECENTER_MENU)...Int(PE_OVERLAY_SHOW_MENU)).contains(m) { if slice == 1 { flash("overlay") }; return }
+            // A routine button: shown as pressed; a test never starts the routine.
+            if m >= Int(PE_ROUTINE_MENU), m < Int(PE_ROUTINE_MENU) + Int(PE_ROUTINE_MAX) { flash("Routine"); return }
             openMenu = slice == -2 ? nil : (m, slice)
         }
     }

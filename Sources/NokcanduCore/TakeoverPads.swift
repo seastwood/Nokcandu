@@ -169,6 +169,23 @@ public struct TakeoverPadDecoder: Sendable {
         }
     }
 
+    /// DualSense: an output report setting its adaptive triggers to these raw effects (type then ten bytes each, as
+    /// `StreamAdaptiveTrigger.rawEffect` gives them); a nil side is left as it is. Touches nothing else: rumble,
+    /// lights and audio keep what they have. nil for other controllers, or with neither side given.
+    public mutating func triggers(left: [UInt8]?, right: [UInt8]?) -> [UInt8]? {
+        guard kind == .ps5, left != nil || right != nil else { return nil }
+        func eleven(_ e: [UInt8]) -> [UInt8] { Array((e + [UInt8](repeating: 0, count: 11)).prefix(11)) }
+        // The effects block starts after the report ID (USB) or the report ID and its tag byte (Bluetooth):
+        // enable bits at 0 (0x04 right trigger, 0x08 left), right trigger effect at 10, left at 21.
+        let base = bluetooth ? 2 : 1
+        var r = [UInt8](repeating: 0, count: bluetooth ? 78 : 48)
+        r[0] = bluetooth ? 0x31 : 0x02
+        if bluetooth { r[1] = 0x02 }
+        if let right { r[base] |= 0x04; r.replaceSubrange((base + 10)..<(base + 21), with: eleven(right)) }
+        if let left { r[base] |= 0x08; r.replaceSubrange((base + 21)..<(base + 32), with: eleven(left)) }
+        return bluetooth ? PlayStationPad.signed(r) : r
+    }
+
     /// Switch Pro: its four player lights showing this player (1–4 one light each, 5–8 as Switch shows them),
     /// subcommand 0x30. Until a host sets them they sweep back and forth as if still looking for a console.
     public mutating func playerLights(_ player: Int) -> [UInt8]? {

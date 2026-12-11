@@ -16,6 +16,7 @@ public enum OverlayMappingRules {
         case .mouse: return PadLabel.Text(main: "Mouse")
         case .flick: return PadLabel.Text(main: "Flick")
         case .scroll: return PadLabel.Text(main: "⇡⇣")
+        case .driving: return PadLabel.Text(main: "Drive")
         case .off: return PadLabel.Text(main: "–")
         case .keys:
             let k = s.keys.count == 4 ? s.keys : [13, 1, 0, 2]
