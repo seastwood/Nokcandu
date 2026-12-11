@@ -537,8 +537,8 @@ public enum PadProfiles {
     /// What the controller picture and the 3D overlay write on each control: what it's mapped to, your hints for
     /// it, or both. A control without a hint always shows what it's mapped to.
     public enum LabelMode: String, CaseIterable, Codable, Hashable, Sendable {
-        case mapped, hints, both
-        public var title: String { switch self { case .mapped: "Mapped keys"; case .hints: "Hints"; case .both: "Hints and keys" } }
+        case hints, both, mapped
+        public var title: String { switch self { case .hints: "Hints"; case .both: "Hints and keys"; case .mapped: "Keys only" } }
     }
 
     public enum StickMode: String, CaseIterable, Codable, Hashable, Sendable {

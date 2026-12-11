@@ -38,7 +38,7 @@ struct ControllerProfileEditor: View {
     /// The direction shown in a stick's per-direction settings (0 up, 1 down, 2 left, 3 right).
     @State var stickDirectionShown = 0
     /// What the picture writes beside each button (`PadProfiles.LabelMode`), for every profile.
-    @AppStorage("pictureLabels") var pictureLabels = PadProfiles.LabelMode.both.rawValue
+    @AppStorage("pictureLabelMode") var pictureLabels = PadProfiles.LabelMode.hints.rawValue
     @State var rumbleNote: String?
 
     enum Part: Hashable {
@@ -475,7 +475,7 @@ struct ControllerProfileEditor: View {
             Text("Steam Controller (2015)").tag(Controllers.Family?.some(.valve))
             Text("Steam Controller (2026)").tag(Controllers.Family?.some(.steam2026))
         }.fixedSize().help("Button names and diagram style for this profile only. Other profiles keep their own choice.")
-        Picker("Show", selection: Binding(get: { PadProfiles.LabelMode(rawValue: pictureLabels) ?? .both }, set: { pictureLabels = $0.rawValue })) {
+        Picker("Show", selection: Binding(get: { PadProfiles.LabelMode(rawValue: pictureLabels) ?? .hints }, set: { pictureLabels = $0.rawValue })) {
             ForEach(PadProfiles.LabelMode.allCases, id: \.self) { Text($0.title).tag($0) }
         }.fixedSize().help("What the controller picture writes beside each button: what it's mapped to, your hints, or both. A button without a hint shows what it's mapped to.")
         buildsOnMenu
@@ -669,7 +669,7 @@ struct ControllerProfileEditor: View {
     /// A button's label on the picture, as Show says: its hint (and hold hint), its keys, or the hint with the keys.
     func pictureLabel(_ b: PadProfiles.Binding?) -> String? {
         let mapped = shortLabel(b)
-        let mode = PadProfiles.LabelMode(rawValue: pictureLabels) ?? .both
+        let mode = PadProfiles.LabelMode(rawValue: pictureLabels) ?? .hints
         guard mode != .mapped, let b, let hint = b.mainHint else { return mapped }
         var text = hint
         if let h = b.hint(.hold), h != hint { text += " · ⏱\(h)" }

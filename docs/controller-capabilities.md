@@ -250,7 +250,7 @@ in the zone under the finger) and on the 4 ms timer. Streams read the touchpad t
 GitHub issue 15. `PadProfiles.Binding.hints` holds a short text per action (`HintPart`: press, tap, hold, double,
 long hold, release, together, cycle; at most 40 characters). A binding with only hints is kept (`hasContent`) but
 compiles to nothing, so a button left as itself can say what it does. `PadProfiles.LabelMode` chooses what's
-written: mapped keys, hints (keys where there's none) or both. The profile editor's **Show** (app-wide,
-`pictureLabels`) applies to the controller picture and touchpad zones; the 3D overlay's **Mappings → Write**
+written: hints in place of the keys (the default; keys where there's none), mapped keys only, or both. The profile editor's **Show** (app-wide,
+`pictureLabelMode`) applies to the controller picture and touchpad zones; the 3D overlay's **Mappings → Write**
 (`ControllerOverlaySettings.mappingLabels`) to the overlay, where a hint shows even on a button left as itself.
 `PadLabel.text(_:mode:)` writes both: the hint on the cap with the keys under it. Tests: `MappingHintTests`.

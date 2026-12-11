@@ -110,7 +110,7 @@ public struct ControllerOverlaySettings: Codable, Equatable, Sendable {
     }
     public var mappings: Mappings = .off
     /// With mappings shown: what each control says (what it's mapped to, the profile's hints, or both).
-    public var mappingLabels: PadProfiles.LabelMode = .both
+    public var mappingLabels: PadProfiles.LabelMode = .hints
     /// The "Show mappings on the overlay" button also grows the controller big in the middle of the screen while
     /// mappings show (with "Always", while it's held), and shrinks it back to its place after.
     public var zoomWithMappings = true
