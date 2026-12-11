@@ -6,6 +6,9 @@ Nokcandu is installed with Homebrew from its own tap:
 brew install --cask seastwood/tap/nokcandu
 ```
 
+Installing by the full name trusts this one cask (Homebrew 6 loads nothing from a third-party tap until it's
+trusted; see Homebrew's [Tap Trust](https://docs.brew.sh/Tap-Trust)), so no separate `brew trust` is needed.
+
 The cask lives in [seastwood/homebrew-tap](https://github.com/seastwood/homebrew-tap) as `Casks/nokcandu.rb`.
 It's made from `nokcandu.rb.in` here by `render-cask.sh` (version and the DMG's SHA-256). After each release
 (not pre-releases) the **Homebrew** workflow makes the cask for it and tests it on a clean Mac (GitHub's

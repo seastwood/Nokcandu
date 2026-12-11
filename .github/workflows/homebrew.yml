@@ -56,6 +56,9 @@ jobs:
           TAP="$(brew --repository nokcandu/test)"
           mkdir -p "$TAP/Casks"
           cp build/nokcandu.rb "$TAP/Casks/nokcandu.rb"
+          # Homebrew 6 loads nothing from a third-party tap until it's trusted. Installing by the full name
+          # (seastwood/tap/nokcandu, as the README says) trusts the cask for users; here audit comes first.
+          brew trust --cask nokcandu/test/nokcandu
           brew style --cask nokcandu/test/nokcandu
           brew audit --cask --online --strict nokcandu/test/nokcandu
           brew install --cask nokcandu/test/nokcandu
