@@ -27,8 +27,8 @@ public enum RuntimeManager {
 
     public static let licenseRecords = [
         "Wine (Sikarugir engine WS12WineSikarugir10.0_8): LGPL-2.1-or-later — https://github.com/Sikarugir-App/Engines/releases/tag/v1.0",
-        "Sikarugir wrapper template 1.0.24 frameworks: see the Sikarugir project licenses",
-        "DXVK-Sikarugir 3.1.1-async (renderer/d9vk): zlib license",
+        "Sikarugir wrapper template \(RecipeCatalog.testedTemplate) frameworks: see the Sikarugir project licenses",
+        "DXVK-Sikarugir (renderer/d9vk): zlib license",
         "Mesa KosmicKrisp Vulkan driver: MIT license — https://docs.mesa3d.org/drivers/kosmickrisp.html",
         "MoltenVK (libMVK, unused by the validated recipe): Apache-2.0",
     ]

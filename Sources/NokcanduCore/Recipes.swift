@@ -69,17 +69,55 @@ public enum RecipeCatalog {
 
     static let wine10SHA = "44f32defb3bde419e08a8d4d2a64633c8522e218e02fd5ad7ca0241fc1c45a5e"
 
-    static let sikarugirWine10 = RuntimeSpec(
-        id: "sikarugir-1.0.24-wine-10.0_8",
-        engine: "WS12WineSikarugir10.0_8",
-        wineVersionString: "wine sikarugir 10.0 (revision 8)",
-        template: "Sikarugir 1.0.24",
-        renderer: nil, gpuDriver: nil)
+    /// The Sikarugir wrapper template the recipes were validated with. Sikarugir replaced it with 1.0.30 on
+    /// December 10, 2026 and it can no longer be downloaded, so it's used only where this Mac already has it.
+    static let validatedTemplate = "1.0.24"
+    /// What a Mac without it gets: the template Sikarugir publishes now (pinned in `Setup.currentTemplate`).
+    static let currentTemplate = "1.0.30"
+    /// Whether Nokcandu's engine cache already holds a runtime built on the validated template. Read straight from
+    /// the cache folders (not through `RuntimeManager.cachedRuntimes`, which sorts by the tested engine).
+    static func hasValidatedTemplate(in runtimes: URL = NokPaths.runtimes) -> Bool {
+        let fm = FileManager.default
+        let prefix = "sikarugir-\(validatedTemplate)-"
+        return ((try? fm.contentsOfDirectory(atPath: runtimes.path)) ?? []).contains { id in
+            id.hasPrefix(prefix) && RuntimeManager.components.allSatisfy {
+                fm.fileExists(atPath: runtimes.appendingPathComponent(id).appendingPathComponent("Contents/\($0)").path)
+            } && fm.fileExists(atPath: runtimes.appendingPathComponent(id).appendingPathComponent("manifest.json").path)
+        }
+    }
+    /// The template this Mac's tested runtime uses: the validated one if it's here, else the current one.
+    /// Decided once per launch, so everything agrees for the session.
+    static let testedTemplate = hasValidatedTemplate() ? validatedTemplate : currentTemplate
+
+    static func spec(template: String) -> RuntimeSpec {
+        RuntimeSpec(id: "sikarugir-\(template)-wine-10.0_8",
+                    engine: "WS12WineSikarugir10.0_8",
+                    wineVersionString: "wine sikarugir 10.0 (revision 8)",
+                    template: "Sikarugir \(template)",
+                    renderer: nil, gpuDriver: nil)
+    }
+    static let sikarugirWine10 = spec(template: testedTemplate)
+
+    /// The template's graphics files Generals Zero Hour checks, per template: 1.0.24's were validated in play;
+    /// 1.0.30's (DXVK-Sikarugir 3.2, Mesa 27 KosmicKrisp) are the files Sikarugir published, by checksum.
+    static let zeroHourTemplatePins: [String: [String: String]] = [
+        "1.0.24": [
+            "SharedSupport/renderer/d9vk/wine/i386-windows/d3d8.dll": "902f971988e0ae9cf9001a211ce733afabbfc3a0f034fac02a78faf6fa327371",
+            "SharedSupport/renderer/d9vk/wine/i386-windows/d3d9.dll": "7cc1b4f37f19783a3d356e4a5c47aa163b6b791ccadaee3d672d7dba44718d68",
+            "Frameworks/libvulkan_kosmickrisp.dylib": "34e50544998477671ba2ee5a288ebd0855128b0da92e671370abeadc505dbfe3",
+        ],
+        "1.0.30": [
+            "SharedSupport/renderer/d9vk/wine/i386-windows/d3d8.dll": "7dd4083db7a1cf3d20fc9e6ba83170784926ffaf3fd1634d30c139141dde41fd",
+            "SharedSupport/renderer/d9vk/wine/i386-windows/d3d9.dll": "f346ae228e27445be4d2151c6c5089c05134178e2af9b3818ce22c546bb1f3b1",
+            "Frameworks/libvulkan_kosmickrisp.dylib": "7b8956e388987d2f166fb1915055e03c418f25ad48564c5b05a55964d910816e",
+        ],
+    ]
 
     public static let zeroHour: GameRecipe = {
         var rt = sikarugirWine10
-        rt.renderer = "DXVK-Sikarugir 3.1.1-async (renderer/d9vk)"
-        rt.gpuDriver = "KosmicKrisp 26.2.99"
+        let validated = testedTemplate == validatedTemplate
+        rt.renderer = validated ? "DXVK-Sikarugir 3.1.1-async (renderer/d9vk)" : "DXVK-Sikarugir 3.2-gplasync (renderer/d9vk)"
+        rt.gpuDriver = validated ? "KosmicKrisp 26.2.99" : "KosmicKrisp (Mesa 27.0)"
         return GameRecipe(
             id: "generals-zero-hour-generalsonline-m4",
             displayName: "Generals Zero Hour",
@@ -102,9 +140,6 @@ public enum RecipeCatalog {
             disc: nil,
             pinnedHashes: [
                 "SharedSupport/wine/bin/wine": "44f32defb3bde419e08a8d4d2a64633c8522e218e02fd5ad7ca0241fc1c45a5e",
-                "SharedSupport/renderer/d9vk/wine/i386-windows/d3d8.dll": "902f971988e0ae9cf9001a211ce733afabbfc3a0f034fac02a78faf6fa327371",
-                "SharedSupport/renderer/d9vk/wine/i386-windows/d3d9.dll": "7cc1b4f37f19783a3d356e4a5c47aa163b6b791ccadaee3d672d7dba44718d68",
-                "Frameworks/libvulkan_kosmickrisp.dylib": "34e50544998477671ba2ee5a288ebd0855128b0da92e671370abeadc505dbfe3",
                 "SharedSupport/prefix/drive_c/windows/syswow64/icu.dll": "08f116a72b5b40149f6f634fb8dc70efd968b9cb64d44786d92acfab37521cda",
                 "SharedSupport/prefix/drive_c/windows/syswow64/icudt72.dll": ICUPins.icudt72,
                 "SharedSupport/prefix/drive_c/windows/syswow64/icuuc72.dll": ICUPins.icuuc72,
@@ -112,7 +147,7 @@ public enum RecipeCatalog {
                 // Wine's own system DLLs must be the originals (earlier experiments replaced them).
                 "SharedSupport/prefix/drive_c/windows/syswow64/d3d8.dll": "0c99959010670509e4a9698abbdb4cae5829aea8558fde34ed77346f565fb036",
                 "SharedSupport/prefix/drive_c/windows/syswow64/d3d9.dll": "7a769092ba9a9f7168ebb7d07c31eeb4b87fecd6a5f9d957d1964bb9a759589b",
-            ],
+            ].merging(zeroHourTemplatePins[testedTemplate] ?? [:]) { a, _ in a },
             knownLauncherHashes: [
                 "8fe257e529dbc867c6e9124cce7db7f790d73172ffad463e1947099fc8a2c9d0": "Validated launcher (Oct 24, fullscreen + --windowed)",
                 // Same launcher, but falls back to /usr/bin/python3 when Homebrew python is absent (Nokcandu installs).
@@ -123,7 +158,8 @@ public enum RecipeCatalog {
                 VerificationItem(title: "Performance", state: .confirmed, note: "Near 60 FPS at 1280 × 800, Medium detail."),
                 VerificationItem(title: "Fullscreen + app switching", state: .confirmed, note: "Desktop-sized fullscreen, Wine display capture off."),
                 VerificationItem(title: "Online match", state: .notVerified, note: "No live online match yet; anti-cheat compatibility unknown."),
-            ],
+            ] + (validated ? [] : [VerificationItem(title: "Template \(currentTemplate)", state: .notVerified,
+                                                    note: "Validated with template \(validatedTemplate), which Sikarugir no longer publishes; its newer DXVK and KosmicKrisp haven't been re-checked in play.")]),
             hasInstaller: true,
             notes: [
                 "Never force the renderer DLLs to native ('n'): they are Wine builtin DLLs and fail with a misleading DirectX 8.1 error.",

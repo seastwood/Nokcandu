@@ -32,10 +32,19 @@ public enum Setup {
         name: "WS12WineSikarugir10.0_8.tar.xz", size: 166_321_980,
         url: URL(string: "https://github.com/Sikarugir-App/Engines/releases/download/v1.0/WS12WineSikarugir10.0_8.tar.xz")!,
         sha256: "2a6bcf2a3bf13cddf825599b6bc1e3659cbf71e1282c6d77141a92f6ac8d4c68", updated: nil)
-    static let testedTemplate = ReleaseAsset(
+    /// The template download for a Mac without one. Template 1.0.24 (validated) is gone from Sikarugir's releases;
+    /// a Mac that has it builds from its cached files and never downloads (`RuntimeManager.build` reuses them).
+    static let validatedTemplate = ReleaseAsset(
         name: "Template-1.0.24.tar.xz", size: 96_198_448,
         url: URL(string: "https://github.com/Sikarugir-App/Template/releases/download/v1.0/Template-1.0.24.tar.xz")!,
         sha256: "4b5f89eeb9ef139936bdfad33d9b420b05ea4597cb7d63376674f7a8e171321c", updated: nil)
+    static let currentTemplate = ReleaseAsset(
+        name: "Template-1.0.30.tar.xz", size: 93_918_968,
+        url: URL(string: "https://github.com/Sikarugir-App/Template/releases/download/v1.0/Template-1.0.30.tar.xz")!,
+        sha256: "addfb59e7eebf19a8a5cd119f968c73c6ab81ef0b3f6b47d4ebc74383e920eca", updated: nil)
+    static var testedTemplate: ReleaseAsset {
+        RecipeCatalog.testedTemplate == RecipeCatalog.validatedTemplate ? validatedTemplate : currentTemplate
+    }
 
     /// Downloads and verifies the tested engine + template into Nokcandu's engine cache (~260 MB download).
     public static func downloadTestedEngine(log: @escaping @Sendable (String) -> Void) async throws {

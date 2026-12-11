@@ -17,9 +17,32 @@ final class UpdatesTests: XCTestCase {
     }
 
     func testTemplateVersions() {
-        XCTAssertEqual(TemplateVersion(assetName: "Template-1.0.24.tar.xz"), TemplateVersion.tested)
+        XCTAssertEqual(TemplateVersion(assetName: Setup.testedTemplate.name), TemplateVersion.tested)
         XCTAssertTrue(TemplateVersion([1, 0, 9]) < TemplateVersion([1, 0, 24]))
         XCTAssertEqual(RuntimeManager.runtimeID(engine: .tested, template: .tested), RecipeCatalog.sikarugirWine10.id)
+    }
+
+    func testValidatedTemplateOnlyWhereCached() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent("rt-\(UUID().uuidString)")
+        defer { try? fm.removeItem(at: root) }
+        XCTAssertFalse(RecipeCatalog.hasValidatedTemplate(in: root))
+        let id = root.appendingPathComponent("sikarugir-1.0.24-wine-10.0_8")
+        for c in RuntimeManager.components { try fm.createDirectory(at: id.appendingPathComponent("Contents/\(c)"), withIntermediateDirectories: true) }
+        XCTAssertFalse(RecipeCatalog.hasValidatedTemplate(in: root), "no manifest yet")
+        try Data("{}".utf8).write(to: id.appendingPathComponent("manifest.json"))
+        XCTAssertTrue(RecipeCatalog.hasValidatedTemplate(in: root))
+        // The existing runtime keeps its exact id.
+        XCTAssertEqual(RecipeCatalog.spec(template: "1.0.24").id, "sikarugir-1.0.24-wine-10.0_8")
+        XCTAssertEqual(RuntimeManager.runtimeID(engine: .tested, template: TemplateVersion(string: "1.0.30")!), RecipeCatalog.spec(template: "1.0.30").id)
+    }
+
+    func testEveryTemplateHasZeroHourPinsAndADownload() {
+        for t in [RecipeCatalog.validatedTemplate, RecipeCatalog.currentTemplate] {
+            XCTAssertEqual(RecipeCatalog.zeroHourTemplatePins[t]?.count, 3, t)
+        }
+        XCTAssertEqual(TemplateVersion(assetName: Setup.currentTemplate.name), TemplateVersion(string: RecipeCatalog.currentTemplate))
+        XCTAssertEqual(RuntimeManager.runtimePins(RecipeCatalog.zeroHour).count, 4)
     }
 
     func testLatestPicksVerifiedNewest() {

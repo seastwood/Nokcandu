@@ -64,8 +64,8 @@ public enum GraphicsPreset: String, Codable, CaseIterable, Identifiable, Sendabl
     }
     public var technical: String {
         switch self {
-        case .classic3D: "DXVK-Sikarugir 3.1.1 (d9vk) + KosmicKrisp Vulkan"
-        case .modern3D: "DXVK-Sikarugir 3.1.1 (dxvk3) + KosmicKrisp Vulkan"
+        case .classic3D: "DXVK-Sikarugir (d9vk) + KosmicKrisp Vulkan"
+        case .modern3D: "DXVK-Sikarugir (dxvk3) + KosmicKrisp Vulkan"
         case .appleMetal: "Apple D3DMetal (Game Porting Toolkit)"
         case .dxmt: "DXMT (open source, LGPL) — D3D10/11 on Metal"
         case .classic2D: "cnc-ddraw 7.1"
