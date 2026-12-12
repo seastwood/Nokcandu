@@ -1198,7 +1198,8 @@ enum PadGC {
     /// macOS keeps some buttons for itself (a system gesture): the Home/PS/Guide button opens the Games overlay or
     /// Launchpad, and Create/Share takes screenshots. While the profile in use maps one of them, Nokcandu asks
     /// macOS to leave it to the profile (`preferredSystemGestureState`); otherwise macOS keeps it. `bound` says
-    /// whether the profile maps an input. macOS may still keep a button while another app is in front; a
+    /// whether the profile maps an input (or that Nokcandu's own window is in front, where every button is the
+    /// editor's). macOS may still keep a button while another app is in front; a
     /// controller Nokcandu takes from macOS (Controller Settings) never reaches macOS's gestures at all.
     static func systemGestures(_ controllers: [GCController], bound: (PadProfiles.Input) -> Bool) {
         let owners: [(String, PadProfiles.Input)] = [(GCInputButtonHome, .guide), (GCInputButtonOptions, .back), (GCInputButtonShare, .misc)]

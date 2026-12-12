@@ -528,7 +528,7 @@ final class DesktopPad: ObservableObject {
         shownLayer = 0; shownGyro = chosen.map { PadProfiles.merged($0, all: all).gyro.output == .off ? -1 : (PadProfiles.merged($0, all: all).gyro.startsOn ? 1 : 0) } ?? -1
         if !focusChanged && !sourceChanged, let e = engine, text.withCString({ pe_update_profile(e, $0) }) {
             compiled = text
-            if routingChanged { attach() }
+            if routingChanged { attach() } else { applySystemGestures() }   // an edit can map or unmap Home, Share, Options
             stateChanged(layer: Int(pe_active_layer(e)), gyro: Int(pe_active_gyro(e)))
             return
         }
@@ -946,9 +946,7 @@ final class DesktopPad: ObservableObject {
             timer = t
         } else if (engine == nil || !any), let t = timer { t.invalidate(); timer = nil }
         feed.attachGamepads()
-        // A profile that maps Home/Guide, Create/Share or Options gets them from macOS's own shortcuts.
-        let gestureEngine = engine
-        PadGC.systemGestures(GCController.controllers()) { i in gestureEngine.map { pe_input_bound($0, pe_input_named(i.rawValue)) } ?? false }
+        applySystemGestures()
         if steamSource {
             SteamControllerUSB.shared.listen(steamReaderID) { [weak self] state in self?.readSteam(state) }
             // Another controller with a profile of its own here: a press on it switches to that profile.
@@ -1018,6 +1016,19 @@ final class DesktopPad: ObservableObject {
         }
         // The other controllers are the stream's players: their handlers are the stream's again.
         if soloStream { stream?.rearmOtherPlayers() }
+    }
+
+    /// Home/Guide, Create/Share/Capture and Options: a profile that maps one gets it from macOS's own shortcuts.
+    /// While Nokcandu's own window is in front, every one is Nokcandu's, so the editor's test, Assign by pressing
+    /// and the Controllers panel see each press (macOS kept the Switch Pro's Capture for screenshots, so it
+    /// could never be assigned by pressing it: GitHub issue 17). Asked again after every change that can alter
+    /// them: another app in front, another profile, an edited one.
+    private func applySystemGestures() {
+        let gestureEngine = engine
+        let nokcanduInFront = NSWorkspace.shared.frontmostApplication?.processIdentifier == getpid()
+        PadGC.systemGestures(GCController.controllers()) { i in
+            nokcanduInFront || (gestureEngine.map { pe_input_bound($0, pe_input_named(i.rawValue)) } ?? false)
+        }
     }
 
     private var mappedToken: UUID?
