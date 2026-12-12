@@ -10,6 +10,7 @@ struct ProfilesSidebar: View {
     @ObservedObject var devices = ControllerDevices.shared
     @ObservedObject var overlay = ControllerOverlay.shared
     @ObservedObject var routines = Routines.shared
+    @ObservedObject var seats = MacControllerSeats.shared
     @State private var pads: [PadProfiles.Profile] = []
     @State private var layouts: [KeyRemap.Layout] = []
     @State private var padDefault: String?
@@ -162,7 +163,7 @@ struct ProfilesSidebar: View {
         let n = devices.connected.count
         return n == 0 ? "None connected" : n == 1 ? "1 connected" : "\(n) connected"
     }
-    func row(title: String, subtitle: String, symbol: String, active: Bool = false, icon: AnyView? = nil) -> some View {
+    func row(title: String, subtitle: String, symbol: String, active: Bool = false, activeText: String? = nil, icon: AnyView? = nil) -> some View {
         HStack(spacing: 10) {
             Group {
                 if let icon { icon } else { Image(systemName: symbol).font(.title2).foregroundStyle(Color.accentColor) }
@@ -173,12 +174,29 @@ struct ProfilesSidebar: View {
                 }
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(.headline).lineLimit(1)
-                Text(active ? "Active · \(pad.activeWhere)" : subtitle).font(.caption).foregroundStyle(active ? AnyShapeStyle(.green) : AnyShapeStyle(.secondary)).lineLimit(1)
+                Text(active ? (activeText ?? "Active · \(pad.activeWhere)") : subtitle).font(.caption).foregroundStyle(active ? AnyShapeStyle(.green) : AnyShapeStyle(.secondary)).lineLimit(1)
             }
         }
         .padding(.vertical, 2)
         .accessibilityElement(children: .combine)
         .accessibilityValue(active ? "Active" : "")
+    }
+
+    /// "Active · Player 1 · On the Mac" for every profile a connected controller is using now: the one the controller
+    /// in use runs, and each one a controller runs on its own at the same time (GitHub issue 19). nil: not in use.
+    func padActive(_ p: PadProfiles.Profile) -> String? {
+        guard pad.enabled else { return nil }
+        let main = pad.activeID == p.id
+        let own = seats.running.filter { $0.value == p.id }.map(\.key)
+        guard main || !own.isEmpty else { return nil }
+        var keys = own
+        if main, let k = seats.mainKey { keys.append(k) }
+        let players = Set(keys.map { devices.slot($0) }).sorted()
+        var parts = ["Active"]
+        if players.count == 1 { parts.append("Player \(players[0])") }
+        else if players.count > 1 { parts.append("Players " + players.map(String.init).joined(separator: ", ")) }
+        parts.append(main ? pad.activeWhere : "On the Mac")
+        return parts.joined(separator: " · ")
     }
 
     func padSubtitle(_ p: PadProfiles.Profile) -> String {
@@ -303,7 +321,8 @@ struct ProfilesSidebar: View {
                 }
             }
             ForEach(folders.profiles(in: parent, of: pads)) { p in
-                row(title: p.name, subtitle: padSubtitle(p), symbol: "gamecontroller", active: pad.activeID == p.id && pad.enabled,
+                let active = padActive(p)
+                row(title: p.name, subtitle: padSubtitle(p), symbol: "gamecontroller", active: active != nil, activeText: active,
                     icon: ControllerIcon.chosen(p).map { AnyView(ControllerIcon(family: $0)) })
                     .tag("pad:" + p.id)
                     .draggable("pad:" + p.id)

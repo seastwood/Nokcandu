@@ -435,6 +435,12 @@ final class ControllerDevices: ObservableObject {
         }
         return (roster.players(connected: gamepads.map(\.key))[key] ?? 1, false)
     }
+    /// The player slot a controller fills: its Player in Controllers, or with Auto the next free one in the order
+    /// controllers connected (what the profile list shows beside an active profile).
+    func slot(_ key: String) -> Int {
+        let gamepads = connected.filter { $0.kind == .gamepad && $0.vendorID != 0 }
+        return roster.players(connected: gamepads.map(\.key))[key] ?? roster.controller(key)?.seat.explicit ?? 1
+    }
     /// The player one of the profile's input sources is (nil: not a controller Nokcandu lists).
     func player(forSource source: String) -> Int? {
         guard let key = cachedKey(forSource: source) else { return nil }
