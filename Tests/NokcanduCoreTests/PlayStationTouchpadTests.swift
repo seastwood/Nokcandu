@@ -4,24 +4,50 @@ import XCTest
 final class PlayStationTouchpadTests: XCTestCase {
     typealias I = PadProfiles.Input
 
-    /// A DualShock 4 / DualSense report with one finger down at (x, y) in touchpad units, finger 2 up.
+    /// A DualSense report with one finger down at (x, y) in touchpad units, finger 2 up (frame at d[33]).
     private func report(_ first: UInt8, length: Int, offset: Int, x: Int, y: Int, down: Bool = true) -> [UInt8] {
         var r = [UInt8](repeating: 0, count: length)
         r[0] = first
-        let d = offset   // r index of the decoder's d[0]
-        r[d + 33] = down ? 0x01 : 0x81
-        r[d + 34] = UInt8(x & 0xFF); r[d + 35] = UInt8((x >> 8) & 0x0F) | UInt8((y & 0x0F) << 4); r[d + 36] = UInt8(y >> 4)
-        r[d + 37] = 0x80
+        frame(&r, at: offset + 33, x: x, y: y, down: down)
+        return r
+    }
+    private func frame(_ r: inout [UInt8], at i: Int, x: Int, y: Int, down: Bool) {
+        r[i] = down ? 0x01 : 0x81
+        r[i + 1] = UInt8(x & 0xFF); r[i + 2] = UInt8((x >> 8) & 0x0F) | UInt8((y & 0x0F) << 4); r[i + 3] = UInt8(y >> 4)
+        r[i + 4] = 0x80
+    }
+    /// A DualShock 4 report (Linux hid-playstation / SDL layout): d[33] the number of touch reports, then each a
+    /// timestamp byte and a touch frame, the first frame at d[35]. `frames`: the reports, oldest first.
+    private func ds4Report(_ first: UInt8, length: Int, offset: Int, frames: [(x: Int, y: Int, down: Bool)]) -> [UInt8] {
+        var r = [UInt8](repeating: 0, count: length)
+        r[0] = first
+        let d = offset
+        r[d + 33] = UInt8(frames.count)
+        for (k, f) in frames.enumerated() { r[d + 34 + 9 * k] = UInt8(k * 7); frame(&r, at: d + 35 + 9 * k, x: f.x, y: f.y, down: f.down) }
         return r
     }
 
     func testDualShock4TouchByUSBAndBluetooth() throws {
-        let usb = try XCTUnwrap(PlayStationPad.ps4Report(report(0x01, length: 64, offset: 0, x: 1919, y: 0)))
+        let usb = try XCTUnwrap(PlayStationPad.ps4Report(ds4Report(0x01, length: 64, offset: 0, frames: [(1919, 0, true)])))
         let t = try XCTUnwrap(usb.touches)
         XCTAssertTrue(t[0].down); XCTAssertFalse(t[1].down)
         XCTAssertEqual(t[0].x, 1, accuracy: 0.001); XCTAssertEqual(t[0].y, 0, accuracy: 0.001)
-        let bt = try XCTUnwrap(PlayStationPad.ps4Report(report(0x11, length: 78, offset: 2, x: 0, y: 941)))
+        let bt = try XCTUnwrap(PlayStationPad.ps4Report(ds4Report(0x11, length: 78, offset: 2, frames: [(0, 941, true)])))
         XCTAssertEqual(bt.touches?[0].x ?? -1, 0, accuracy: 0.001); XCTAssertEqual(bt.touches?[0].y ?? -1, 1, accuracy: 0.001)
+    }
+
+    /// Every corner reads as that corner (not always bottom-right), and of several touch reports the newest counts.
+    func testDualShock4TouchCornersAndNewestReport() throws {
+        for (x, y) in [(100, 100), (1800, 100), (100, 900), (1800, 900)] {
+            let t = try XCTUnwrap(PlayStationPad.ps4Report(ds4Report(0x01, length: 64, offset: 0, frames: [(x, y, true)]))?.touches)
+            XCTAssertTrue(t[0].down)
+            XCTAssertEqual(t[0].x, Float(x) / 1919, accuracy: 0.001); XCTAssertEqual(t[0].y, Float(y) / 941, accuracy: 0.001)
+        }
+        let several = try XCTUnwrap(PlayStationPad.ps4Report(ds4Report(0x01, length: 64, offset: 0,
+                                                                       frames: [(100, 100, true), (900, 400, true), (1800, 900, true)]))?.touches)
+        XCTAssertEqual(several[0].x, 1800 / 1919, accuracy: 0.001); XCTAssertEqual(several[0].y, 900 / 941, accuracy: 0.001)
+        let lifted = try XCTUnwrap(PlayStationPad.ps4Report(ds4Report(0x01, length: 64, offset: 0, frames: [(500, 500, false)]))?.touches)
+        XCTAssertFalse(lifted[0].down)
     }
 
     func testDualSenseTouchAndLift() throws {

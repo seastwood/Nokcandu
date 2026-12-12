@@ -387,15 +387,27 @@ public enum PlayStationPad {
         let gyro = [s16(gi) * g, s16(gi + 4) * g, s16(gi + 2) * g], accel = [s16(ai) * a, s16(ai + 4) * a, s16(ai + 2) * a]
         return gyro == [0, 0, 0] && accel == [0, 0, 0] ? (nil, nil) : (gyro, accel)
     }
-    /// The touchpad's two fingers, at the same place in DualShock 4 and DualSense reports (after the report's own
-    /// first byte): a counter byte whose top bit is set while that finger is up, then 12-bit x and y. The pad is
-    /// 1920 wide; the DualShock 4's 942 tall, the DualSense's 1080 (SDL's and Chromium's layouts).
-    static func touches(_ d: [UInt8], height: Float) -> [ReportPadState.Touch]? {
-        guard d.count >= 41 else { return nil }
-        return [33, 37].map { i in
+    /// The touchpad's two fingers from a touch frame starting at d[at]: per finger a counter byte whose top bit is set
+    /// while that finger is up, then 12-bit x and y. The pad is 1920 wide; the DualShock 4's 942 tall, the
+    /// DualSense's 1080 (SDL's and Linux hid-playstation's layouts).
+    static func touches(_ d: [UInt8], at i0: Int, height: Float) -> [ReportPadState.Touch]? {
+        guard i0 >= 0, d.count >= i0 + 8 else { return nil }
+        return [i0, i0 + 4].map { i in
             let x = Int(d[i + 1]) | Int(d[i + 2] & 0x0F) << 8, y = Int(d[i + 2] >> 4) | Int(d[i + 3]) << 4
             return ReportPadState.Touch(down: d[i] & 0x80 == 0, x: min(1, Float(x) / 1919), y: min(1, Float(y) / (height - 1)))
         }
+    }
+    /// DualSense: one touch frame right after the report's first 33 bytes (d[33]).
+    static func touches(_ d: [UInt8], height: Float) -> [ReportPadState.Touch]? { touches(d, at: 33, height: height) }
+    /// DualShock 4: d[33] counts the touch reports that follow (up to 3 by USB, 4 by Bluetooth), each a timestamp
+    /// byte and a touch frame (9 bytes, the first frame at d[35]). The last one in the packet is the newest. Reading
+    /// d[33] itself as the first finger (the DualSense's place) saw a finger always down at a position past the pad's
+    /// corner, so every touchpad click landed in the bottom-right zone.
+    static func ds4Touches(_ d: [UInt8]) -> [ReportPadState.Touch]? {
+        guard d.count >= 43 else { return nil }
+        let fits = (d.count - 35 + 1) / 9   // whole reports (timestamp + 8-byte frame) in this packet
+        let newest = max(1, min(Int(d[33]), fits)) - 1
+        return touches(d, at: 35 + 9 * newest, height: 942)
     }
     /// PS4: report 1 by USB (or the short Bluetooth report), report 0x11 (2 bytes further on) by Bluetooth.
     static func ps4Report(_ r: [UInt8]) -> ReportPadState? {
@@ -410,7 +422,7 @@ public enum PlayStationPad {
         return ReportPadState(buttons: held, axes: [0: ReportPadDecoder.stick(d[1], centre: 0x80), 1: ReportPadDecoder.stick(d[2], centre: 0x80),
                                                     2: ReportPadDecoder.stick(d[3], centre: 0x80), 3: ReportPadDecoder.stick(d[4], centre: 0x80),
                                                     4: ReportPadDecoder.trigger(d[8]), 5: ReportPadDecoder.trigger(d[9])],
-                              gyro: gyro, acceleration: accel, touches: touches(d, height: 942))
+                              gyro: gyro, acceleration: accel, touches: ds4Touches(d))
     }
     /// PS5: report 1 by USB, report 0x31 (1 byte further on) by Bluetooth. The mute button is Share.
     static func ps5Report(_ r: [UInt8]) -> ReportPadState? {
