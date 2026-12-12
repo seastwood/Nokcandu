@@ -32,6 +32,10 @@ final class MacControllerSeats: ObservableObject {
     }
     /// Controller key → the profile it's running on its own now (for the Controllers panel).
     @Published private(set) var running: [String: String] = [:]
+    /// The controller in use (the main remapper's) and whether own profiles apply where you are now, for the
+    /// Controllers panel's slots.
+    @Published private(set) var mainKey: String?
+    @Published private(set) var applies = false
 
     private var seats: [String: Seat] = [:]
     private var timer: Timer?
@@ -61,9 +65,7 @@ final class MacControllerSeats: ObservableObject {
                 frontPID nextPID: pid_t, force: Bool) -> Bool {
         let devices = ControllerDevices.shared
         let candidates = devices.connected.filter { $0.kind == .gamepad }.map { c in
-            PadMacSeats.Candidate(key: c.key, profileID: profiles[c.key],
-                                  drivesPlayerOne: (devices.roster.controller(c.key)?.seat.explicit ?? 1) == 1,
-                                  steamDriver: c.vendorID == Controllers.Family.valve.vendorID)
+            PadMacSeats.Candidate(key: c.key, profileID: profiles[c.key], steamDriver: c.vendorID == Controllers.Family.valve.vendorID)
         }
         let byID = Dictionary(all.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         let plan = PadMacSeats.plan(enabled: enabled, active: active, mainKey: mainKey, candidates: candidates) { id in
@@ -91,6 +93,9 @@ final class MacControllerSeats: ObservableObject {
         }
         let next = seats.mapValues(\.profileID)
         if next != running { running = next }
+        let nextMain = active ? mainKey : nil
+        if nextMain != self.mainKey { self.mainKey = nextMain }
+        if active != applies { applies = active }
         updateTimer()
         return Set(seats.keys) != before
     }

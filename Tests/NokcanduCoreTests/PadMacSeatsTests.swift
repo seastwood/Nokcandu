@@ -2,8 +2,8 @@ import XCTest
 @testable import NokcanduCore
 
 final class PadMacSeatsTests: XCTestCase {
-    private func c(_ key: String, _ profile: String?, player1: Bool = true, steam: Bool = false) -> PadMacSeats.Candidate {
-        .init(key: key, profileID: profile, drivesPlayerOne: player1, steamDriver: steam)
+    private func c(_ key: String, _ profile: String?, steam: Bool = false) -> PadMacSeats.Candidate {
+        .init(key: key, profileID: profile, steamDriver: steam)
     }
     private let everyProfile: (String) -> Bool = { _ in true }
 
@@ -15,7 +15,6 @@ final class PadMacSeatsTests: XCTestCase {
     /// Only where a controller's own profile applies (not a game, stream, Everywhere or app rule).
     func testOnlyWhereOwnProfilesApply() {
         XCTAssertEqual(PadMacSeats.plan(enabled: true, active: false, mainKey: "a", candidates: [c("a", "pa"), c("b", "pb")], usable: everyProfile), [:])
-        XCTAssertEqual(PadMacSeats.plan(enabled: true, active: true, mainKey: nil, candidates: [c("a", "pa"), c("b", "pb")], usable: everyProfile), [:])
     }
 
     /// The controller in use keeps the main remapper; every other one with its own profile runs it too.
@@ -30,12 +29,21 @@ final class PadMacSeatsTests: XCTestCase {
         XCTAssertEqual(PadMacSeats.plan(enabled: true, active: true, mainKey: "a", candidates: [c("a", "p"), c("b", "p")], usable: everyProfile), ["b": "p"])
     }
 
-    /// Left out, working as before: other players, the Steam Controller read directly, a missing or unusable profile.
+    /// Left out, working as before: the Steam Controller read directly, a missing or unusable profile.
     func testLeftOut() {
         let plan = PadMacSeats.plan(enabled: true, active: true, mainKey: "a",
-                                    candidates: [c("a", "pa"), c("p2", "pb", player1: false), c("steam", "pc", steam: true), c("gone", "deleted"), c("raw", "steamOnly")],
+                                    candidates: [c("a", "pa"), c("steam", "pc", steam: true), c("gone", "deleted"), c("raw", "steamOnly")],
                                     usable: { $0 != "deleted" && $0 != "steamOnly" })
         XCTAssertEqual(plan, [:])
+    }
+
+    /// Slots (GitHub issue 18): a controller in Player 2's slot with its own profile runs it too, and with no
+    /// controller on player 1 every one with its own profile does.
+    func testEveryPlayerSlot() {
+        XCTAssertEqual(PadMacSeats.plan(enabled: true, active: true, mainKey: "p1", candidates: [c("p1", "pa"), c("p2", "pb")], usable: everyProfile),
+                       ["p2": "pb"])
+        XCTAssertEqual(PadMacSeats.plan(enabled: true, active: true, mainKey: nil, candidates: [c("p2", "pb"), c("p3", "pc")], usable: everyProfile),
+                       ["p2": "pb", "p3": "pc"])
     }
 
     /// The controller in use without a profile of its own (the Mac's profile, or none) still lets the others run theirs.

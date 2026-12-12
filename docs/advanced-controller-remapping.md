@@ -138,9 +138,14 @@ every connected controller with an Own profile runs it at once.
   that controller, with its own keys and modifiers (`PadKeyboardState`), mouse buttons, layers, holds, gyro and
   PlayStation touchpad. `DesktopPad` hands a seat's input over (`owns`: a key-cache lookup) before using it, so no
   press reaches two profiles, and lets go of what those controllers held in its own profile when the seats change.
-- **Which controllers:** `PadMacSeats.plan` (pure). Left out, working as before: controllers set to Player 2 or
-  later, a Steam Controller (Nokcandu's own driver reads it for the main remapper), a profile that reads the Steam
-  Controller directly, a deleted profile.
+- **Which controllers:** `PadMacSeats.plan` (pure): every controller with an own profile other than the one in
+  use, in any player slot (issue 18: a controller in Player 2's slot runs its own profile too; macOS still has it,
+  so a Mac game also gets it as itself). With no controller on player 1, every one with an own profile runs it.
+  Left out, working as before: a Steam Controller (Nokcandu's own driver reads it for the main remapper), a
+  profile that reads the Steam Controller directly, a deleted profile.
+- **Controller slots** (issue 18): with the setting on, Controllers lists every connected controller by player
+  slot with its Player and Own profile pickers side by side and what it's doing now (`ControllerSlotsSection`;
+  `MacControllerSeats.mainKey` and `applies` say which controller is in use and whether own profiles apply).
 - **Stopping lets go:** another app in front releases a seat's outputs; a changed profile updates its engine in
   place (or restarts it with everything released); a controller going, the setting off, profiles off or Nokcandu
   stopping releases everything. Keys and buttons a seat holds go into the held-outputs journal, so a crash never

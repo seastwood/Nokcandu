@@ -35,7 +35,7 @@ struct ControllersPanel: View {
                         }
                     }
                     .padding(.top, 6)
-                    .help("For two controllers in one app (two people, or one in each hand): each sends its own profile's keys and mouse, and connecting, disconnecting or changing one never affects another. Applies in Mac apps where a controller's own profile is used — not in a game, a stream, Everywhere, or an app with a profile of its own chosen in Settings. Controllers set to Player 2 or later, and a Steam Controller read by Nokcandu directly, aren't included. Only the controller in use can present itself as another controller.")
+                    .help("For two controllers in one app (two people, or one in each hand): each sends its own profile's keys and mouse, and connecting, disconnecting or changing one never affects another. Applies in Mac apps where a controller's own profile is used — not in a game, a stream, Everywhere, or an app with a profile of its own chosen in Settings. A controller in Player 2's slot or later runs its own profile too; a Mac game still gets that controller as itself as well. A Steam Controller read by Nokcandu directly isn't included. Only the controller in use can present itself as another controller.")
                     if seats.enabled, !pad.on {
                         Label("Turn on “Use a controller profile on the Mac” for controllers' own profiles to apply.", systemImage: "info.circle")
                             .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
@@ -50,6 +50,9 @@ struct ControllersPanel: View {
                         Text("No controller connected. Pair one in System Settings → Bluetooth, or plug it in.").foregroundStyle(.secondary)
                     }.padding(.vertical, 6)
                 }
+            }
+            if seats.enabled, devices.connected.contains(where: { $0.kind == .gamepad }) {
+                ControllerSlotsSection(profiles: profiles)
             }
             ForEach(Array(devices.connected.enumerated()), id: \.element.id) { i, c in
                 ControllerCard(connected: c, profiles: profiles, header: i == 0 ? "Connected" : nil)
@@ -255,6 +258,75 @@ private struct Keycap: View {
     }
 }
 
+/// "Each controller uses its own profile at the same time": every connected controller in one place, by player
+/// slot, with its profile and whether that profile is running now (GitHub issue 18). The same settings as each
+/// controller's card below (Player, Own profile), side by side.
+private struct ControllerSlotsSection: View {
+    let profiles: [PadProfiles.Profile]
+    @ObservedObject private var devices = ControllerDevices.shared
+    @ObservedObject private var seats = MacControllerSeats.shared
+    @ObservedObject private var pad = DesktopPad.shared
+
+    private var rows: [ControllerDevices.Connected] {
+        let pads = devices.connected.filter { $0.kind == .gamepad }
+        // By slot: set players first in order, then Auto in the order they connected.
+        return pads.enumerated().sorted { a, b in
+            let pa = devices.remembered(a.element.key)?.seat.explicit ?? Int.max, pb = devices.remembered(b.element.key)?.seat.explicit ?? Int.max
+            return pa != pb ? pa < pb : a.offset < b.offset
+        }.map(\.element)
+    }
+
+    var body: some View {
+        Section {
+            ForEach(rows) { c in
+                HStack(spacing: 10) {
+                    Picker("Slot", selection: Binding(get: { devices.remembered(c.key)?.seat ?? .auto }, set: { devices.setSeat(c.key, $0) })) {
+                        Text("Auto").tag(ControllerRoster.Seat.auto)
+                        Divider()
+                        ForEach(1...8, id: \.self) { n in Text("Player \(n)").tag(ControllerRoster.Seat.player(n)) }
+                    }
+                    .labelsHidden().frame(width: 100)
+                    .help("The player slot this controller fills. Auto takes the next free player in the order controllers connect.")
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(devices.remembered(c.key)?.name ?? c.name).lineLimit(1)
+                        Text(status(c)).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                    }
+                    Spacer(minLength: 8)
+                    Picker("Profile", selection: Binding(get: { devices.ownProfile(c) ?? "" },
+                                                         set: { devices.setFallback(c.key, $0.isEmpty ? nil : $0) })) {
+                        Text("None").tag("")
+                        Divider()
+                        ForEach(profiles) { p in Text(p.name).tag(p.id) }
+                    }
+                    .labelsHidden().frame(width: 190)
+                    .help("This controller's own profile. With “Each controller uses its own profile at the same time” on, it runs on this controller alone in Mac apps.")
+                }
+            }
+        } header: {
+            Text("Controller slots")
+        } footer: {
+            Text(seats.applies ? "Each controller with a profile runs it at the same time, on that controller alone."
+                 : "Profiles run per controller in Mac apps with “Use a controller profile on the Mac” on — not in a game, a stream, Everywhere, or an app with its own profile.")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    /// What this controller is doing now, in a few words.
+    private func status(_ c: ControllerDevices.Connected) -> String {
+        if !pad.enabled { return "Controller profiles are off" }
+        let own = devices.ownProfile(c)
+        if seats.running[c.key] != nil { return "Running its profile now" }
+        if c.vendorID == Controllers.Family.valve.vendorID, own != nil { return "Steam Controller: uses its profile when it's the controller in use" }
+        guard seats.applies else { return own == nil ? "No profile" : "Waiting: not in a Mac app where own profiles apply" }
+        if seats.mainKey == c.key { return own == nil ? "Controller in use: \(pad.status)" : "Running its profile now (controller in use)" }
+        if own == nil {
+            let n = devices.remembered(c.key)?.seat.explicit ?? 1
+            return n > 1 ? "No profile: apps and games get it as it is" : "No profile: follows the controller in use"
+        }
+        return "Its profile can't run on its own (it reads a Steam Controller directly)"
+    }
+}
+
 private struct StatusText: View {
     let main: String
     let detail: String?
@@ -300,12 +372,12 @@ extension ControllerDevices {
     func macStatus(_ key: String, profiles: [PadProfiles.Profile]) -> (main: String, detail: String?) {
         let pad = DesktopPad.shared
         guard pad.enabled else { return ("Controller profiles are off", nil) }
-        if let n = roster.controller(key)?.seat.explicit, n > 1 { return ("Player \(n)", "Mac games get it as it is") }
-        // Running its own profile beside the controller in use.
+        // Running its own profile beside the controller in use (any player slot).
         if let id = MacControllerSeats.shared.running[key] {
             let name = profiles.first { $0.id == id }?.name ?? "its own profile"
             return ("Own profile · \(name)", "At the same time as the other controllers, with its own keys and layers")
         }
+        if let n = roster.controller(key)?.seat.explicit, n > 1 { return ("Player \(n)", "Mac games get it as it is") }
         // Nothing used outside Nokcandu yet since it started: the Mac's settings.
         let ctx = pad.lastContext ?? DesktopPad.PadContext(game: nil, appName: nil, appRule: nil, everywhere: pad.everywhereID,
                                                            macDefault: pad.on ? pad.profileID : nil, macOn: pad.on, enabled: pad.enabled)
