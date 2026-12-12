@@ -5,6 +5,8 @@ import CoreGraphics
 public struct PadKeyboardState {
     private var held = Set<Int>()
     public init() {}
+    /// The keys held now (to let them all go).
+    public var heldKeys: Set<Int> { held }
     public static func modifier(_ key: Int) -> CGEventFlags {
         switch key {
         case 56, 60: return .maskShift

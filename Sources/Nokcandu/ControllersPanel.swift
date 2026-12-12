@@ -7,6 +7,7 @@ import NokcanduCore
 struct ControllersPanel: View {
     @ObservedObject private var devices = ControllerDevices.shared
     @ObservedObject private var pad = DesktopPad.shared
+    @ObservedObject private var seats = MacControllerSeats.shared
     @State private var profiles = PadProfiles.profiles()
     @State private var showOrder = false
 
@@ -26,6 +27,19 @@ struct ControllersPanel: View {
                         .padding(.top, 4)
                         .help("Controllers with player lights (Switch Pro and Joy-Con, DualSense and others) light up as players 1 to 4. A Mac game that sets them itself is left alone.")
                     LayerLightToggles()
+                    Toggle(isOn: $seats.enabled) {
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text("Each controller uses its own profile at the same time")
+                            Text("In Mac apps, every controller with an Own profile below runs it at once, each with its own keys, modifiers and layers. Off: the controller last pressed decides the profile.")
+                                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    .padding(.top, 6)
+                    .help("For two controllers in one app (two people, or one in each hand): each sends its own profile's keys and mouse, and connecting, disconnecting or changing one never affects another. Applies in Mac apps where a controller's own profile is used — not in a game, a stream, Everywhere, or an app with a profile of its own chosen in Settings. Controllers set to Player 2 or later, and a Steam Controller read by Nokcandu directly, aren't included. Only the controller in use can present itself as another controller.")
+                    if seats.enabled, !pad.on {
+                        Label("Turn on “Use a controller profile on the Mac” for controllers' own profiles to apply.", systemImage: "info.circle")
+                            .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    }
                 }
                 .padding(.vertical, 2)
             }
@@ -50,7 +64,7 @@ struct ControllersPanel: View {
                     VStack(alignment: .leading, spacing: 6) {
                         orderStep(1, "A profile used everywhere")
                         orderStep(2, "In a game: the game's choice for this controller (its Controls tab → Per controller), then the game's profile")
-                        orderStep(3, "In other apps: the app's rule, then the controller's own profile (with “Use a controller profile on the Mac” on), then the Mac's profile")
+                        orderStep(3, "In other apps: the app's rule, then the controller's own profile (with “Use a controller profile on the Mac” on), then the Mac's profile. With “Each controller uses its own profile at the same time” on, every controller with its own profile runs it at once")
                         Text("On the Mac, every controller not set to another player drives player 1. Mac games get controllers set to player 2 and up as they are.")
                             .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true).padding(.top, 2)
                     }.padding(.top, 4)
@@ -99,6 +113,8 @@ private struct ControllerCard: View {
     let profiles: [PadProfiles.Profile]
     let header: String?
     @ObservedObject private var devices = ControllerDevices.shared
+    /// Whether it runs its own profile at the same time changes what "On the Mac" says.
+    @ObservedObject private var seats = MacControllerSeats.shared
     @ObservedObject private var pad = DesktopPad.shared
     @State private var name = ""
     @State private var pingFailed = false
@@ -285,6 +301,11 @@ extension ControllerDevices {
         let pad = DesktopPad.shared
         guard pad.enabled else { return ("Controller profiles are off", nil) }
         if let n = roster.controller(key)?.seat.explicit, n > 1 { return ("Player \(n)", "Mac games get it as it is") }
+        // Running its own profile beside the controller in use.
+        if let id = MacControllerSeats.shared.running[key] {
+            let name = profiles.first { $0.id == id }?.name ?? "its own profile"
+            return ("Own profile · \(name)", "At the same time as the other controllers, with its own keys and layers")
+        }
         // Nothing used outside Nokcandu yet since it started: the Mac's settings.
         let ctx = pad.lastContext ?? DesktopPad.PadContext(game: nil, appName: nil, appRule: nil, everywhere: pad.everywhereID,
                                                            macDefault: pad.on ? pad.profileID : nil, macOn: pad.on, enabled: pad.enabled)

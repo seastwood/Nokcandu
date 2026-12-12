@@ -436,6 +436,16 @@ final class DesktopPad: ObservableObject {
             chosen = p; kind = .mac; status = "Mac: \(p.name)"
         } else { status = on ? "Mac: no profile chosen" : "Waiting for a game" }
         controllerProfiles = nextControllerProfiles
+        // "Each controller uses its own profile at the same time" (Controllers): where a controller's own profile
+        // applies (the Mac, no game, stream, Everywhere or app rule), the other controllers with one run theirs
+        // beside this one. Their input is theirs from now on, so what they held here is let go.
+        let macContext = on && enabled && trusted && g == nil && !streaming && everywhereID == nil && rules[id] == nil
+            && features.allowsProfile(forGame: false, inStream: false)
+        if MacControllerSeats.shared.update(active: macContext, mainKey: macContext ? controllerInUse(nextControllerProfiles) : nil,
+                                            profiles: nextControllerProfiles, all: all, frontPID: nextPID, force: force) {
+            if let e = engine { pe_release_all(e, Self.now()) }
+            sourceState = PadSourceState(); lastButtons = [:]; lastAxes = [:]
+        }
         if chosen != nil && !trusted && !streaming { status = "Needs Accessibility permission" }
         let wherePlaying: String = everywhereID != nil && chosen?.id == everywhereID ? "Everywhere" : g?.name ?? (rules[id] != nil ? (front?.localizedName ?? "") : "On the Mac")
         if activeID != chosen?.id { activeID = chosen?.id }
@@ -902,6 +912,7 @@ final class DesktopPad: ObservableObject {
             _ = MappedGamepads.shared.listenMotion { source, g, a in
                 MainActor.assumeIsolated {
                     let runtime = DesktopPad.shared
+                    if MacControllerSeats.shared.owns(source) { MacControllerSeats.shared.motion(source, gyro: g, accel: a); return }
                     guard !runtime.steamSource, let e = runtime.engine else { return }
                     if runtime.streaming, runtime.stream?.otherControllersAsPlayers == true, StreamGamepads.profileController().mapped != source { return }
                     pe_gyro(e, g[0], g[1], g[2], DesktopPad.now()); pe_accel(e, a[0], a[1], a[2], DesktopPad.now())
@@ -913,6 +924,7 @@ final class DesktopPad: ObservableObject {
             _ = MappedGamepads.shared.listenTouch { source, touches in
                 MainActor.assumeIsolated {
                     let runtime = DesktopPad.shared
+                    if MacControllerSeats.shared.owns(source) { MacControllerSeats.shared.touches(source, touches); return }
                     guard !runtime.steamSource, runtime.engine != nil else { return }
                     if runtime.streaming, runtime.stream?.otherControllersAsPlayers == true, StreamGamepads.profileController().mapped != source { return }
                     for (f, t) in touches.prefix(2).enumerated() { runtime.touchpad(finger: f, down: t.down, x: t.x, y: t.y) }
@@ -987,6 +999,10 @@ final class DesktopPad: ObservableObject {
                                 runtime.diagnostic("nonzero rotation samples")
                             }
                         }
+                        if MacControllerSeats.shared.owns(sourceID) {
+                            MacControllerSeats.shared.motion(sourceID, gyro: GameControllerMotion.gyro(r.x, r.y, r.z), accel: GameControllerMotion.acceleration(a.x, a.y, a.z))
+                            return
+                        }
                         guard !runtime.steamSource, let e = runtime.engine else { return }
                         MacVirtualControllers.shared.motion(gyro: (r.x, r.y, r.z), accel: (a.x, a.y, a.z))
                         let g = GameControllerMotion.gyro(r.x, r.y, r.z), acc = GameControllerMotion.acceleration(a.x, a.y, a.z)
@@ -1008,6 +1024,8 @@ final class DesktopPad: ObservableObject {
     private let steamWakeID = UUID()
     /// A controller macOS doesn't know, read with its community mapping (MappedGamepads): like any other.
     private func readMapped(_ source: String, _ held: Set<PadProfiles.Input>?, _ axes: [Int: Int]) {
+        // A controller running its own profile at the same time: its input is its own.
+        if MacControllerSeats.shared.owns(source) { dropSource(source); MacControllerSeats.shared.readMapped(source, held, axes); return }
         guard held == nil || drivesProfile(source) else { dropSource(source); return }
         if let held, !held.isEmpty { controllerUsed(source) }
         guard engine != nil, !steamSource else { return }
@@ -1026,6 +1044,8 @@ final class DesktopPad: ObservableObject {
         defer { finishTiming("Controller handling", started: timingStart) }
         diagnostic("controller callbacks")
         if let c = g.controller { ControllerDevices.shared.gameControllerMoved(c) }
+        // A controller running its own profile at the same time: its input is its own.
+        if MacControllerSeats.shared.owns(source) { dropSource(source); MacControllerSeats.shared.read(g, source: source); return }
         guard drivesProfile(source) else { dropSource(source); return }
         if !controllerProfiles.isEmpty, PadGC.state(g).buttons.contains(where: \.1) { controllerUsed(source) }
         guard engine != nil, !steamSource else { return }
@@ -1159,6 +1179,8 @@ final class DesktopPad: ObservableObject {
     /// A GameController controller's touchpad, read as it is now: on its handlers, before its buttons (so a click
     /// lands in the zone under the finger) and on the 4 ms timer (in case macOS skips a handler in the background).
     func sampleTouchpad(_ c: GCController) {
+        let sourceID = String(describing: ObjectIdentifier(c))
+        if MacControllerSeats.shared.owns(sourceID) { MacControllerSeats.shared.sampleTouchpad(c, source: sourceID); return }
         guard engine != nil, let now = PadGC.touches(c) else { return }
         let id = ObjectIdentifier(c), before = gcTouches[id]
         guard now != before else { return }
@@ -1266,6 +1288,10 @@ final class DesktopPad: ObservableObject {
     /// the next launch can release it if Nokcandu stops without doing so.
     private var held = HeldOutputsJournal()
     private let heldQueue = DispatchQueue(label: "nokcandu.held-outputs", qos: .utility)
+    /// A controller running its own profile at the same time (MacControllerSeats) holds or lets go of a key or
+    /// mouse button: kept with the rest, so a crash never leaves it held.
+    func journalKey(_ k: Int, _ down: Bool) { if held.key(k, down: down) { saveHeld() } }
+    func journalMouse(_ b: Int, _ down: Bool) { if held.mouse(b, down: down) { saveHeld() } }
     private func saveHeld() {
         let data = held.data()
         heldQueue.async { try? data.write(to: HeldOutputsJournal.file, options: .atomic) }
@@ -1476,6 +1502,7 @@ final class DesktopPad: ObservableObject {
         PadHeadTracking.shared.configure(profileID: nil, settings: nil)
         keepGyroBias()
         if let e = engine { pe_release_all(e, Self.now()); pe_destroy(e) }; engine = nil
+        MacControllerSeats.shared.stopAll()
         timer?.invalidate(); timer = nil; feed.stop()
         PadCapture.shared.stop()
     }

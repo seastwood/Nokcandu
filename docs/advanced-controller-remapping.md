@@ -125,3 +125,28 @@ read as up and down scrolling (`Stick.direction(_:)`), and the first change writ
 (`StickDirectionsDiagram`: slices, where each starts counting, the stick and the held directions live in the
 test) and the chosen direction's settings; Mouse and Scrolling have **Each Direction** / **Up and Down**.
 Tests: `StickDirectionTests`.
+
+## Each controller's own profile at the same time (December 12, 2026)
+
+GitHub issue 16. Controllers → **Each controller uses its own profile at the same time** (off by default; key
+`macControllersEachOwnProfile`). Off, nothing changes: the controller last pressed decides the profile. On, in Mac
+apps where a controller's own profile applies (Controller on the Mac on; no game, stream, Everywhere or app rule),
+every connected controller with an Own profile runs it at once.
+
+- **The controller in use** keeps `DesktopPad` exactly as before (its engine, takeover, virtual controller, HUD).
+- **Every other one** with its own profile gets a seat (`MacControllerSeats`): an engine of its own, reading only
+  that controller, with its own keys and modifiers (`PadKeyboardState`), mouse buttons, layers, holds, gyro and
+  PlayStation touchpad. `DesktopPad` hands a seat's input over (`owns`: a key-cache lookup) before using it, so no
+  press reaches two profiles, and lets go of what those controllers held in its own profile when the seats change.
+- **Which controllers:** `PadMacSeats.plan` (pure). Left out, working as before: controllers set to Player 2 or
+  later, a Steam Controller (Nokcandu's own driver reads it for the main remapper), a profile that reads the Steam
+  Controller directly, a deleted profile.
+- **Stopping lets go:** another app in front releases a seat's outputs; a changed profile updates its engine in
+  place (or restarts it with everything released); a controller going, the setting off, profiles off or Nokcandu
+  stopping releases everything. Keys and buttons a seat holds go into the held-outputs journal, so a crash never
+  leaves them down. The seats' 4 ms timer and App Nap guard run only while a seat exists.
+- **What seats don't do:** present a controller as another one (the virtual controller is the main remapper's),
+  radial menus, the on-screen keyboard and controller outputs (no virtual pad on the Mac for them).
+
+A seat's layer change shows its controller's name in the HUD. The Controllers panel says "Own profile · …, at the
+same time" for each. Tests: `PadMacSeatsTests`.
