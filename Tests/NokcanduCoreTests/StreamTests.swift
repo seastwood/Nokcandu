@@ -42,6 +42,20 @@ final class StreamCryptoTests: XCTestCase {
         XCTAssertEqual(try StreamClient.aes(enc, key, encrypt: false), plain)
     }
 
+    func testAudioBufferLimitIsAutomaticByDefaultClampedAndLive() throws {
+        let old = try JSONDecoder().decode(StreamProfile.Audio.self, from: Data(#"{"volume":0.5}"#.utf8))
+        XCTAssertNil(old.bufferLimitMs)
+        XCTAssertEqual(old.bufferLimitSeconds, 0.06, accuracy: 1e-9, "automatic: 60 ms, as before")
+        var a = StreamProfile.Audio(); a.bufferLimitMs = 5
+        XCTAssertEqual(a.bufferLimitSeconds, 0.02, accuracy: 1e-9)
+        a.bufferLimitMs = 10_000
+        XCTAssertEqual(a.bufferLimitSeconds, 0.5, accuracy: 1e-9)
+        let p = StreamProfile(hostID: "h", name: "Home")
+        var q = p; q.audio.bufferLimitMs = 120
+        XCTAssertTrue(q.settingChanges(from: p).live.contains("audio buffer limit"))
+        XCTAssertEqual(try JSONDecoder().decode(StreamProfile.self, from: JSONEncoder().encode(q)).audio.bufferLimitMs, 120)
+    }
+
     func testTriggerRumbleAsRumbleIsOffByDefaultAndWaitsForTheNextStream() throws {
         let old = try JSONDecoder().decode(StreamProfile.Controller.self, from: Data(#"{"motion":false}"#.utf8))
         XCTAssertFalse(old.triggerRumbleAsRumble)

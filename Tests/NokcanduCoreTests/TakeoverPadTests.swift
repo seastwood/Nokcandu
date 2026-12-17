@@ -140,6 +140,18 @@ final class TakeoverPadTests: XCTestCase {
         XCTAssertEqual(pro.rumble(low: 1, high: 1).suffix(8), [0x74, 0xBE, 0xBD, 0x6F, 0x74, 0xBE, 0xBD, 0x6F])
         XCTAssertEqual(pro.rumble(low: 0, high: 0).suffix(4), [0x00, 0x01, 0x40, 0x40])
     }
+
+    /// DualShock 4 light bar only (GitHub issue 21): the light flag alone, so rumble is left as it is.
+    func testDualShock4LightbarReports() {
+        let u = PlayStationPad.ds4Lightbar(red: 255, green: 16, blue: 1, bluetooth: false)
+        XCTAssertEqual(u.count, 32)
+        XCTAssertEqual(Array(u.prefix(9)), [0x05, 0x02, 0, 0, 0, 0, 255, 16, 1])
+        let b = PlayStationPad.ds4Lightbar(red: 1, green: 2, blue: 3, bluetooth: true)
+        XCTAssertEqual(b.count, 78)
+        XCTAssertEqual(Array(b.prefix(11)), [0x11, 0xC4, 0, 0x02, 0, 0, 0, 0, 1, 2, 3])
+        let crc = PlayStationPad.crc32([0xA2] + b[0..<74])
+        XCTAssertEqual(UInt32(b[74]) | UInt32(b[75]) << 8 | UInt32(b[76]) << 16 | UInt32(b[77]) << 24, crc)
+    }
 }
 
 final class SteamInputSupportTests: XCTestCase {

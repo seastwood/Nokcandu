@@ -72,6 +72,7 @@ import Metal
         if next.video.vrr != old.video.vrr, let link = displayLink { holdTopRefreshRate(link) }
         connection.audio.volume = Float(next.audio.volume)
         connection.audio.outputDevice = next.audio.outputDevice
+        connection.audio.bufferLimit = next.audio.bufferLimitSeconds
         keyboard.input = next.input
         if next.input.keyboardLayout != old.input.keyboardLayout || next.input.captureSystemShortcuts != old.input.captureSystemShortcuts
             || next.input.commandAsWindowsKey != old.input.commandAsWindowsKey { applyKeyboardLayout() }

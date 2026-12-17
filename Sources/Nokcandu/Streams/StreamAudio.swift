@@ -3,6 +3,7 @@
 // an AVAudioEngine source node drains. Extra buffered audio is dropped so sound stays in step with the picture.
 import AVFoundation
 import CoreAudio
+import NokcanduCore
 import NokcanduStreamCore
 import os
 
@@ -17,8 +18,8 @@ final class StreamAudioPlayer: @unchecked Sendable {
     var outputDevice: String? {
         didSet { if oldValue != outputDevice, engine != nil { DispatchQueue.global(qos: .userInitiated).async { [weak self] in self?.restartOutput(reason: "a different output was chosen") } } }
     }
-    /// Most audio to keep queued (seconds) before dropping the oldest.
-    var bufferLimit = 0.06
+    /// Most audio to keep queued (seconds) before dropping the oldest: the stream profile's Audio buffer limit.
+    var bufferLimit = StreamProfile.Audio().bufferLimitSeconds
     // What happened to the sound, logged every 5 seconds (the stream log is how sound problems get found).
     private var decodedPackets = 0, failedPackets = 0, lastFailure: Int32 = 0, peak: Float = 0
     private var lastReport = Date()

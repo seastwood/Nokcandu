@@ -633,6 +633,7 @@ struct StreamProfileEditor: View {
             SettingRow(title: "Volume") {
                 SettledSlider(value: $profile.audio.volume, in: 0...1).frame(width: 180)
             }
+            StreamAudioBufferRow(audio: $profile.audio)
             SettingToggle(title: "Also play on the host", isOn: $profile.audio.playOnHost)
         }
     }
@@ -1063,6 +1064,27 @@ struct StreamUpscalingRow: View {
             SettingNote("This Mac's GPU doesn't have MetalFX's spatial scaler.")
         } else if video.renderer != .metal {
             SettingNote("Needs the Metal renderer.")
+        }
+    }
+}
+
+/// Stream profile → Sound: the most sound kept waiting to play, in milliseconds (Moonlight and PlayStation).
+struct StreamAudioBufferRow: View {
+    @Binding var audio: StreamProfile.Audio
+    private var ms: Binding<Int> {
+        Binding(get: { audio.bufferLimitMs ?? StreamProfile.Audio.defaultBufferLimitMs },
+                set: { audio.bufferLimitMs = min(StreamProfile.Audio.bufferLimitRange.upperBound, max(StreamProfile.Audio.bufferLimitRange.lowerBound, $0)) })
+    }
+    var body: some View {
+        SettingRow(title: "Audio buffer limit", info: "The most sound kept waiting to play. When more than this builds up (after a network hiccup, say), the oldest is dropped so the sound catches up with the picture. Lower keeps the sound closer to the picture but may crackle on Wi-Fi or a busy network. Higher is steadier but later. Automatic is \(StreamProfile.Audio.defaultBufferLimitMs) ms. From \(StreamProfile.Audio.bufferLimitRange.lowerBound) to \(StreamProfile.Audio.bufferLimitRange.upperBound) ms; it applies at once during a stream.") {
+            if audio.bufferLimitMs != nil {
+                Button("Automatic") { audio.bufferLimitMs = nil }.controlSize(.small)
+            }
+            TextField("\(StreamProfile.Audio.defaultBufferLimitMs)", value: ms, format: .number.grouping(.never))
+                .multilineTextAlignment(.trailing).frame(width: 56)
+                .accessibilityLabel("Audio buffer limit in milliseconds")
+            Stepper("Audio buffer limit", value: ms, in: StreamProfile.Audio.bufferLimitRange, step: 10).labelsHidden()
+            Text(audio.bufferLimitMs == nil ? "ms (automatic)" : "ms").foregroundStyle(.secondary)
         }
     }
 }

@@ -53,6 +53,7 @@ final class StreamConnection: @unchecked Sendable {
         video.fullRange = profile.video.fullRange
         audio.volume = Float(profile.audio.volume)
         audio.outputDevice = profile.audio.outputDevice
+        audio.bufferLimit = profile.audio.bufferLimitSeconds
     }
 
     /// The formats to offer, best first, limited by what the host and this Mac support.

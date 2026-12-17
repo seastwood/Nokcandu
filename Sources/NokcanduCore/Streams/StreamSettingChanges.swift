@@ -55,6 +55,7 @@ extension StreamProfile {
         live(input.swapOptionCommand != o.input.swapOptionCommand, "swap ⌥ and ⌘")
         live(audio.outputDevice != o.audio.outputDevice, "play on")
         live(audio.volume != o.audio.volume, "volume")
+        live(audio.bufferLimitMs != o.audio.bufferLimitMs, "audio buffer limit")
         let v = audio.vban, w = o.audio.vban
         live(v.enabled != w.enabled, "send the microphone")
         live(v.inputDevice != w.inputDevice, "microphone")

@@ -236,6 +236,17 @@ public struct StreamProfile: Codable, Hashable, Identifiable, Sendable {
         public var outputDevice: String?
         /// Also send this Mac's microphone over VBAN while streaming (to VBAN Receptor, Voicemeeter…).
         public var vban = VBANSettings()
+        /// The most sound kept waiting to play, in milliseconds, before the oldest is dropped to catch up with the
+        /// picture. nil: automatic (`defaultBufferLimitMs`). Lower is less delay, but may crackle on a busy network
+        /// or Wi-Fi. Higher is steadier but later.
+        public var bufferLimitMs: Int?
+        public static let defaultBufferLimitMs = 60
+        /// From 20 ms (about four Opus packets) up to the player's half-second ring.
+        public static let bufferLimitRange = 20...500
+        /// The limit in seconds, clamped to the range.
+        public var bufferLimitSeconds: Double {
+            Double(min(Self.bufferLimitRange.upperBound, max(Self.bufferLimitRange.lowerBound, bufferLimitMs ?? Self.defaultBufferLimitMs))) / 1000
+        }
         public init() {}
         public enum Channels: String, Codable, CaseIterable, Sendable {
             case stereo, surround51, surround71
@@ -373,7 +384,7 @@ extension StreamProfile.Video {
     }
 }
 extension StreamProfile.Audio {
-    private enum CodingKeys: String, CodingKey { case channels, playOnHost, microphone, microphoneDevice, volume, vban, outputDevice }
+    private enum CodingKeys: String, CodingKey { case channels, playOnHost, microphone, microphoneDevice, volume, vban, outputDevice, bufferLimitMs }
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
         channels = (try? c.decodeIfPresent(Channels.self, forKey: .channels)) ?? .stereo
@@ -383,6 +394,7 @@ extension StreamProfile.Audio {
         volume = try c.decodeIfPresent(Double.self, forKey: .volume) ?? 1
         vban = (try? c.decodeIfPresent(VBANSettings.self, forKey: .vban)) ?? VBANSettings()
         outputDevice = try c.decodeIfPresent(String.self, forKey: .outputDevice)
+        bufferLimitMs = try? c.decodeIfPresent(Int.self, forKey: .bufferLimitMs)
     }
 }
 extension StreamProfile.Controller {

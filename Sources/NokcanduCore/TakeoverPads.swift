@@ -352,6 +352,19 @@ public enum SwitchProPad {
 }
 
 extension PlayStationPad {
+    /// DualShock 4: an output report that sets only its light bar (rumble and flashing are left as they are), as
+    /// SDL's PS4 driver sends it: USB report 0x05 with flag 0x02, colour at 6–8; Bluetooth report 0x11 (HID and CRC
+    /// on, 4 ms reports) with flag 0x02, colour at 8–10, signed.
+    public static func ds4Lightbar(red: UInt8, green: UInt8, blue: UInt8, bluetooth: Bool) -> [UInt8] {
+        if !bluetooth {
+            var r = [UInt8](repeating: 0, count: 32)
+            r[0] = 0x05; r[1] = 0x02; r[6] = red; r[7] = green; r[8] = blue
+            return r
+        }
+        var r = [UInt8](repeating: 0, count: 78)
+        r[0] = 0x11; r[1] = 0xC4; r[3] = 0x02; r[8] = red; r[9] = green; r[10] = blue
+        return signed(r)
+    }
     /// A Bluetooth output report with its CRC-32 (over 0xA2 then the report) in its last four bytes.
     static func signed(_ report: [UInt8]) -> [UInt8] {
         var r = report

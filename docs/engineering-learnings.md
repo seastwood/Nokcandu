@@ -1,5 +1,44 @@
 # Engineering learnings
 
+## Stream audio buffer limit is a per-profile setting (December 17)
+
+Scope: Moonlight/Sunshine and PlayStation streams (both play through `StreamAudioPlayer`). Before: at most 60 ms of
+decoded sound was kept queued, fixed. Now Stream profile → Sound → **Audio buffer limit** (`StreamProfile.Audio.bufferLimitMs`,
+20–500 ms, clamped; 500 ms is the ring's size) sets it, and it applies live during a stream. Lower values bring sound
+closer to the picture but are more likely to crackle on Wi-Fi; the right value per network is not yet measured.
+Migration: profiles without the key decode as Automatic (60 ms), so existing behaviour is unchanged. Undo: choose
+Automatic, or revert the change. Covered by `StreamCryptoTests.testAudioBufferLimitIsAutomaticByDefaultClampedAndLive`.
+Status: implemented, not yet built or heard on a Mac.
+
+## DualShock 4 light bar: GameController's light is focus-bound (December 17)
+
+Scope: layer colours on DualShock 4 light bars (GitHub issue 21, reported on macOS 27 over Bluetooth). Report: the
+layer's colour showed only while Nokcandu was in front; once another app came to the front the light turned white, and
+layer changes no longer changed it. Cause: layer lights were set only through GameController's `GCDeviceLight`
+(`PadFeedback.light`), which applies only to the frontmost app. Also, a controller Nokcandu has taken over is left out of
+`mainControllers()`, so it never got a layer colour. Change: `PlayStationLightbar` also sends the colour as the DS4's own
+output report (`PlayStationPad.ds4Lightbar`, after SDL's PS4 driver: USB 0x05 with flag 0x02, Bluetooth 0x11 with flag
+0x02 and CRC). The report changes only the light, not rumble. It goes to player 1's DualShock 4s, through the device
+ControllerTakeover holds or through HIDDevices otherwise. It is sent on each layer change and again 0, 0.3 and 1 s after
+any app comes to the front. It is not sent during a stream, because the host sets the light then. A third-party
+background utility that writes the same report keeps its colour on macOS 27, which supports this approach. That
+macOS resets the light only once per switch is a hypothesis, because the report is not re-sent continuously.
+DualSense is unchanged (still GameController only). Covered by `TakeoverPadTests.testDualShock4LightbarReports`.
+Status: implemented, not yet verified on a Mac with a DS4. No migration. Undo: revert the change. A profile with no
+colour leaves the light to macOS.
+
+## Toolbar profile re-resolves while Nokcandu is in front (December 17)
+
+Scope: the toolbar's "profile in use" button (`DesktopPad.played`, shown by `RunningStrip`). Before: `played` was only
+recomputed while another app was in front, or when the Everywhere profile was chosen, so turning Everywhere off or
+stopping a profile on the Mac from Nokcandu's own window left the old profile in the toolbar until another app came to
+the front (GitHub issue 19, reopened). The stream window is Nokcandu's own window, so the stream's profile was never
+shown there either. Now the resolution chain is one function (`DesktopPad.resolve`), used both for the app in front and,
+while Nokcandu is in front, for the last game or app used (`lastOutside`) with the current settings; with nothing used
+yet since start, the Mac's settings apply, matching the Controllers panel (`macStatus`). Returning from a running
+stream's window keeps the stream's profile. No stored settings change, so there is no migration; Undo is reverting the
+change. Status: implemented, not yet verified on a Mac build.
+
 ## Overlay parts: SCNBox can't round a thin slab's corners (December 2)
 
 `SCNBox.chamferRadius` is limited to half the smallest dimension, so a 0.03-thick trackpad could never get visibly

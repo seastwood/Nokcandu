@@ -478,6 +478,8 @@ final class ControllerTakeover {
     var ownedKindsSet: Set<TakeoverPad> { Set(pads.values.map(\.decoder.kind)) }
 
     /// Whether a GameController controller is a copy of one taken over (ignored while it is).
+    /// The device Nokcandu opened for a controller it holds (nil: not taken over).
+    func device(_ registryID: UInt64) -> IOHIDDevice? { pads[registryID]?.device }
     func isTakenOver(category: String?) -> Bool { category.map { ownedKinds.contains($0) } ?? false }
     var summary: [String] { pads.values.map { "\($0.decoder.kind.name) (\($0.decoder.bluetooth ? "Bluetooth" : "USB")): taken from macOS" }.sorted() }
 }

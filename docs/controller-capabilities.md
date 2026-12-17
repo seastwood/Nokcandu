@@ -265,3 +265,10 @@ SwiftUI labels (picture, touchpad, Steam Controller diagram) and `HintGlyphs.att
 the font's cap height) for the 3D overlay, whose fitting loop shrinks icons with the text. The picker
 (`HintIconPicker`) inserts codes at the end of the hint; import (`HintIconImport`) rejects files over 8 MB.
 Tests: `HintTextTests`.
+
+## Layer colours on DualShock 4 light bars
+
+A layer's colour is sent through GameController and also as the DualShock 4's own light-bar output report. The report
+keeps the colour while another app is in front, where macOS 27 otherwise turns the light white, and reaches
+controllers Nokcandu has taken over (GitHub issue 21). Status: implemented, awaiting verification on hardware. See
+[engineering learnings](engineering-learnings.md).

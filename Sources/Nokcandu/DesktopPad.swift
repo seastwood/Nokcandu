@@ -400,6 +400,7 @@ final class DesktopPad: ObservableObject {
         let force = force || routingChanged
         let g = game(for: front)
         if front?.processIdentifier != getpid() {
+            lastOutside = (g, id, front?.localizedName); lastWasStream = false
             lastContext = PadContext(game: g.map { ($0.name, KeyRemap.gameContents(for: $0), Self.profile(for: $0, all: all)?.id) }, appName: front?.localizedName,
                                      appRule: rules[id], everywhere: everywhereID, macDefault: on ? profileID : nil, macOn: on, enabled: enabled)
         }
@@ -414,27 +415,10 @@ final class DesktopPad: ObservableObject {
             chosen = s.profileID.flatMap { pid in all.first { $0.id == pid } }
             if let r = StreamsModel.shared.running { kind = .stream(hostID: r.hostID, profileID: r.profileID) }
             status = chosen.map { "Stream: \($0.name)" } ?? "Stream: controller as it is"
-        } else if !enabled { status = "All profiles off" }
-        else if let id = everywhereID, let p = all.first(where: { $0.id == id }) {
-            chosen = p; kind = .everywhere; status = "Everywhere: \(p.name)"
-        } else if let g {
-            // The game's choice for the controller in use comes first, then the game's profile.
-            let choices = KeyRemap.gameContents(for: g).map { PadProfiles.controllerChoices(contents: $0) } ?? [:]
-            nextControllerProfiles = choices
-            if let k = controllerInUse(choices), let pid = choices[k], let p = all.first(where: { $0.id == pid }) {
-                chosen = p; status = "\(g.name): \(p.name) (for \(ControllerDevices.shared.remembered(k)?.name ?? "this controller"))"
-            } else {
-                chosen = Self.profile(for: g, all: all); kind = .game(g.id)
-                status = chosen.map { "\(g.name): \($0.name)" } ?? "\(g.name): controller as it is"
-            }
-        } else if let rule = rules[id] {
-            if rule == "off" { status = "Off for \(front?.localizedName ?? "this app")" }
-            else if let p = all.first(where: { $0.id == rule }) { chosen = p; kind = .app(id); status = "\(front?.localizedName ?? "This app"): \(p.name)" }
-        } else if on, let linked = linkedProfile(all, profiles: &nextControllerProfiles) {
-            chosen = linked.1; status = "\(linked.0): \(linked.1.name)"
-        } else if on, let p = profileID.flatMap({ pid in all.first { $0.id == pid } }) {
-            chosen = p; kind = .mac; status = "Mac: \(p.name)"
-        } else { status = on ? "Mac: no profile chosen" : "Waiting for a game" }
+        } else {
+            let r = resolve(game: g, bundleID: id, appName: front?.localizedName, all: all)
+            chosen = r.chosen; kind = r.kind; status = r.status; nextControllerProfiles = r.controllerProfiles
+        }
         controllerProfiles = nextControllerProfiles
         // "Each controller uses its own profile at the same time" (Controllers): where a controller's own profile
         // applies (the Mac, no game, stream, Everywhere or app rule), the other controllers with one run theirs
@@ -450,11 +434,23 @@ final class DesktopPad: ObservableObject {
         let wherePlaying: String = everywhereID != nil && chosen?.id == everywhereID ? "Everywhere" : g?.name ?? (rules[id] != nil ? (front?.localizedName ?? "") : "On the Mac")
         if activeID != chosen?.id { activeID = chosen?.id }
         let nokcanduInFront = front?.processIdentifier == getpid()
-        if !enabled && !streaming { if played != nil { played = nil } }
-        else if !nokcanduInFront || (chosen != nil && chosen?.id == everywhereID) {
-            let next = chosen.map { (id: $0.id, name: $0.name, where: streaming ? "Stream" : wherePlaying, icon: ControllerIcon.chosen($0), kind: kind) }
-            if next?.id != played?.id || next?.name != played?.name || next?.where != played?.where || next?.icon != played?.icon || next?.kind != played?.kind { played = next }
+        // The toolbar's profile: what's in front, a stream included. While Nokcandu's own window is in front, the
+        // last game or app used, resolved again with the settings as they are now, so a profile switched off or
+        // changed here shows at once (it used to keep the last one until another app came to the front).
+        var next: (id: String, name: String, where: String, icon: Controllers.Family??, kind: PlayedKind)?
+        if streaming { lastWasStream = true }
+        if !enabled && !streaming { next = nil }
+        else if streaming || !nokcanduInFront {
+            next = chosen.map { (id: $0.id, name: $0.name, where: streaming ? "Stream" : wherePlaying, icon: ControllerIcon.chosen($0), kind: kind) }
+        } else if lastWasStream && stream != nil {
+            next = played  // Back from the stream's window while it runs: the stream's profile stays.
+        } else {
+            let last = lastOutside ?? (nil, "", nil)
+            let r = features.allowsProfile(forGame: last.game != nil, inStream: false)
+                ? resolve(game: last.game, bundleID: last.bundleID, appName: last.appName, all: all) : Resolution()
+            next = r.chosen.map { (id: $0.id, name: $0.name, where: r.place, icon: ControllerIcon.chosen($0), kind: r.kind) }
         }
+        if next?.id != played?.id || next?.name != played?.name || next?.where != played?.where || next?.icon != played?.icon || next?.kind != played?.kind { played = next }
         // A profile that presents its controller as another one to Mac apps too: a virtual controller, while a Mac app
         // (not a Nokcandu Windows game, whose Wine driver presents it) is in front and no stream is.
         let macIdentity = chosen.flatMap { p -> PresentedController? in
@@ -616,6 +612,9 @@ final class DesktopPad: ObservableObject {
         let colour = LayerLightColour.colour(layer: layer, colours: layerColors, palette: ControllerProfileEditor.layerPalette,
                                         tabColours: LayerLights.tabColours)
         PadFeedback.shared.light(colour, feed.mainControllers())
+        // DualShock 4s also by their own output report: kept while another app is in front, and reaching a
+        // controller Nokcandu has taken over (GitHub issue 21). Not during a stream, whose host sets the light.
+        PlayStationLightbar.shared.set(StreamsModel.shared.running == nil ? colour : nil)
         let layered = layerNames.count > 1
         // Only on the controllers the profile reads: a profile reading the Steam Controller leaves a Switch Pro's
         // Home ring alone, and one reading macOS's controllers leaves the Steam logo alone.
@@ -857,6 +856,48 @@ final class DesktopPad: ObservableObject {
         }
         evaluate(force: true)
         return true
+    }
+
+    /// The last game or app in front that wasn't Nokcandu (nil: none since Nokcandu started, so the Mac's settings).
+    private var lastOutside: (game: InstalledGame?, bundleID: String, appName: String?)?
+    /// The stream's window was the last thing played in front.
+    private var lastWasStream = false
+
+    /// The profile one game or app gets with the settings as they are now (streams aside): Everywhere, the game's
+    /// choice for the controller in use, the game's profile, the app's rule, the controller's own profile, the Mac's.
+    struct Resolution {
+        var chosen: PadProfiles.Profile?
+        var kind = PlayedKind.other
+        var status = ""
+        var place = "On the Mac"
+        var controllerProfiles: [String: String] = [:]
+    }
+    func resolve(game g: InstalledGame?, bundleID id: String, appName: String?, all: [PadProfiles.Profile]) -> Resolution {
+        var r = Resolution()
+        if !enabled { r.status = "All profiles off" }
+        else if let id = everywhereID, let p = all.first(where: { $0.id == id }) {
+            r.chosen = p; r.kind = .everywhere; r.status = "Everywhere: \(p.name)"; r.place = "Everywhere"
+        } else if let g {
+            r.place = g.name
+            // The game's choice for the controller in use comes first, then the game's profile.
+            let choices = KeyRemap.gameContents(for: g).map { PadProfiles.controllerChoices(contents: $0) } ?? [:]
+            r.controllerProfiles = choices
+            if let k = controllerInUse(choices), let pid = choices[k], let p = all.first(where: { $0.id == pid }) {
+                r.chosen = p; r.status = "\(g.name): \(p.name) (for \(ControllerDevices.shared.remembered(k)?.name ?? "this controller"))"
+            } else {
+                r.chosen = Self.profile(for: g, all: all); r.kind = .game(g.id)
+                r.status = r.chosen.map { "\(g.name): \($0.name)" } ?? "\(g.name): controller as it is"
+            }
+        } else if let rule = rules[id] {
+            r.place = appName ?? ""
+            if rule == "off" { r.status = "Off for \(appName ?? "this app")" }
+            else if let p = all.first(where: { $0.id == rule }) { r.chosen = p; r.kind = .app(id); r.status = "\(appName ?? "This app"): \(p.name)" }
+        } else if on, let linked = linkedProfile(all, profiles: &r.controllerProfiles) {
+            r.chosen = linked.1; r.status = "\(linked.0): \(linked.1.name)"
+        } else if on, let p = profileID.flatMap({ pid in all.first { $0.id == pid } }) {
+            r.chosen = p; r.kind = .mac; r.status = "Mac: \(p.name)"
+        } else { r.status = on ? "Mac: no profile chosen" : "Waiting for a game" }
+        return r
     }
 
     struct PadContext {
