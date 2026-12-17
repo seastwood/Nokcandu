@@ -12,6 +12,8 @@ struct NokcanduApp: App {
     init() {
         // `--ui-check <report>`: lay out the main window in worst cases and exit (build-app.sh --test runs it).
         if let report = UICheck.reportPath { MainActor.assumeIsolated { UICheck.runAndExit(report) } }
+        // `--mapping-check <folder>`: draw the profile editor's controller pictures, check the schematic's rules and exit.
+        if let folder = MappingCheck.folder { MainActor.assumeIsolated { MappingCheck.runAndExit(folder) } }
         ListCache.installImageCache()      // store artwork loads once, not on every visit
     }
 
@@ -639,11 +641,25 @@ struct RunningDot: View {
     }
 }
 
+/// "P1" or "P1, 2" beside a toolbar profile once more than one profile is in use.
+struct PlayersBadge: View {
+    let players: [Int]
+    static func text(_ players: [Int], prefix: String = "") -> String {
+        players.isEmpty ? "" : prefix + (players.count == 1 ? "Player \(players[0])" : "Players " + players.map(String.init).joined(separator: ", "))
+    }
+    var body: some View {
+        Text("P" + players.map(String.init).joined(separator: ","))
+            .font(.caption2.weight(.semibold)).monospacedDigit().foregroundStyle(.secondary)
+    }
+}
+
 /// Beside the window title, on every tab: what is running through Nokcandu right now. Click one to go to it.
 struct RunningStrip: View {
     @EnvironmentObject var model: AppModel
     @ObservedObject var streams = StreamsModel.shared
     @ObservedObject var pad = DesktopPad.shared
+    @ObservedObject var seats = MacControllerSeats.shared
+    @ObservedObject var devices = ControllerDevices.shared
     @State private var profileChoices: [PadProfiles.Profile] = []
     @State private var profileFolders = PadProfileFolders()
     private let limit = 6
@@ -670,7 +686,17 @@ struct RunningStrip: View {
     var body: some View {
         let running = model.runningApps
         let profile = model.remappingEnabled ? pad.played : nil
-        if !running.isEmpty || streams.running != nil || profile != nil {
+        // Every profile in use (GitHub issue 19): the main one, then each one a controller runs on its own at the
+        // same time, as the profile list shows them. Player numbers show once there is more than one.
+        let inUse = model.remappingEnabled && pad.enabled
+            ? PadMacSeats.inUse(mainID: profile?.id, mainKey: seats.mainKey, running: seats.running, slot: devices.slot) : []
+        let mainPlayers = profile == nil ? [] : inUse.first?.players ?? []
+        let others = inUse.dropFirst(profile == nil ? 0 : 1).compactMap { use in
+            profileChoices.first { $0.id == use.id }.map { (profile: $0, players: use.players) }
+        }
+        let showPlayers = inUse.count > 1
+        // Always present (empty when nothing runs), so the profile names stay loaded for chips that appear later.
+        ZStack { if !running.isEmpty || streams.running != nil || profile != nil || !others.isEmpty {
             HStack(spacing: 6) {
                 if let profile {
                     // The controller profile in use: one click opens it; its menu switches to another profile there.
@@ -690,18 +716,34 @@ struct RunningStrip: View {
                                 else { Image(systemName: "gamecontroller").font(.system(size: 13)).foregroundStyle(Color.accentColor) }
                             }.frame(width: 20, height: 16)
                             Text(profile.name).font(.caption.weight(.medium)).lineLimit(1).truncationMode(.tail).frame(maxWidth: 140, alignment: .leading)
+                            if showPlayers, !mainPlayers.isEmpty { PlayersBadge(players: mainPlayers) }
                         }
                         .padding(.horizontal, 7).frame(height: 22)
                         .background(Color.accentColor.opacity(0.14), in: RoundedRectangle(cornerRadius: 5))
                     } primaryAction: { openProfile(profile.id) }
                     .menuStyle(.button).buttonStyle(.plain).menuIndicator(.visible).fixedSize()
-                    .help("Controller profile in use: \(profile.name) (\(profile.where)). Click to edit it; the arrow switches to another.")
-                    .accessibilityLabel("Controller profile \(profile.name), in use \(profile.where)")
-                    .onAppear { loadChoices() }
-                    .onReceive(NotificationCenter.default.publisher(for: .padProfilesChanged)) { _ in loadChoices() }
-                    .onReceive(NotificationCenter.default.publisher(for: .padProfileFoldersChanged)) { _ in loadChoices() }
-                    if !running.isEmpty || streams.running != nil { Divider().frame(height: 16) }
+                    .help("Controller profile in use: \(profile.name) (\(profile.where)\(PlayersBadge.text(mainPlayers, prefix: ", "))). Click to edit it; the arrow switches to another.")
+                    .accessibilityLabel("Controller profile \(profile.name), in use \(profile.where)\(PlayersBadge.text(mainPlayers, prefix: ", "))")
                 }
+                // The profiles other controllers run on their own at the same time: one click opens each.
+                ForEach(others, id: \.profile.id) { other in
+                    Button { openProfile(other.profile.id) } label: {
+                        HStack(spacing: 4) {
+                            Group {
+                                if let family = ControllerIcon.chosen(other.profile) { ControllerIcon(family: family, width: 20) }
+                                else { Image(systemName: "gamecontroller").font(.system(size: 13)).foregroundStyle(Color.accentColor) }
+                            }.frame(width: 20, height: 16)
+                            Text(other.profile.name).font(.caption.weight(.medium)).lineLimit(1).truncationMode(.tail).frame(maxWidth: 140, alignment: .leading)
+                            PlayersBadge(players: other.players)
+                        }
+                        .padding(.horizontal, 7).frame(height: 22)
+                        .background(Color.accentColor.opacity(0.14), in: RoundedRectangle(cornerRadius: 5))
+                    }
+                    .buttonStyle(.plain).fixedSize()
+                    .help("Controller profile in use: \(other.profile.name) (On the Mac\(PlayersBadge.text(other.players, prefix: ", "))). Click to edit it.")
+                    .accessibilityLabel("Controller profile \(other.profile.name), in use On the Mac\(PlayersBadge.text(other.players, prefix: ", "))")
+                }
+                if (profile != nil || !others.isEmpty) && (!running.isEmpty || streams.running != nil) { Divider().frame(height: 16) }
                 if !running.isEmpty || streams.running != nil { Text("Running").font(.caption).foregroundStyle(.secondary) }
                 if streams.running != nil {
                     let name = streams.streamName ?? "Stream"
@@ -749,7 +791,10 @@ struct RunningStrip: View {
             .padding(.horizontal, 8)
             .accessibilityElement(children: .contain)
             .accessibilityLabel("Running now")
-        }
+        } }
+        .onAppear { loadChoices() }
+        .onReceive(NotificationCenter.default.publisher(for: .padProfilesChanged)) { _ in loadChoices() }
+        .onReceive(NotificationCenter.default.publisher(for: .padProfileFoldersChanged)) { _ in loadChoices() }
     }
 
     func openProfile(_ id: String) {

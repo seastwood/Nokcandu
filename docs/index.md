@@ -20,6 +20,7 @@ The [README](../README.md) introduces the app. This folder holds design notes, i
 | [DualSense effects](dualsense-effects.md) | Adaptive triggers in profiles and layers, the DSX bridge for Windows game mods, and who controls the triggers when |
 | [Routines](routines.md) | Timed keyboard, mouse and controller playback: steps, running and stopping, recording, terms-of-service warning |
 | [Advanced controller remapping](advanced-controller-remapping.md) | Absolute pad regions, drawn gestures, trigger arbitration, alternate menus, local DSU motion, compatibility and acceptance limits |
+| [Controller mapping views](controller-mapping-views.md) | The profile editor's compact and schematic pictures: labels and modifier symbols, caption fitting, schematic routing rules and the mapping check |
 | [Controller capabilities](controller-capabilities.md) | Connection-specific evidence, unsupported outputs and hardware validation gates |
 | [More controllers](more-controllers.md) | Controllers read with Nokcandu's own drivers, following SDL's HIDAPI drivers |
 | [Steam Controller (2026)](steam-controller-2026.md) | Steam Controller (2026) support and mappings |

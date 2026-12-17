@@ -35,3 +35,28 @@ public enum PadMacSeats {
         return seats
     }
 }
+
+extension PadMacSeats {
+    /// One profile in use for the toolbar: its id and the player slots running it.
+    public struct InUse: Equatable, Sendable {
+        public let id: String
+        public let players: [Int]
+        public init(id: String, players: [Int]) { self.id = id; self.players = players }
+    }
+
+    /// Every profile in use, for the toolbar (GitHub issue 19): the main one first (`mainID`, run by the controller
+    /// `mainKey`), then each profile a controller runs on its own (`running`, controller key → profile) by lowest
+    /// player, then by id for ties. A profile run by several controllers, or the main one also run on its
+    /// own, appears once with all its players. `slot`: a controller's player slot.
+    public static func inUse(mainID: String?, mainKey: String?, running: [String: String],
+                             slot: (String) -> Int) -> [InUse] {
+        var players: [String: Set<Int>] = [:]
+        if let mainID { players[mainID, default: []].formUnion(mainKey.map { [slot($0)] } ?? []) }
+        for (key, id) in running { players[id, default: []].insert(slot(key)) }
+        let others = players.keys.filter { $0 != mainID }.sorted {
+            let a = players[$0]!.min() ?? .max, b = players[$1]!.min() ?? .max
+            return a != b ? a < b : $0 < $1
+        }
+        return ((mainID.map { [$0] } ?? []) + others).map { InUse(id: $0, players: players[$0]!.sorted()) }
+    }
+}

@@ -93,4 +93,24 @@ final class StreamControllerRoutingTests: XCTestCase {
         XCTAssertFalse(try JSONDecoder().decode(StreamProfile.self, from: oldData).controller.allowEverywhereOverride)
         XCTAssertTrue(try JSONDecoder().decode(StreamProfile.self, from: newData).controller.allowEverywhereOverride)
     }
+    func testControllerAsItIsIsNeverReadByTheProfileRuntime() {
+        // No profile: every controller is the stream's own, sent as itself (the host saw the controllers
+        // arrive but none of their presses while the profile runtime held their handlers).
+        for multiple in [false, true] {
+            var s = settings(override: false, selectedID: nil); s.multipleControllers = multiple
+            let r = resolve(s)
+            XCTAssertFalse(r.profileReadsController(isPlayerOne: true))
+            XCTAssertFalse(r.profileReadsController(isPlayerOne: false))
+            XCTAssertFalse(r.othersAsPlayers)
+        }
+    }
+    func testProfileReadsPlayerOneAndOnlyTheOthersWithoutMultipleControllers() {
+        var s = settings(override: false); s.multipleControllers = true
+        XCTAssertTrue(resolve(s).profileReadsController(isPlayerOne: true))
+        XCTAssertFalse(resolve(s).profileReadsController(isPlayerOne: false))
+        s.multipleControllers = false
+        XCTAssertTrue(resolve(s).profileReadsController(isPlayerOne: false))
+        s.multipleControllers = true; s.sendAs = .profileOnly
+        XCTAssertTrue(resolve(s).profileReadsController(isPlayerOne: false))
+    }
 }

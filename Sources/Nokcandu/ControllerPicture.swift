@@ -26,6 +26,9 @@ struct ControllerPicture: View {
     /// The layer being edited changes this button / this stick (a dot marks it).
     var changed: (PadProfiles.Input) -> Bool = { _ in false }
     var stickChanged: (Int) -> Bool = { _ in false }
+    /// Each control's mapping written beside it (the compact view). Off in the schematic view, whose labels
+    /// stand in columns beside the picture instead.
+    var captions = true
 
     typealias I = PadProfiles.Input
     /// The drawn body's proportions (width ÷ height). Places are fractions of the body's box.
@@ -117,7 +120,7 @@ struct ControllerPicture: View {
                 return AnyView(SteamPadFace(side: side, diameter: diameter, settings: pad, held: pressed, label: label, presentationRotation: Steam2026PictureGeometry.padAngle(side)))
             }
             return AnyView(EmptyView())
-        }, select: { part in
+        }, captions: captions, select: { part in
             switch part {
             case .button(let c): if let i = I(rawValue: c.rawValue) { selection = .input(i) }
             case .stick(let side): selection = .stick(side)
@@ -130,11 +133,8 @@ struct ControllerPicture: View {
 
     private var legacyDiagram: some View {
         GeometryReader { geo in
-            let sw = min(geo.size.width * 0.92, (geo.size.height * 0.74) * Self.aspect)
-            let sh = sw / Self.aspect
-            let x0 = (geo.size.width - sw) / 2, y0 = geo.size.height - sh - 2
-            // Controls keep their size down to a point, then shrink with the body so they never run into each other.
-            let k = max(0.62, min(1, sw / 420))
+            let f = Self.frame(geo.size)
+            let sw = f.body.width, sh = f.body.height, x0 = f.body.minX, y0 = f.body.minY, k = f.k
             let at = { (p: CGPoint) in CGPoint(x: x0 + p.x * sw, y: y0 + p.y * sh) }
             let body: AnyShape = steamLayout ? AnyShape(Steam2015Outline(points: OverlayLayout.steam2015Body))
                 : picture.map { AnyShape(LayoutOutlineShape(layout: $0)) } ?? AnyShape(ControllerShape())
@@ -164,7 +164,6 @@ struct ControllerPicture: View {
                             if let pad = steamPad(0) { SteamPadFace(side: 0, diameter: Self.steamPadSize*k, settings: pad, held: pressed, label: label) }
                             Circle().fill(Color.primary.opacity(0.55)).frame(width:10,height:10)
                                 .offset(x:tester.leftSteamPad.x*Self.steamPadSize*0.42*k,y:-tester.leftSteamPad.y*Self.steamPadSize*0.42*k)
-                            Text("Left trackpad").font(.caption2).lineLimit(1).fixedSize().offset(x:-Self.steamPadSize*0.2*k,y:Self.steamPadSize/2*k+9)
                         }
                     }.buttonStyle(.plain).accessibilityLabel("Left trackpad settings")
                         .position(at(Steam2015Outline.place(-1.117, 0.242)))
@@ -195,6 +194,7 @@ struct ControllerPicture: View {
                 }
                 ForEach(shown, id: \.self) { i in spot(i, k).position(at(place(i))) }
                 ForEach(0..<2, id: \.self) { s in stick(s, k).position(at(stickPlaces[s])) }
+                if captions { fittedCaptions(geo.size) }
                 // Gyro and Rumble between the handles, Rumble right below Gyro.
                 VStack(spacing: 6 * k) {
                     pictureButton("Gyro", "gyroscope", .gyro, k).accessibilityLabel("Gyro settings")
@@ -219,57 +219,20 @@ struct ControllerPicture: View {
         let selected = selection == .input(i)
         let on = pressed.contains(i)
         let tint = targetTint(i) ?? self.tint
-        let round = ![.lb, .rb, .lt, .rt, .ltfull, .rtfull].contains(i)
-        // Steam's face buttons, and every D-pad: captions outward, so neighbours' captions never meet.
-        let dpadArm = [.up, .down, .left, .right].contains(i)
-        let outwardLabel = (steamLayout && [.y, .a, .x, .b].contains(i)) || (picture != nil && dpadArm)
-        // Steam Controller (2015): Back's and Start's captions go above them, leaving room for Y's above Y.
-        // Nintendo: − and + sit above C and H, whose captions would meet theirs below.
-        let captionAbove = (steamLayout || family == .nintendo) && [.back, .start].contains(i)
-        let captionOffset: CGSize = i == .up ? CGSize(width: 0, height: -14 * k - 8) : i == .down ? CGSize(width: 0, height: 14 * k + 8)
-            : i == .left ? CGSize(width: -12 * k - 32, height: 0) : i == .right ? CGSize(width: 12 * k + 32, height: 0) : i == .y ? CGSize(width: 0, height: -14 * k - 8) : i == .a ? CGSize(width: 0, height: 14 * k + 8) : CGSize(width: i == .x ? -12 * k - 32 : 12 * k + 32, height: 0)
-        let short: String = {
-            switch i {
-            case .up: "▲"; case .down: "▼"; case .left: "◀"; case .right: "▶"
-            case .ltfull, .rtfull: "full"
-            case .guide where steamLayout: "Steam"
-            // PlayStation: its face buttons' shapes, and Create and Options in words.
-            case .a where psLayout: "✕"; case .b where psLayout: "○"; case .x where psLayout: "□"; case .y where psLayout: "△"
-            case .back where psLayout: "Create"; case .start where psLayout: "Opt"; case .misc where psLayout: "Mute"
-            case .back where steamLayout: "◀"
-            case .start where steamLayout: "▶"
-            case .paddle1 where steamLayout: "R Grip"
-            case .paddle2 where steamLayout: "L Grip"
-            default: i.title(family).count <= 3 ? i.title(family) : String(i.title(family).prefix(1))
-            }
-        }()
+        let size = chipSize(i, k)
         return Button { selection = .input(i) } label: {
-            VStack(spacing: 1) {
-                Text(short).font(.system(size: max(9, 11 * k), weight: .semibold)).lineLimit(1)
-                    .frame(minWidth: (steamLayout && [.guide, .paddle1, .paddle2].contains(i) ? 44 : round ? (steamLayout ? 24 : 28) : 46) * k, minHeight: 28 * k)
-                    .background(Capsule().fill(on ? tint : mapped(i) ? tint.opacity(0.35) : Color(nsColor: .controlBackgroundColor)))
-                    .overlay(Capsule().stroke(selected ? tint : Color.secondary.opacity(0.35), lineWidth: selected ? 2 : 0.5))
-                    .shadow(color: .black.opacity(0.12), radius: 1, y: 0.5)
-                    .overlay(alignment: .topTrailing) { if changed(i) { ChangeDot(color: self.tint) } }
-            }
-            .overlay {
-                // Floated below, so a caption never pushes its button off its place.
-                if !outwardLabel, !captionAbove, let l = label(i), l != "—" {
-                    Text(hint: l, size: 10).font(.system(size: 10, weight: .medium)).foregroundStyle(tint).lineLimit(1).minimumScaleFactor(0.7)
-                        .frame(width: 64).help(l).offset(y: 14 * k + 9).allowsHitTesting(false)
-                }
-                // Floated above, so the button keeps its place.
-                if captionAbove, let l = label(i), l != "—" {
-                    Text(hint: l, size: 10).font(.system(size: 10, weight: .medium)).foregroundStyle(tint).lineLimit(1).minimumScaleFactor(0.7)
-                        .frame(width: 64).help(l).offset(y: -14 * k - 9).allowsHitTesting(false)
-                }
-                if outwardLabel, let l = label(i), l != "—" {
-                    Text(hint: l, size: 9).font(.system(size: 9, weight: .medium)).foregroundStyle(tint)
-                        .lineLimit(1).minimumScaleFactor(0.7).frame(width: 58, alignment: i == .x || i == .left ? .trailing : i == .b || i == .right ? .leading : .center).help(l)
-                        .offset(captionOffset)
-                        .allowsHitTesting(false)
+            Group {
+                if let symbol = symbol(i) {
+                    Image(systemName: symbol).font(.system(size: max(8, 10 * k), weight: .bold))
+                } else {
+                    Text(short(i)).font(.system(size: max(9, 11 * k), weight: .semibold)).lineLimit(1)
                 }
             }
+            .frame(minWidth: size.width, minHeight: size.height)
+            .background(Capsule().fill(on ? tint : mapped(i) ? tint.opacity(0.35) : Color(nsColor: .controlBackgroundColor)))
+            .overlay(Capsule().stroke(selected ? tint : Color.secondary.opacity(0.35), lineWidth: selected ? 2 : 0.5))
+            .shadow(color: .black.opacity(0.12), radius: 1, y: 0.5)
+            .overlay(alignment: .topTrailing) { if changed(i) { ChangeDot(color: self.tint) } }
         }
         .buttonStyle(.plain)
         .accessibilityLabel(i.title(family) + (label(i).map { ": \($0)" } ?? ""))
@@ -300,11 +263,6 @@ struct ControllerPicture: View {
                         .help(String(format: "Dead zone %.2f: the stick does nothing inside it", dz))
                 }
                 Circle().fill(Color.primary.opacity(inDeadzone && hypot(p.x, p.y) > 0.001 ? 0.25 : 0.55)).frame(width: 8 * k, height: 8 * k).offset(x: p.x * travel, y: -p.y * travel)
-                VStack(spacing: 0) {
-                    if let m = steamLayout ? (s == 1 ? (stickLabel(s) ?? "Right trackpad") : "Joystick") : stickLabel(s) { Text(m).font(.system(size: 10, weight: .semibold)).foregroundStyle(tint).lineLimit(1).fixedSize() }
-                    if let l = label(click), l != "—" { Text("click: " + l).font(.system(size: 9, weight: .medium)).foregroundStyle(tint.opacity(0.85)).lineLimit(1).fixedSize() }
-                }
-                .offset(x: steamLayout && s == 1 ? diameter * 0.2 : 0, y: diameter/2+(steamLayout ? 9 : 13))
             }
         }
         .buttonStyle(.plain)

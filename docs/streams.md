@@ -74,6 +74,7 @@ URLSession and Network.framework need a `SecIdentity` for a client certificate, 
 6. **Input**: keys as Windows virtual keys (`0x8000 | vk`, as VoidLink does), ⌘ as the Windows key unless turned off; captured mouse movement (pointer frozen with `CGAssociateMouseAndMouseCursorPosition`, mouse coalescing off for every report) or absolute pointer position; high-resolution scrolling (120 per notch).
 7. **Controllers**:
    - *Controller as it is*: each GameController controller is announced to the host with its type (PlayStation, Switch or Xbox, or as chosen) and capabilities, then sent on every change. Host rumble, motion requests and light colours go back to it.
+     The stream reads these controllers itself. `DesktopPad.attach` leaves every controller to the stream when the stream has no profile, and leaves players two and up to it with a profile and Multiple controllers (`StreamControllerRouting.profileReadsController`). It then calls `rearm()` to restore the stream's button, motion and touchpad handlers.
    - *A Nokcandu profile*: while the stream window is the key window, `DesktopPad` uses the stream's profile and routes everything it outputs to the stream instead of the Mac: the mapped controller as player one, keys, mouse buttons and movement, scrolling and typed text. This is the full profile — layers, gyro aiming, Steam Controller trackpads, radial menus. "Keys and mouse only" sends no controller at all. Accessibility permission isn't needed for this, as nothing is posted to macOS.
 
 ### Use Everywhere controller override (November 18)

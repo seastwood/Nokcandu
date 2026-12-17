@@ -1040,6 +1040,7 @@ import Metal
     // MARK: StreamPadRoute (a Nokcandu profile's output)
 
     var otherControllersAsPlayers: Bool { gamepads.othersAsPlayers }
+    func profileReadsController(isPlayerOne: Bool) -> Bool { gamepads.routing.profileReadsController(isPlayerOne: isPlayerOne) }
     func rearmOtherPlayers() { gamepads.rearm() }
     func padButton(_ b: Int, _ down: Bool) { gamepads.profileButton(b, down) }
     func padAxis(_ a: Int, _ v: Int) { gamepads.profileAxis(a, v) }

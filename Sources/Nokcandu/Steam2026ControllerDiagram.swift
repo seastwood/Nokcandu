@@ -25,6 +25,8 @@ struct Steam2026ControllerDiagram: View {
     var padChanged: [Bool] = []
     var tint: Color = .accentColor
     var padFace: (Int, CGFloat) -> AnyView = { _, _ in AnyView(EmptyView()) }
+    /// Mappings written beside the controls (off in the editor's schematic view, which has its own labels).
+    var captions = true
     var select: (G.Part) -> Void
 
     var body: some View {
@@ -41,16 +43,16 @@ struct Steam2026ControllerDiagram: View {
                     .allowsHitTesting(false).accessibilityHidden(true)
                 ForEach(0..<2, id: \.self) { side in
                     let r = g.stickRect(side), c = g.stickCaptionRect(side)
-                    Path { p in
+                    if captions { Path { p in
                         p.move(to: CGPoint(x: side == 0 ? r.minX + 5 : r.maxX - 5, y: r.midY + r.height * 0.3))
                         p.addLine(to: CGPoint(x: side == 0 ? c.maxX : c.minX, y: c.midY))
-                    }.stroke(Color.secondary.opacity(0.4), lineWidth: 0.7).allowsHitTesting(false).accessibilityHidden(true)
+                    }.stroke(Color.secondary.opacity(0.4), lineWidth: 0.7).allowsHitTesting(false).accessibilityHidden(true) }
                     stick(side, g)
                     trackpad(side, g)
                 }
                 ForEach(G.Control.allCases, id: \.self) { control in
                     button(control, g)
-                    if let text = clean(buttons[control]?.binding) { caption(control, text, g) }
+                    if captions, let text = clean(buttons[control]?.binding) { caption(control, text, g) }
                 }
                 Button { select(.gyro) } label: {
                     Label("Gyro", systemImage: "gyroscope")
@@ -139,13 +141,13 @@ struct Steam2026ControllerDiagram: View {
                 .frame(width: r.width, height: r.height)
         }.buttonStyle(.plain).position(x: r.midX, y: r.midY).accessibilityLabel(side == 0 ? "Left stick settings" : "Right stick settings")
         let text = [clean(s.mapping), clean(s.click).map { "click: " + $0 }].compactMap { $0 }.joined(separator: " · ")
-        Button { select(.stick(side)) } label: {
+        if captions { Button { select(.stick(side)) } label: {
             VStack(alignment: side == 0 ? .trailing : .leading, spacing: 1) {
                 Text(side == 0 ? "Left stick" : "Right stick").font(.system(size: max(6, 9 * g.scale))).foregroundStyle(.secondary)
                 if !text.isEmpty { Text(hint: text, size: max(6, 10 * g.scale)).font(.system(size: max(6, 10 * g.scale), weight: .medium)).foregroundStyle(tint).lineLimit(2).truncationMode(.tail) }
             }.multilineTextAlignment(side == 0 ? .trailing : .leading)
                 .frame(width: c.width, height: c.height, alignment: side == 0 ? .trailing : .leading).clipped().contentShape(Rectangle())
-        }.buttonStyle(.plain).position(x: c.midX, y: c.midY).help(text).accessibilityHidden(true)
+        }.buttonStyle(.plain).position(x: c.midX, y: c.midY).help(text).accessibilityHidden(true) }
     }
     @ViewBuilder private func trackpad(_ side: Int, _ g: G) -> some View {
         let r = g.padRect(side), c = g.padCaptionRect(side), p = padPositions.indices.contains(side) ? padPositions[side] : .zero
@@ -161,12 +163,12 @@ struct Steam2026ControllerDiagram: View {
                 .frame(width: r.width, height: r.height).rotationEffect(.degrees(G.padAngle(side)))
         }.buttonStyle(.plain).position(x: r.midX, y: r.midY).accessibilityLabel(side == 0 ? "Left trackpad settings" : "Right trackpad settings")
         let click = padClicks.indices.contains(side) ? clean(padClicks[side]) : nil
-        Button { select(.trackpad(side)) } label: {
+        if captions { Button { select(.trackpad(side)) } label: {
             VStack(spacing: 1) {
                 Text(side == 0 ? "Left trackpad" : "Right trackpad").font(.system(size: max(6, 10 * g.scale), weight: .semibold))
                 if let click { Text("click: " + click).font(.system(size: max(6, 9 * g.scale))).foregroundStyle(tint).lineLimit(2).truncationMode(.tail) }
             }.frame(width: c.width, height: c.height, alignment: .top).clipped().contentShape(Rectangle())
-        }.buttonStyle(.plain).position(x: c.midX, y: c.midY).help(click ?? "Trackpad settings").accessibilityHidden(true)
+        }.buttonStyle(.plain).position(x: c.midX, y: c.midY).help(click ?? "Trackpad settings").accessibilityHidden(true) }
     }
     private func changeDot(_ scale: CGFloat) -> some View {
         Circle().fill(tint).frame(width: max(3, 5 * scale), height: max(3, 5 * scale)).accessibilityHidden(true)

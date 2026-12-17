@@ -50,4 +50,32 @@ final class PadMacSeatsTests: XCTestCase {
     func testMainWithoutOwnProfile() {
         XCTAssertEqual(PadMacSeats.plan(enabled: true, active: true, mainKey: "a", candidates: [c("a", nil), c("b", "pb")], usable: everyProfile), ["b": "pb"])
     }
+
+    // MARK: The toolbar's profiles in use (GitHub issue 19)
+
+    private let slots = ["a": 1, "b": 2, "c": 3]
+    private func inUse(_ main: String?, _ mainKey: String?, _ running: [String: String]) -> [PadMacSeats.InUse] {
+        PadMacSeats.inUse(mainID: main, mainKey: mainKey, running: running, slot: { self.slots[$0] ?? 1 })
+    }
+
+    /// Two profiles active (player 1's and player 2's own): the toolbar shows both, player 1's first.
+    func testInUseShowsEveryActiveProfile() {
+        XCTAssertEqual(inUse("wasd", "a", ["b": "gyro"]), [.init(id: "wasd", players: [1]), .init(id: "gyro", players: [2])])
+    }
+
+    /// Only the main profile: unchanged, one entry.
+    func testInUseMainOnly() {
+        XCTAssertEqual(inUse("wasd", "a", [:]), [.init(id: "wasd", players: [1])])
+    }
+
+    /// A profile shared by several controllers, or also the main one, appears once with all its players.
+    func testInUseMergesSharedProfiles() {
+        XCTAssertEqual(inUse("p", "a", ["b": "p", "c": "q"]), [.init(id: "p", players: [1, 2]), .init(id: "q", players: [3])])
+        XCTAssertEqual(inUse(nil, nil, ["c": "x", "b": "x"]), [.init(id: "x", players: [2, 3])])
+    }
+
+    /// No main profile: the others still show, ordered by player.
+    func testInUseWithoutMainOrdersByPlayer() {
+        XCTAssertEqual(inUse(nil, "a", ["c": "z", "b": "y"]).map(\.id), ["y", "z"])
+    }
 }

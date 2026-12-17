@@ -39,6 +39,8 @@ struct ControllerProfileEditor: View {
     @State var stickDirectionShown = 0
     /// What the picture writes beside each button (`PadProfiles.LabelMode`), for every profile.
     @AppStorage("pictureLabelMode") var pictureLabels = PadProfiles.LabelMode.hints.rawValue
+    /// Compact or schematic (`ControllerPictureStyle`), for every profile.
+    @AppStorage("controllerPictureStyle") var pictureStyle = ControllerPictureStyle.compact.rawValue
     @State var rumbleNote: String?
 
     enum Part: Hashable {
@@ -228,7 +230,8 @@ struct ControllerProfileEditor: View {
                     case .stick(let s, let d): return (s == 0 ? "Left stick " : "Right stick ") + ["up", "down", "left", "right"][d]
                     }
                 }, tint: colors[layerIndex])
-                ControllerPicture(family: family, selection: $selection, tester: tester,
+                let schematic = pictureStyle == ControllerPictureStyle.schematic.rawValue
+                let picture = ControllerPicture(family: family, selection: $selection, tester: tester,
                                   mapped: { i in resolved[i] != nil },
                                   label: { i in pictureLabel(resolved[i]) }, stickLabel: { s in stickLabel(s) },
                                   stickDeadzone: { s in (layerStick(s) ?? baseStick(s)).deadzone },
@@ -236,8 +239,14 @@ struct ControllerProfileEditor: View {
                                   tint: colors[layerIndex],
                                   targetTint: { i in switchTarget(resolved[i]).map { colors[$0] } },
                                   changed: { i in changedInLayer(i) },
-                                  stickChanged: { s in stickChangedInLayer(s) })
-                    .frame(width: width, height: family == .steam2026 ? Steam2026PictureGeometry.height(for: width) : width * 400 / 560)
+                                  stickChanged: { s in stickChangedInLayer(s) }, captions: !schematic)
+                Group {
+                    if schematic {
+                        MappingSchematicView(picture: picture, selection: $selection, width: width)
+                    } else {
+                        picture.frame(width: width, height: family == .steam2026 ? Steam2026PictureGeometry.height(for: width) : width * 400 / 560)
+                    }
+                }
                     .onReceive(tester.$pressed) { now in
                         assigner.pressedChanged(now, select: { selection = .input($0) }, assign: assignPressed)
                     }
@@ -361,7 +370,8 @@ struct ControllerProfileEditor: View {
             GeometryReader { geo in
                 if geo.size.width >= 880 {
                     HStack(alignment: .top, spacing: 16) {
-                        picturePane(width: min(560, geo.size.width - 416))
+                        // The schematic's columns take room of their own: it may grow wider, never at the settings' expense.
+                        picturePane(width: min(pictureStyle == ControllerPictureStyle.schematic.rawValue ? 860 : 560, geo.size.width - 416))
                         Form { inspector }.formStyle(.grouped).frame(minWidth: 380, maxWidth: .infinity)
                     }
                 } else {
@@ -482,6 +492,11 @@ struct ControllerProfileEditor: View {
             Text("Steam Controller (2015)").tag(Controllers.Family?.some(.valve))
             Text("Steam Controller (2026)").tag(Controllers.Family?.some(.steam2026))
         }.fixedSize().help("Button names and diagram style for this profile only. Other profiles keep their own choice.")
+        Picker("View", selection: Binding(get: { ControllerPictureStyle(rawValue: pictureStyle) ?? .compact }, set: { pictureStyle = $0.rawValue })) {
+            ForEach(ControllerPictureStyle.allCases, id: \.self) { Label($0.title, systemImage: $0.symbol).labelStyle(.iconOnly).tag($0).help($0.title) }
+        }
+        .pickerStyle(.segmented).labelsHidden().fixedSize()
+        .help("Compact: each mapping beside its control. Schematic: the controller with every mapping in a column beside it, each joined to its control by a line. Click a control or a mapping to edit it in either view.")
         Picker("Show", selection: Binding(get: { PadProfiles.LabelMode(rawValue: pictureLabels) ?? .hints }, set: { pictureLabels = $0.rawValue })) {
             ForEach(PadProfiles.LabelMode.allCases, id: \.self) { Text($0.title).tag($0) }
         }.fixedSize().help("What the controller picture writes beside each button: what it's mapped to, your hints, or both. A button without a hint shows what it's mapped to.")
@@ -659,7 +674,7 @@ struct ControllerProfileEditor: View {
         case .scroll: return "Scroll"
         case .driving: return "Drive"
         case .off: return "Off"
-        case .keys: return Self.keyRow(st.keys.map { PadProfiles.keyTitle($0) })
+        case .keys: return Self.keyRow(st.keys.map { PadEditorLabel.key($0) })
         case .directions:
             let parts = PadProfiles.Input.stickDirections(s).map { shortLabel($0) ?? "·" }
             return parts.allSatisfy { $0 == "·" } ? "Directions" : Self.keyRow(parts)
@@ -683,20 +698,16 @@ struct ControllerProfileEditor: View {
         if mode == .both, let m = mapped, m != "—" { text += " (\(m))" }
         return text
     }
-    /// Everything a button does at once, short: "Gyro + LT" (two at most, then "+2").
+    /// Everything a button does at once, short: "L⌘+L⌥+E" (a key combination in full), "Gyro + LT" (two at most, then "+2").
     func shortLabel(_ binding: PadProfiles.Binding?) -> String? {
         guard let b = binding else { return nil }
         let group = [b.pressOutputs, b.tap, b.hold, b.togetherOutputs].first { !$0.isEmpty } ?? []
-        let names = group.compactMap(shortLabel(output:))
-        let shown = names.filter { $0 != "—" }
-        guard !names.isEmpty else { return nil }
-        if shown.isEmpty { return "—" }
-        return shown.prefix(2).joined(separator: " + ") + (shown.count > 2 ? " +\(shown.count - 2)" : "")
+        return PadEditorLabel.join(group, title: shortLabel(output:))
     }
     func shortLabel(output o: PadProfiles.Output) -> String? {
         switch o {
         case .keyToggle, .mouseToggle, .padToggle, .triggerToggle: return o.title(family)
-        case .key(let k): return PadProfiles.keyTitle(k).replacingOccurrences(of: "Left ", with: "L").replacingOccurrences(of: "Right ", with: "R")
+        case .key(let k): return PadEditorLabel.key(k)
         case .mouse(let m): return m == .left ? "LMB" : m == .right ? "RMB" : m == .middle ? "MMB" : m == .back ? "M4" : "M5"
         case .pad(let p): return p.title(family)
         case .trigger(let r): return r ? "RT" : "LT"

@@ -1010,12 +1010,13 @@ final class DesktopPad: ObservableObject {
         }
         hadMainController = hasMain
         consume(sourceState.retain(Set(feed.mainControllers().map { String(describing: ObjectIdentifier($0)) }).union(headStickActive ? ["head-motion"] : []).union([Self.touchpadSource]).union(MappedGamepads.shared.sources)))
-        // A stream sending the other controllers as players of their own: only player one's goes through the profile.
-        let soloStream = streaming && stream?.otherControllersAsPlayers == true
+        // A stream reads the controllers it sends as themselves (every one without a profile; players two and up
+        // with Multiple controllers): only the ones the profile maps are read here.
+        let streamRoute = streaming ? stream : nil
         let first = StreamGamepads.profileController()
         for c in feed.mainControllers() {
             guard let gp = c.extendedGamepad else { continue }
-            if soloStream, first.gc !== c { continue }
+            if let route = streamRoute, !route.profileReadsController(isPlayerOne: first.gc === c) { continue }
             let sourceID = String(describing: ObjectIdentifier(c))
             gp.valueChangedHandler = { pad, _ in
                 ControllerReportDiagnostics.shared.record("gc:\(sourceID):buttons", label: "GameController · changed values")
@@ -1055,8 +1056,8 @@ final class DesktopPad: ObservableObject {
                 MainActor.assumeIsolated { if !DesktopPad.shared.steamSource { DesktopPad.shared.sampleTouchpad(watched) } }
             }
         }
-        // The other controllers are the stream's players: their handlers are the stream's again.
-        if soloStream { stream?.rearmOtherPlayers() }
+        // The controllers the stream sends as themselves: their handlers are the stream's again.
+        streamRoute?.rearmOtherPlayers()
     }
 
     /// Home/Guide, Create/Share/Capture and Options: a profile that maps one gets it from macOS's own shortcuts.

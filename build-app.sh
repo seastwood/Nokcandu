@@ -63,6 +63,16 @@ if [ -n "$RAN_TESTS" ]; then
   fi
 fi
 
+# Mapping check: the profile editor's compact and schematic pictures for every controller family (nothing may
+# overlap; schematic lines never cross and only turn at 45° or 90°; see MappingCheck.swift). Pictures: build/mapping-check.
+if [ -n "$RAN_TESTS" ]; then
+  if /usr/bin/perl -e "alarm 180; exec @ARGV" "$BIN/Nokcandu" --mapping-check "$(pwd)/build/mapping-check" > mapping-check.log 2>&1; then
+    tail -1 mapping-check.log
+  else
+    cat mapping-check.log; echo "Mapping check failed: not building or installing this version."; exit 1
+  fi
+fi
+
 APP="build/Nokcandu.app"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"

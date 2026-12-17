@@ -22,6 +22,7 @@ __pycache__/
 .swiftpm/
 .quit-for-install
 ui-check.log
+mapping-check.log
 
 # Local scratch from development sessions
 .*.bundle

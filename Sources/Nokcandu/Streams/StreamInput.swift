@@ -55,7 +55,7 @@ import NokcanduRemotePlay
     var profileReadsSteam: Bool {
         routing.readsSteam
     }
-    var othersAsPlayers: Bool { usesProfile && settings.multipleControllers && settings.sendAs != .profileOnly }
+    var othersAsPlayers: Bool { routing.othersAsPlayers }
 
     /// Bitmask of the controllers the host should create, for the launch request.
     var mask: Int {
@@ -190,12 +190,18 @@ import NokcanduRemotePlay
     }
 
     private func connect(_ c: GCController) {
-        guard let g = c.extendedGamepad, numbers[ObjectIdentifier(c)] == nil else { return }
+        guard c.extendedGamepad != nil, numbers[ObjectIdentifier(c)] == nil else { return }
         let used = Set(numbers.values).union(mappedNumbers.values)
         let n = settings.multipleControllers ? (0..<16).first { !used.contains($0) } ?? 0 : 0
         numbers[ObjectIdentifier(c)] = n
         if usesProfile && n == 0 { return }                        // player one: the profile sends it
         arrive(n, controller: c)
+        listen(c, number: n)
+    }
+
+    /// Buttons, sticks, motion and touchpad of a controller sent as itself, read into the stream as player `n`.
+    private func listen(_ c: GCController, number n: Int) {
+        guard let g = c.extendedGamepad else { return }
         let rateID = "gc:\(ObjectIdentifier(c))"
         g.valueChangedHandler = { [weak self] pad, _ in
             ControllerReportDiagnostics.shared.record("\(rateID):buttons", label: "GameController · changed values")
@@ -204,7 +210,7 @@ import NokcanduRemotePlay
         if c.motion != nil {
             PadMotionHandlers.set(c) { [weak self] motion in
                 ControllerReportDiagnostics.shared.record("\(rateID):motion", label: "GameController · motion callbacks")
-                let r = motion.rotationRate, a = motion.hasGravityAndUserAcceleration ? motion.acceleration : motion.acceleration
+                let r = motion.rotationRate, a = motion.acceleration
                 MainActor.assumeIsolated { self?.motion(n, gyro: r, accel: a) }
             }
         }
@@ -224,23 +230,12 @@ import NokcanduRemotePlay
         }
     }
 
-    /// The players' controllers sent as themselves read into the stream again (DesktopPad set up player one's).
+    /// The controllers sent as themselves read into the stream again (the profile runtime set up its own).
     func rearm() {
         guard active else { return }
         for c in GCController.controllers() {
-            guard let g = c.extendedGamepad, let n = numbers[ObjectIdentifier(c)], !(usesProfile && n == 0) else { continue }
-            let rateID = "gc:\(ObjectIdentifier(c))"
-            g.valueChangedHandler = { [weak self] pad, _ in
-                ControllerReportDiagnostics.shared.record("\(rateID):buttons", label: "GameController · changed values")
-                MainActor.assumeIsolated { self?.read(pad, number: n) }
-            }
-            if c.motion != nil {
-                PadMotionHandlers.set(c) { [weak self] motion in
-                    ControllerReportDiagnostics.shared.record("\(rateID):motion", label: "GameController · motion callbacks")
-                    let r = motion.rotationRate, a = motion.acceleration
-                    MainActor.assumeIsolated { self?.motion(n, gyro: r, accel: a) }
-                }
-            }
+            guard c.extendedGamepad != nil, let n = numbers[ObjectIdentifier(c)], !(usesProfile && n == 0) else { continue }
+            listen(c, number: n)
         }
     }
 
@@ -749,7 +744,9 @@ enum StreamMouseButtons {
     /// With a profile and Multiple controllers on: only the first controller goes through the profile (player
     /// one); the others are sent to the host as themselves, players two and up.
     var otherControllersAsPlayers: Bool { get }
-    /// Points the other players' controllers back at the stream (after the profile's controller was set up).
+    /// Whether the profile reads this macOS controller; when false the stream reads it and sends it as itself.
+    func profileReadsController(isPlayerOne: Bool) -> Bool
+    /// Points the controllers the stream sends as themselves back at the stream (after the profile's were set up).
     func rearmOtherPlayers()
     func padButton(_ b: Int, _ down: Bool)
     func padAxis(_ a: Int, _ v: Int)

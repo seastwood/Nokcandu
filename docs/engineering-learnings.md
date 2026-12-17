@@ -39,6 +39,17 @@ yet since start, the Mac's settings apply, matching the Controllers panel (`macS
 stream's window keeps the stream's profile. No stored settings change, so there is no migration; Undo is reverting the
 change. Status: implemented, not yet verified on a Mac build.
 
+## Toolbar shows every profile in use, not only the main one (December 17)
+
+Scope: the toolbar's profile button (`RunningStrip`) with Controllers → "Each controller uses its own profile at the
+same time" on. Before: the toolbar showed only `DesktopPad.played` (the main remapper's profile), while the profile list
+showed a second profile as "Active · Player 2 · On the Mac" (GitHub issue 19 follow-up). Now `PadMacSeats.inUse`
+(Core, covered by `PadMacSeatsTests.testInUse*`) merges the main profile with `MacControllerSeats.running`: the main
+profile stays first with its switch menu, and each other profile follows as its own chip that opens it. Once more than
+one profile is in use, each chip shows its players ("P1", "P2", "P1,2" for a shared profile). With one profile the
+toolbar is unchanged. No stored settings change, so there is no migration; Undo is reverting the change. Status: tests
+pass; not yet checked by eye with two controllers.
+
 ## Overlay parts: SCNBox can't round a thin slab's corners (December 2)
 
 `SCNBox.chamferRadius` is limited to half the smallest dimension, so a 0.03-thick trackpad could never get visibly
@@ -1167,3 +1178,19 @@ The engine used to resolve every button, and each layer's stick, gyro and routin
 - **Registration failures** now come from the console's `RP-Application-Reason` (chiaki-ng logs it; `PlayStationRegistrationHelp`): 0x80108b09 PIN, 0x80108b02 account not on the console, 0x80108b10 in use, plus "Link Device screen closed" and "didn't answer".
 - **Console search noise**: chiaki-ng's discovery also broadcasts on every interface; on a Mac some refuse every time (`Host is down`, and now and then `No route to host`), every 0.5 s. That filled Streams.log (alternating lines beat the repeat counter) and made a first Local Network check fire falsely on a test Mac. Each distinct discovery line is now logged once per visit, and "Local Network blocked" needs the **main** broadcast (`failed to send ping for PS4/PS5`, not "extra") to fail with `No route to host`/`Operation not permitted`.
 - **Streams.log is safe to post publicly** (`ShareableLog`, applied as each line is written and again on Copy Log): URL queries, `key=value` secrets, bearer/JWT tokens, base64-looking runs, long numbers, 12+ digit hex, MAC addresses, UUIDs, public IPv4/IPv6, PSN JSON bodies, the Mac user's names and home folder, the Mac's names, email addresses, and every saved or discovered host's name (except Sony's default `PS5-123`) are taken out. Kept: home-network addresses, models, codecs, error codes, HTTP statuses, page paths. Logs from before are removed once (`streamsLogCleanedV2`). Tests: `PSNSignInAndLogTests` (a list of real-looking secrets none of which may survive, and what must stay).
+
+
+## Stream "Controller as it is": controllers arrived on the host but sent no input (December 17, 2026)
+
+- **Symptom**: with no Nokcandu profile on a stream (Sunshine host), the host listed the controller, but no button or stick reached it. Choosing a profile that mapped every Xbox input made it work.
+- **Cause**: GameController allows one `valueChangedHandler` per controller. `StreamGamepads.connect` installed the stream's handler, then the stream window became key and `DesktopPad.evaluate` (focus change) called `attach()`. That replaced the handler on every main controller with the profile runtime's. Without a profile the runtime has no engine, so input was dropped. The arrival event had already been sent, so the host still showed the controller. Only the "others as players" case (profile + Multiple controllers) handed controllers back.
+- **Fix (shared, every stream)**: `StreamControllerRouting.profileReadsController(isPlayerOne:)` decides which controllers the profile runtime may read during a stream: none without a profile, only player one with Multiple controllers, and all otherwise. `DesktopPad.attach` skips the others and always calls `rearmOtherPlayers()`. `StreamGamepads.rearm` now restores motion and the touchpad as well as buttons, through the same `listen` used on connect. No settings or saved data change, so nothing needs migrating; the fix applies from the next stream. Undo: revert the change.
+- **Evidence**: code path traced; `StreamControllerRoutingTests` cover the decision for no profile, profile with and without Multiple controllers, and Keys and mouse only. **Not yet verified on a live Sunshine stream.**
+
+## Profile editor mapping views: compact and schematic (December 17, 2026)
+
+- **Request**: GitHub issue 20, mappings around the controller with leader lines, and modifier symbols. Kept the compact view and added a schematic view beside it (toolbar toggle). See [controller-mapping-views.md](controller-mapping-views.md).
+- **Compact captions** used to be fixed offsets per button, so they ran into each other and over buttons (R2/R2 full, □ over ✕, PS over Mute). They are now placed by `CompactCaptions`: try places and widths in order, never over a control or caption, bounded backtracking, and left out (tooltip only) rather than overlap. A greedy pass alone left captions out or overlapped them; the retry that puts a left-out caption first fixed every family at 524 pt.
+- **Schematic routing** (`MappingSchematic`): lines leave straight or with one 45° step, then use 45° tracks beside the controller ordered so none cross. Three things were needed before every family passed at every width: (1) circles/capsules for sticks and buttons instead of their boxes (lines between a stick and a centre button were blocked by box corners); (2) testing a line from where it leaves its control's rim, not its centre (DualSense Options sits next to the touchpad, so every line from its centre "crossed" the touchpad); (3) re-routing a blocked line first (outer lines took the only gap an inner one could use). Measuring the columns' text instead of a fixed 24% of the width gave the picture most of its room back.
+- **Check**: `Nokcandu --mapping-check <folder>`, run by `build-app.sh --test`, draws every family in both views and fails on any rule break. Unit tests: `MappingViewTests`.
+- **Not yet verified**: dark mode, and a real profile with a live controller.
