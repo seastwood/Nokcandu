@@ -1368,3 +1368,10 @@ Partly superseded December 18 (first entry): the header no longer wraps with `Fl
 - **Fix**: `MappingSchematicView.plan` picks the controller size and canvas height from the structure (every group at its tallest, fixed column width), then fits the layer's columns around it; tabs reserve their semibold width; the warning is below the picture. `--mapping-check` now compares four layers (long, short, no and every-touch-zone mappings) and fails on any change of picture rect or canvas size.
 - **Rule**: anything that sizes or places the controller, or sits above it, must not depend on the layer shown or its mappings. Undo: revert `MappingSchematicView.plan`, `layerTabs` and `stuckLayerWarning`. Saves nothing; no migration. Not yet checked on screen with a real profile.
 
+
+## Profile editor: inherited mappings in the base layer's colour (December 18, 2026)
+
+- **Request** (GitHub issue 20): in a layer, tell inherited mappings from the layer's own without losing track of which layer is being edited.
+- **Change**: mappings a layer inherits from Base are drawn in Base's colour (`inheritedTint`); the layer's own in its colour. Selection outlines, the selected leader, change dots and an underline on the selected layer tab stay in the edited layer's colour, and a key below the picture names both colours.
+- **Rule**: colour on the picture says where a mapping comes from; anything that says "you are editing this" (selection, change dots, tab underline) uses the edited layer's colour. New text in either colour still uses `.layerText`.
+- **Scope**: profile editor only (compact and schematic views, every family); the in-game overlay is unchanged. Saves nothing; no migration. Undo: revert. Not yet checked on screen.

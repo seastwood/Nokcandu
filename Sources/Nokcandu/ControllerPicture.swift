@@ -23,12 +23,20 @@ struct ControllerPicture: View {
     var tint: Color = .accentColor
     /// A button that switches layer shows the colour of the layer it switches to.
     var targetTint: (PadProfiles.Input) -> Color? = { _ in nil }
+    /// A mapping the layer being edited inherits shows the colour of the layer it comes from (Base), so what is
+    /// set in this layer stands out in its own colour. Selection outlines and change dots stay in `tint`.
+    var inheritedTint: (PadProfiles.Input) -> Color? = { _ in nil }
+    var stickInheritedTint: (Int) -> Color? = { _ in nil }
     /// The layer being edited changes this button / this stick (a dot marks it).
     var changed: (PadProfiles.Input) -> Bool = { _ in false }
     var stickChanged: (Int) -> Bool = { _ in false }
     /// Each control's mapping written beside it (the compact view). Off in the schematic view, whose labels
     /// stand in columns beside the picture instead.
     var captions = true
+
+    /// The colour a control's mapping is drawn in: the layer it switches to, else the layer it comes from.
+    func mappingTint(_ i: PadProfiles.Input) -> Color { targetTint(i) ?? inheritedTint(i) ?? tint }
+    func stickTint(_ s: Int) -> Color { stickInheritedTint(s) ?? tint }
 
     typealias I = PadProfiles.Input
     /// The drawn body's proportions (width ÷ height). Places are fractions of the body's box.
@@ -95,7 +103,7 @@ struct ControllerPicture: View {
     private var steam2026Diagram: some View {
         let buttons = Dictionary(uniqueKeysWithValues: Steam2026PictureGeometry.Control.allCases.compactMap { control -> (Steam2026PictureGeometry.Control, Steam2026ControllerDiagram.ButtonState)? in
             guard let input = I(rawValue: control.rawValue) else { return nil }
-            return (control, .init(binding: label(input), mapped: mapped(input), pressed: pressed.contains(input), changed: changed(input), color: targetTint(input)))
+            return (control, .init(binding: label(input), mapped: mapped(input), pressed: pressed.contains(input), changed: changed(input), color: targetTint(input) ?? inheritedTint(input)))
         })
         let selected: Steam2026PictureGeometry.Part? = {
             switch selection {
@@ -218,7 +226,7 @@ struct ControllerPicture: View {
     func spot(_ i: I, _ k: CGFloat = 1) -> some View {
         let selected = selection == .input(i)
         let on = pressed.contains(i)
-        let tint = targetTint(i) ?? self.tint
+        let tint = mappingTint(i)
         let size = chipSize(i, k)
         return Button { selection = .input(i) } label: {
             Group {
@@ -231,7 +239,8 @@ struct ControllerPicture: View {
             .foregroundStyle(on ? tint.inkOnFill : Color.primary)
             .frame(minWidth: size.width, minHeight: size.height)
             .background(Capsule().fill(on ? tint : mapped(i) ? tint.opacity(0.35) : Color(nsColor: .controlBackgroundColor)))
-            .overlay(Capsule().layerStroke(selected ? tint : Color.secondary.opacity(0.35), lineWidth: selected ? 2 : 0.5, edged: selected))
+            // Selected: the outline is the edited layer's colour, whatever colour the mapping comes in.
+            .overlay(Capsule().layerStroke(selected ? self.tint : Color.secondary.opacity(0.35), lineWidth: selected ? 2 : 0.5, edged: selected))
             // A mapped button filled with a colour that barely shows (black in Dark Mode) keeps a readable rim.
             .overlay { if mapped(i) && !selected { Capsule().stroke(tint.layerEdge, lineWidth: 1) } }
             .shadow(color: .black.opacity(0.12), radius: 1, y: 0.5)
@@ -249,7 +258,7 @@ struct ControllerPicture: View {
         let diameter: CGFloat = (steamLayout && s == 1 ? Self.steamPadSize : steamLayout ? 48 : 54) * k
         return Button { selection = .stick(s) } label: {
             ZStack {
-                Circle().fill(pressed.contains(click) ? tint.opacity(0.5) : stickLabel(s) != nil ? tint.opacity(0.22) : Color(nsColor: .controlBackgroundColor)).frame(width: diameter, height: diameter)
+                Circle().fill(pressed.contains(click) ? stickTint(s).opacity(0.5) : stickLabel(s) != nil ? stickTint(s).opacity(0.22) : Color(nsColor: .controlBackgroundColor)).frame(width: diameter, height: diameter)
                     .shadow(color: .black.opacity(0.15), radius: 1.5, y: 0.5)
                 Circle().layerStroke(selected ? tint : Color.secondary.opacity(0.35), lineWidth: selected ? 2 : 0.5, edged: selected).frame(width: diameter, height: diameter)
                     .overlay(alignment: .topTrailing) { if stickChanged(s) || changed(click) { ChangeDot(color: tint) } }

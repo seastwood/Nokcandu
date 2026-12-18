@@ -48,6 +48,12 @@ extension ControllerProfileEditor {
         return own || pad || PadProfiles.Input.stickDirections(s).contains { l[$0] != nil }
     }
 
+    /// A layer (not Base) uses the base layer's setting for this stick: nothing of its own here or underneath.
+    func stickInheritedFromBase(_ s: Int) -> Bool {
+        guard layerIndex > 0, !stickChangedInLayer(s), layerStick(s) == nil else { return false }
+        return stickLabel(s) != nil
+    }
+
     // MARK: Layer tabs
 
     /// The layers as a segmented bar, each with its colour as a dot (AppKit's segmented control can't show colours).
@@ -73,6 +79,14 @@ extension ControllerProfileEditor {
                             }
                     }
                     .padding(.horizontal, 10).padding(.vertical, 3)
+                    // The layer being edited is underlined in its colour (an overlay: no change in size), so it
+                    // reads at a glance even when most of the picture shows the base layer's colour.
+                    .overlay(alignment: .bottom) {
+                        if on {
+                            Capsule().fill(layerColor(i)).overlay(Capsule().stroke(layerColor(i).layerEdge, lineWidth: 0.5))
+                                .frame(height: 2.5).padding(.horizontal, 8).offset(y: 1)
+                        }
+                    }
                     .background {
                         if on {
                             RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Self.raisedSegment)
@@ -94,6 +108,32 @@ extension ControllerProfileEditor {
     static let raisedSegment = Color(nsColor: NSColor(name: nil) { a in
         a.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? NSColor(white: 0.38, alpha: 1) : .white
     })
+
+    /// Below the picture in a layer other than Base: what its two colours mean. Mappings set in this layer are in
+    /// its colour (with a dot); the ones it inherits keep the base layer's colour. Below the picture, so it never
+    /// moves the controller when switching layers.
+    func layerColourKey(own: Int, inherited: Int) -> some View {
+        func swatch(_ i: Int) -> some View {
+            Circle().fill(layerColor(i)).frame(width: 8, height: 8)
+                .overlay(Circle().stroke(Color.primary.opacity(0.25), lineWidth: 0.5))
+                .overlay(Circle().stroke(layerColor(i).layerEdge, lineWidth: 1))
+        }
+        return HStack(spacing: 14) {
+            HStack(spacing: 5) {
+                swatch(layerIndex)
+                Text("Set in \(layerName)").foregroundStyle(layerColor(layerIndex).layerText).fontWeight(.semibold)
+                Text("\(own)").foregroundStyle(.secondary).monospacedDigit()
+            }
+            HStack(spacing: 5) {
+                swatch(0)
+                Text("Inherited from Base").foregroundStyle(layerColor(0).layerText)
+                Text("\(inherited)").foregroundStyle(.secondary).monospacedDigit()
+            }
+        }
+        .font(.caption).lineLimit(1)
+        .accessibilityElement(children: .combine)
+        .help("In \(layerName), what this layer sets is shown in its colour and marked with a dot; what it inherits keeps the base layer's colour. Changing an inherited button gives \(layerName) its own setting; Base is unchanged.")
+    }
 
     /// The colour of the layer being edited (it is also the controller's light on DualSense and DualShock 4).
     var layerColorPicker: some View {

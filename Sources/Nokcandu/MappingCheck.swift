@@ -46,6 +46,9 @@ enum MappingCheck {
                                  mapped: { label($0) != nil && label($0) != "—" }, label: label,
                                  stickLabel: { $0 == 0 ? "WASD" : "Mouse" }, stickDeadzone: { _ in 0.1 },
                                  tint: tint, targetTint: { $0 == .lb ? .orange : nil },
+                                 // Inherited from Base (blue): everything this "layer" doesn't change, and the left stick.
+                                 inheritedTint: { [.a, .rb, .lb].contains($0) ? nil : Color(.sRGB, red: 0.2, green: 0.47, blue: 0.96) },
+                                 stickInheritedTint: { $0 == 0 ? Color(.sRGB, red: 0.2, green: 0.47, blue: 0.96) : nil },
                                  changed: { [.a, .rb].contains($0) }, stickChanged: { $0 == 1 }, captions: captions)
     }
 

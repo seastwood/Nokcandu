@@ -178,6 +178,32 @@ from unmapped buttons. `ControllerProfileEditor.layerColor(_:)` is now the colou
 - Known: the selected schematic row's name chip is filled with the layer colour at 35%, which for white in Light Mode
   is barely different from the label box. The row itself is marked by the box outline.
 
+### Inherited mappings keep the base layer's colour (December 18, 2026)
+
+Requested in GitHub issue 20: in a layer other than Base, every mapping was drawn in that layer's colour, so it
+wasn't clear which buttons the layer sets and which it inherits. Now a mapping is drawn in the colour of the layer it
+comes from:
+
+- Set in the layer being edited (here or in the same-named layer of a profile underneath): the layer's colour, and
+  the change dot where this profile's layer sets it.
+- Inherited from the base layer: Base's colour (`ControllerPicture.inheritedTint`, `stickInheritedTint`; worked out
+  with the bindings in `ControllerProfileEditor.resolvedBindings`, `fromBase`, and `stickInheritedFromBase`).
+- A button that switches layer still shows the colour of the layer it switches to.
+
+So that the layer being edited stays obvious when most of the picture is in Base's colour, everything that belongs
+to editing stays in the edited layer's colour: selection outlines (chips, sticks, Steam Controller 2026 buttons), the
+schematic's selected leader line and label box, the change dots and the assign bar. The selected layer tab is
+underlined in its colour (an overlay, so no tab changes width). Below the picture, a key reads "Set in *layer* n ·
+Inherited from Base n" in the two colours; it is below the picture so switching layers never moves the controller.
+
+The issue thread also asked for always-white mapping text; that was not adopted, because coloured text is what shows
+layers and routing at a glance (see the readability section above).
+
+- `build-app.sh --test`: unit tests, UI check and mapping check pass; the mapping check's pictures now include an
+  inherited colour (everything except A, RB, LB and the right stick drawn in the default Base blue).
+- Not yet checked by eye in the running app with a real multi-layer profile.
+- Undo: revert the change; it saves nothing and changes no profile.
+
 ## Fresh install, migration and Undo
 
 Nothing saved changes. The view defaults to Compact; existing profiles, hints and the Labels/Show choices are

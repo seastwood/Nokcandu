@@ -160,8 +160,8 @@ extension ControllerPicture {
             let click = stickCaptionClick(s)
             Button { selection = .stick(s) } label: {
                 VStack(alignment: hAlign, spacing: 0) {
-                    if let m = stickCaption(s) { Text(hint: m, size: 10).font(.system(size: 10, weight: .semibold)).foregroundStyle(tint.layerText).lineLimit(1).minimumScaleFactor(0.6) }
-                    if let click { Text(hint: "click: " + click, size: 9).font(.system(size: 9, weight: .medium)).foregroundStyle(tint.layerText.opacity(0.85)).lineLimit(1).minimumScaleFactor(0.6) }
+                    if let m = stickCaption(s) { Text(hint: m, size: 10).font(.system(size: 10, weight: .semibold)).foregroundStyle(stickTint(s).layerText).lineLimit(1).minimumScaleFactor(0.6) }
+                    if let click { Text(hint: "click: " + click, size: 9).font(.system(size: 9, weight: .medium)).foregroundStyle(mappingTint(s == 0 ? .ls : .rs).layerText.opacity(0.85)).lineLimit(1).minimumScaleFactor(0.6) }
                 }
                 .frame(width: p.rect.width, height: p.rect.height, alignment: align).contentShape(Rectangle())
             }
@@ -169,7 +169,7 @@ extension ControllerPicture {
             .position(x: p.rect.midX, y: p.rect.midY).accessibilityHidden(true)
         } else if let i = I(rawValue: id), let text = caption(i) {
             Button { selection = .input(i) } label: {
-                Text(hint: text, size: 10).font(.system(size: 10, weight: .medium)).foregroundStyle((targetTint(i) ?? tint).layerText)
+                Text(hint: text, size: 10).font(.system(size: 10, weight: .medium)).foregroundStyle(mappingTint(i).layerText)
                     .lineLimit(1).minimumScaleFactor(0.6)
                     .frame(width: p.rect.width, height: p.rect.height, alignment: align).contentShape(Rectangle())
             }
@@ -501,7 +501,7 @@ struct MappingSchematicView: View {
         let family = p.family
         let ps = p.psLayout, valve = p.steamLayout, s26 = p.steam2026Layout
         func row(_ i: I, _ name: String? = nil) -> Row {
-            Row(id: i.rawValue, name: name ?? chip(i, p), text: p.label(i), part: .input(i), color: p.targetTint(i), changed: p.changed(i))
+            Row(id: i.rawValue, name: name ?? chip(i, p), text: p.label(i), part: .input(i), color: p.targetTint(i) ?? p.inheritedTint(i), changed: p.changed(i))
         }
         func group(_ id: String, _ inputs: [I], own: Set<String> = [], side: MappingSchematic.Side? = nil) -> Group {
             Group(id: id, members: inputs.map(\.rawValue), own: own, rows: inputs.map { row($0) }, side: side)
@@ -518,7 +518,7 @@ struct MappingSchematicView: View {
             let name = valve ? (s == 0 ? "Joy" : "R pad") : s == 0 ? "L stick" : "R stick"
             let what = p.stickLabel(s) ?? (valve && s == 1 ? "Trackpad" : "Stick")
             out.append(Group(id: SchematicID.stick(s), members: [SchematicID.stick(s)], own: [], rows: [
-                Row(id: "stick\(s)", name: name, text: what, part: .stick(s), color: nil, changed: p.stickChanged(s)),
+                Row(id: "stick\(s)", name: name, text: what, part: .stick(s), color: p.stickInheritedTint(s), changed: p.stickChanged(s)),
                 row(click, ps ? (s == 0 ? "L3" : "R3") : valve ? (s == 0 ? "Joy ●" : "R ●") : s == 0 ? "LS ●" : "RS ●"),
             ], side: s == 0 ? .left : .right))
         }
@@ -534,7 +534,7 @@ struct MappingSchematicView: View {
         if p.shown.contains(.misc) || s26 { out.append(group("misc", [.misc])) }
         if valve {
             out.append(Group(id: SchematicID.touchpad, members: [SchematicID.touchpad], own: [], rows: [
-                Row(id: "lpad", name: "L pad", text: p.label(.touchpad), part: .touchpad, color: p.targetTint(.touchpad), changed: p.changed(.touchpad)),
+                Row(id: "lpad", name: "L pad", text: p.label(.touchpad), part: .touchpad, color: p.targetTint(.touchpad) ?? p.inheritedTint(.touchpad), changed: p.changed(.touchpad)),
             ], side: .left))
             out.append(group("paddle2", [.paddle2], side: .left))
             out.append(group("paddle1", [.paddle1], side: .right))
@@ -546,13 +546,13 @@ struct MappingSchematicView: View {
                 let click: I = side == 0 ? .touchpad : .rpclick
                 out.append(Group(id: SchematicID.pad(side), members: [SchematicID.pad(side)], own: [], rows: [
                     Row(id: "pad\(side)", name: side == 0 ? "L pad" : "R pad", text: p.label(click), part: .steamPad(side),
-                        color: p.targetTint(click), changed: p.changed(click)),
+                        color: p.targetTint(click) ?? p.inheritedTint(click), changed: p.changed(click)),
                 ], side: side == 0 ? .left : .right))
             }
         }
         if ps, p.picture?.touchpad != nil {
             // The touchpad: its click, and the zones the profile uses (top left, top right, bottom left, bottom right).
-            var rows = [Row(id: "tpad", name: "Pad", text: p.label(.touchpad), part: .touchpad, color: p.targetTint(.touchpad), changed: p.changed(.touchpad))]
+            var rows = [Row(id: "tpad", name: "Pad", text: p.label(.touchpad), part: .touchpad, color: p.targetTint(.touchpad) ?? p.inheritedTint(.touchpad), changed: p.changed(.touchpad))]
             let corners = ["◸", "◹", "◺", "◿"]
             for (n, (touch, click)) in zip([I.tz1, .tz2, .tz3, .tz4], [I.tc1, .tc2, .tc3, .tc4]).enumerated() {
                 if p.mapped(touch) { rows.append(row(touch, corners[n] + " touch")) }

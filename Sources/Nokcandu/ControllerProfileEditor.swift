@@ -103,15 +103,20 @@ struct ControllerProfileEditor: View {
     }
 
     /// What every input does in the layer being edited (its own setting, or what it inherits), from one merge.
-    var resolvedBindings: [PadProfiles.Input: PadProfiles.Binding] {
+    /// `fromBase`: the inputs a layer (not Base) takes from the base layer, having no setting of its own in this
+    /// layer here or in the profiles underneath; the picture draws those in the base layer's colour.
+    var resolvedBindings: (bindings: [PadProfiles.Input: PadProfiles.Binding], fromBase: Set<PadProfiles.Input>) {
         let m = merged
         let layer = m.layers.first { $0.name.caseInsensitiveCompare(layerName) == .orderedSame }?.bindings ?? [:]
         let base = m.layers.first?.bindings ?? [:]
         var out: [PadProfiles.Input: PadProfiles.Binding] = [:]
+        var fromBase: Set<PadProfiles.Input> = []
         for i in PadProfiles.Input.allCases {
-            out[i] = profile.layers[layerIndex][i] ?? layer[i] ?? (layerIndex > 0 ? (profile.layers[0][i] ?? base[i]) : nil)
+            if let b = profile.layers[layerIndex][i] ?? layer[i] { out[i] = b; continue }
+            guard layerIndex > 0, let b = profile.layers[0][i] ?? base[i] else { continue }
+            out[i] = b; fromBase.insert(i)
         }
-        return out
+        return (out, fromBase)
     }
 
     var inputSource: PadProfiles.ControllerSource { PadProfiles.top(profile, all: everything, \.controllerSource) ?? .automatic }
@@ -326,8 +331,9 @@ struct ControllerProfileEditor: View {
             } else {
                 // Worked out once per change to the profile: the picture redraws many times a second while a
                 // controller is in use, and resolving the profile for every button each time kept a core busy.
-                let resolved = resolvedBindings
+                let (resolved, fromBase) = resolvedBindings
                 let colors = profile.layers.indices.map { layerColor($0) }
+                let stickFromBase = (0..<2).map { stickInheritedFromBase($0) }
                 AssignBar(assign: assigner, title: { t in
                     switch t {
                     case .input(let i): return i.title(family)
@@ -342,6 +348,8 @@ struct ControllerProfileEditor: View {
                                   steamPad: { side in inputSource == .steamUSB ? PadProfiles.steamTrackpad(side, profile: profile, all: everything, layer: layerIndex > 0 ? layerName : nil) : nil },
                                   tint: colors[layerIndex],
                                   targetTint: { i in switchTarget(resolved[i]).map { colors[$0] } },
+                                  inheritedTint: { i in fromBase.contains(i) ? colors[0] : nil },
+                                  stickInheritedTint: { s in stickFromBase[s] ? colors[0] : nil },
                                   changed: { i in changedInLayer(i) },
                                   stickChanged: { s in stickChangedInLayer(s) }, captions: !schematic)
                 Group {
@@ -365,6 +373,11 @@ struct ControllerProfileEditor: View {
                         assigner.sticksChanged(now, sticksShown: inputSource == .steamUSB && family != .steam2026 ? [0] : [0, 1],
                                                select: { selection = .stick($0) }, assign: assignPressed)
                     }
+                if layerIndex > 0 {
+                    let own = PadProfiles.Input.allCases.filter { resolved[$0] != nil && !fromBase.contains($0) }.count + (0..<2).filter { stickChangedInLayer($0) }.count
+                    layerColourKey(own: own, inherited: fromBase.count + stickFromBase.filter { $0 }.count)
+                        .frame(maxWidth: .infinity)
+                }
                 ExtraButtons(tester: tester, family: family, selection: revealingSelection,
                              mapped: { i in resolved[i] != nil })
             }

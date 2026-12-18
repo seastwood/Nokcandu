@@ -97,7 +97,7 @@ struct Steam2026ControllerDiagram: View {
                 .foregroundStyle(state.pressed ? Color.white : Color.primary)
                 .frame(width: r.width, height: r.height)
                 .background(shape.fill(state.pressed ? color : state.mapped ? color.opacity(0.35) : Color(nsColor: .controlBackgroundColor)))
-                .overlay(shape.layerStroke(selected == .button(control) ? color : Color.secondary.opacity(0.35), lineWidth: selected == .button(control) ? 2 : 0.5, edged: selected == .button(control)))
+                .overlay(shape.layerStroke(selected == .button(control) ? tint : Color.secondary.opacity(0.35), lineWidth: selected == .button(control) ? 2 : 0.5, edged: selected == .button(control)))
                 .overlay(alignment: .topTrailing) { if state.changed { changeDot(g.scale) } }
         }.buttonStyle(.plain).position(x: r.midX, y: r.midY)
             .accessibilityLabel(control.title + (clean(state.binding).map { ": " + $0 } ?? ""))
