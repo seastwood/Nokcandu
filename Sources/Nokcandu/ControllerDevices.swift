@@ -130,6 +130,13 @@ final class ControllerDevices: ObservableObject {
         let links = gcLinks.filter { id, _ in GCController.controllers().contains { ObjectIdentifier($0) == id } }
         if links != gcLinks { gcLinks = links; invalidate() }
     }
+    /// A refresh on the next turn of the run loop, however many ask meanwhile (a new driver source, a takeover).
+    func refreshSoon() {
+        guard !refreshQueued else { return }
+        refreshQueued = true
+        DispatchQueue.main.async { MainActor.assumeIsolated { let d = ControllerDevices.shared; d.refreshQueued = false; d.refresh(quiet: true) } }
+    }
+    private var refreshQueued = false
     private static func onlySeenChanged(_ a: ControllerRoster, _ b: ControllerRoster) -> Bool {
         var x = a, y = b
         for i in x.controllers.indices { x.controllers[i].lastSeen = .distantPast }
@@ -196,19 +203,47 @@ final class ControllerDevices: ObservableObject {
     }
     func seat(forSource source: String) -> ControllerRoster.Seat { key(forSource: source).flatMap { roster.controller($0)?.seat } ?? .auto }
 
-    /// The HID device a GameController controller is: the only one of its name, or the one that moved when it did.
+    /// The HID device a GameController controller is: the only one of its name (or, when the names differ, of its
+    /// kind), the one that moved when it did, or the one left over (GameControllerMatch).
     func hidID(for c: GCController) -> UInt64? {
-        let candidates = HIDDevices.shared.connected.filter { $0.name == c.vendorName && !ControllerTakeover.shared.owned.contains($0.id) }
-        if candidates.count == 1 { return candidates[0].id }
-        if let l = gcLinks[ObjectIdentifier(c)], candidates.contains(where: { $0.id == l }) { return l }
+        if case .device(let id) = match(c) { return id }
         return nil
+    }
+    /// A GameController controller that is macOS's copy of one Nokcandu has taken over and reads from its own
+    /// reports: its input is ignored everywhere, so the controller's presses never count twice (GitHub issue 22).
+    /// Its device decides; only a controller not put down to any device falls back to its kind, so a controller
+    /// of a taken kind that is left to macOS (set to another player) is still read.
+    func isTakenCopy(_ c: GCController) -> Bool {
+        guard !ControllerTakeover.shared.owned.isEmpty else { return false }
+        switch match(c) {
+        case .takenCopy: return true
+        case .device: return false
+        case .unknown: return ControllerTakeover.shared.isTakenOver(category: c.productCategory)
+        }
+    }
+    private func match(_ c: GCController) -> GameControllerMatch.Result {
+        let pads = GCController.controllers().filter { $0.extendedGamepad != nil || $0 === c }
+        guard let index = pads.firstIndex(where: { $0 === c }) else { return .unknown }
+        let owned = ControllerTakeover.shared.owned
+        let ownDriver = Set(MappedGamepads.shared.sources.compactMap { s -> UInt64? in
+            let parts = s.split(separator: ":")
+            return parts.count == 2 && ["hidmap", "report"].contains(parts[0]) ? UInt64(parts[1]) : nil
+        })
+        let devices = HIDDevices.shared.connected.map {
+            GameControllerMatch.Device(id: $0.id, name: $0.name, vendorID: $0.vendorID, productID: $0.productID,
+                                       owned: owned.contains($0.id), ownDriver: ownDriver.contains($0.id))
+        }
+        let controllers = pads.map { GameControllerMatch.Controller(name: $0.vendorName, category: $0.productCategory, link: gcLinks[ObjectIdentifier($0)]) }
+        return GameControllerMatch.match(index, of: controllers, devices: devices)
     }
     /// A GameController controller changed: if it has twins, the device that sent something just now is it.
     func gameControllerMoved(_ c: GCController) {
         guard gcLinks[ObjectIdentifier(c)] == nil else { return }
         let now = ProcessInfo.processInfo.systemUptime
         let candidates = HIDDevices.shared.connected.filter { $0.name == c.vendorName && !ControllerTakeover.shared.owned.contains($0.id) }
-        guard candidates.count > 1 else { return }
+        // Identical devices, or one of them taken (its copy beside the one left to macOS): told apart by a press.
+        let sameName = GCController.controllers().filter { $0.vendorName == c.vendorName }.count
+        guard candidates.count > 1 || (sameName > 1 && !candidates.isEmpty) else { return }
         let linked = Set(gcLinks.values)
         let moving = candidates.filter { !linked.contains($0.id) && now - (HIDDevices.shared.lastActivity[$0.id] ?? 0) < 0.08 }
         if moving.count == 1 { gcLinks[ObjectIdentifier(c)] = moving[0].id; invalidate(); objectWillChange.send() }

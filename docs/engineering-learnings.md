@@ -1375,3 +1375,11 @@ Partly superseded December 18 (first entry): the header no longer wraps with `Fl
 - **Change**: mappings a layer inherits from Base are drawn in Base's colour (`inheritedTint`); the layer's own in its colour. Selection outlines, the selected leader, change dots and an underline on the selected layer tab stay in the edited layer's colour, and a key below the picture names both colours.
 - **Rule**: colour on the picture says where a mapping comes from; anything that says "you are editing this" (selection, change dots, tab underline) uses the edited layer's colour. New text in either colour still uses `.layerText`.
 - **Scope**: profile editor only (compact and schematic views, every family); the in-game overlay is unchanged. Saves nothing; no migration. Undo: revert. Not yet checked on screen.
+
+## Controllers: one controller typing another's profile (December 18, 2026)
+
+- **Symptom** (GitHub issue 22): an 8BitDo in Switch mode on Player 2 typed the DualShock 4 profile's keys as well as its own, with or without "Each controller uses its own profile at the same time", and even with no profile of its own.
+- **Cause (verified in code)**: input from a source not put down to a listed controller counts as player 1. The 8BitDo's GameController copy wasn't matched to its device (name-only matching, taken-over devices excluded), so it drove player 1's profile.
+- **Fix**: `GameControllerMatch` matches by name, kind, then elimination and recognises a taken controller's copy (ignored); `UnidentifiedInput.holdsBack` keeps unknown input out of player 1's profile while another controller is kept apart and the controller in use has identified input. "Use on the Mac" is now a menu: the Mac's profile, or only on one named controller (its own profile).
+- **Rule**: never route input Nokcandu can't identify into player 1's profile while another controller is meant to be separate. A profile action that only sets the Mac's profile must say which controllers keep their own.
+- **Scope**: every controller kind, Mac and games; streams unchanged. No migration. Not yet confirmed on the reporter's hardware. Details, Undo: [investigation](investigations/controller-profile-crossover-2026-12-18.md).

@@ -935,6 +935,30 @@ final class DesktopPad: ObservableObject {
         if gamePID != 0, let n = devices.windowsPlayers[key] { return n == 1 }
         return true
     }
+    /// Input Nokcandu can't put down to a listed controller is not the controller in use when another controller
+    /// must stay apart from player 1's profile (one running its own profile, or one set to another player) and the
+    /// controller in use already has identified input of its own: it is a copy of a controller read another way, or
+    /// that other controller not yet told apart. Sending it to the profile in use made one press type both profiles'
+    /// keys, and a controller set to Player 2 with no profile type player 1's (GitHub issue 22), so it is held back.
+    /// With every controller on player 1, nothing changes: unlisted input goes to player 1's profile as before.
+    private func unidentifiedBesideOthers(_ source: String) -> Bool {
+        let devices = ControllerDevices.shared
+        guard !streaming, devices.cachedKey(forSource: source) == nil else { return false }
+        let seats = MacControllerSeats.shared
+        let main = seats.mainKey ?? controllerInUse(controllerProfiles)
+        let connected = devices.connected.filter { $0.kind == .gamepad }.map {
+            UnidentifiedInput.Other(key: $0.key, runsOwnProfile: seats.running[$0.key] != nil, player: devices.roster.controller($0.key)?.seat.explicit)
+        }
+        let others = feed.mainControllers().map { String(describing: ObjectIdentifier($0)) } + Array(MappedGamepads.shared.sources) + ["steam"]
+        let identified = main.map { m in others.contains { $0 != source && devices.cachedKey(forSource: $0) == m } } ?? false
+        guard UnidentifiedInput.holdsBack(streaming: streaming, controllerInUse: main, inUseHasIdentifiedInput: identified, connected: connected) else { return false }
+        if !strayLogged.contains(source) {
+            strayLogged.insert(source)
+            ControllerLog.add("Input from a controller not told apart was left out of player 1's profile while another controller is set apart (\(source))")
+        }
+        return true
+    }
+    private var strayLogged: Set<String> = []
     /// A controller's player or profile changed in the Controllers panel.
     func controllersChanged() {
         sourceState = PadSourceState(); lastButtons = [:]; lastAxes = [:]
@@ -954,6 +978,7 @@ final class DesktopPad: ObservableObject {
                 MainActor.assumeIsolated {
                     let runtime = DesktopPad.shared
                     if MacControllerSeats.shared.owns(source) { MacControllerSeats.shared.motion(source, gyro: g, accel: a); return }
+                    if runtime.unidentifiedBesideOthers(source) { return }
                     guard !runtime.steamSource, let e = runtime.engine else { return }
                     if runtime.streaming, runtime.stream?.otherControllersAsPlayers == true, StreamGamepads.profileController().mapped != source { return }
                     pe_gyro(e, g[0], g[1], g[2], DesktopPad.now()); pe_accel(e, a[0], a[1], a[2], DesktopPad.now())
@@ -1043,6 +1068,7 @@ final class DesktopPad: ObservableObject {
                             MacControllerSeats.shared.motion(sourceID, gyro: GameControllerMotion.gyro(r.x, r.y, r.z), accel: GameControllerMotion.acceleration(a.x, a.y, a.z))
                             return
                         }
+                        if runtime.unidentifiedBesideOthers(sourceID) { return }
                         guard !runtime.steamSource, let e = runtime.engine else { return }
                         MacVirtualControllers.shared.motion(gyro: (r.x, r.y, r.z), accel: (a.x, a.y, a.z))
                         let g = GameControllerMotion.gyro(r.x, r.y, r.z), acc = GameControllerMotion.acceleration(a.x, a.y, a.z)
@@ -1079,6 +1105,7 @@ final class DesktopPad: ObservableObject {
     private func readMapped(_ source: String, _ held: Set<PadProfiles.Input>?, _ axes: [Int: Int]) {
         // A controller running its own profile at the same time: its input is its own.
         if MacControllerSeats.shared.owns(source) { dropSource(source); MacControllerSeats.shared.readMapped(source, held, axes); return }
+        if held != nil, unidentifiedBesideOthers(source) { dropSource(source); return }
         guard held == nil || drivesProfile(source) else { dropSource(source); return }
         if let held, !held.isEmpty { controllerUsed(source) }
         guard engine != nil, !steamSource else { return }
@@ -1097,8 +1124,14 @@ final class DesktopPad: ObservableObject {
         defer { finishTiming("Controller handling", started: timingStart) }
         diagnostic("controller callbacks")
         if let c = g.controller { ControllerDevices.shared.gameControllerMoved(c) }
+        // macOS's copy of a controller Nokcandu reads from its own reports (its handler can outlive the takeover's
+        // start): the same presses arrive under "owned:…", so this copy counts for nothing (GitHub issue 22).
+        if let c = g.controller, ControllerDevices.shared.isTakenCopy(c) {
+            dropSource(source); return
+        }
         // A controller running its own profile at the same time: its input is its own.
         if MacControllerSeats.shared.owns(source) { dropSource(source); MacControllerSeats.shared.read(g, source: source); return }
+        if unidentifiedBesideOthers(source) { dropSource(source); return }
         guard drivesProfile(source) else { dropSource(source); return }
         if !controllerProfiles.isEmpty, PadGC.state(g).buttons.contains(where: \.1) { controllerUsed(source) }
         guard engine != nil, !steamSource else { return }

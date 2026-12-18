@@ -202,7 +202,10 @@ struct ProfilesSidebar: View {
     func padSubtitle(_ p: PadProfiles.Profile) -> String {
         var parts: [String] = []
         if p.id == padDefault { parts.append("Default") }
-        if pad.profileID == p.id { parts.append("Mac") }
+        if pad.profileID == p.id, pad.on { parts.append("Mac") }
+        // Controllers with it as their own profile.
+        let owners = devices.roster.controllers.filter { $0.fallbackProfileID == p.id }
+        if owners.count == 1 { parts.append(owners[0].name) } else if owners.count > 1 { parts.append("\(owners.count) controllers") }
         let n = usage[p.id]?.count ?? 0
         if n > 0 { parts.append(n == 1 ? usage[p.id]![0] : "\(n) games") }
         // Mac apps set to use it.
@@ -217,9 +220,7 @@ struct ProfilesSidebar: View {
         Button(pad.everywhereID == p.id ? "Deactivate" : "Activate Everywhere") {
             pad.everywhereID = pad.everywhereID == p.id ? nil : p.id; if pad.everywhereID != nil { pad.enabled = true }
         }
-        Button(pad.profileID == p.id && pad.on ? "Stop Using on the Mac" : "Use on the Mac") {
-            if pad.profileID == p.id && pad.on { pad.on = false } else { pad.profileID = p.id; pad.on = true }
-        }
+        Menu("Use on the Mac") { UseOnMacItems(profile: p) }
         Button(p.id == padDefault ? "Stop Using as Default" : "Set as Default for All Games") { ProfileActions.setDefault(p.id == padDefault ? nil : p, model: model) }
         Divider()
         Button("Edit") { model.profileSelection = "pad:" + p.id }
@@ -645,8 +646,8 @@ struct PadProfilePage: View {
         .help("Use this profile in every app and game, until you stop it — for streaming, or trying it anywhere.")
     }
     var macButton: some View {
-        Button(pad.profileID == profile.id && pad.on ? "Used on the Mac" : "Use on the Mac") { pad.profileID = profile.id; pad.on = true }
-            .disabled(pad.profileID == profile.id && pad.on).fixedSize()
+        Menu(UseOnMacItems.inUse(profile.id) ? "Used on the Mac" : "Use on the Mac") { UseOnMacItems(profile: profile) }
+            .fixedSize().help("Use this profile on the Mac: for every controller, or only on one of them")
     }
     @ViewBuilder var shareItems: some View {
         Button("Copy to Clipboard") { ProfileActions.copy(profile, model: model) }
@@ -681,8 +682,7 @@ struct PadProfilePage: View {
                 pad.everywhereID = pad.everywhereID == profile.id ? nil : profile.id
                 if pad.everywhereID != nil { pad.enabled = true }
             }
-            Button(pad.profileID == profile.id && pad.on ? "Used on the Mac" : "Use on the Mac") { pad.profileID = profile.id; pad.on = true }
-                .disabled(pad.profileID == profile.id && pad.on)
+            Menu("Use on the Mac") { UseOnMacItems(profile: profile) }
         } label: { Text("Use") }
         .fixedSize()
         .help("Use this profile everywhere (every app and game, until you stop it) or on the Mac.")
@@ -905,4 +905,49 @@ private final class FooterMenu: NSObject {
         menu.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
         withExtendedLifetime(target) {}
     }
+}
+
+/// "Use on the Mac" for a profile: as the Mac's profile, or on one connected controller as its own profile
+/// (GitHub issue 22). The Mac's profile is only used by a controller with no profile of its own, so choosing it
+/// alone looked as if it did nothing while the controller in use had one; the menu names each controller instead,
+/// says which ones keep their own profile, and turns on what a controller's choice needs to apply.
+struct UseOnMacItems: View {
+    let profile: PadProfiles.Profile
+    @ObservedObject private var pad = DesktopPad.shared
+    @ObservedObject private var devices = ControllerDevices.shared
+    @ObservedObject private var seats = MacControllerSeats.shared
+
+    static func pads() -> [ControllerDevices.Connected] { ControllerDevices.shared.connected.filter { $0.kind == .gamepad } }
+    /// Whether the profile is used on the Mac in any of the ways this menu sets.
+    static func inUse(_ id: String) -> Bool {
+        let pad = DesktopPad.shared, devices = ControllerDevices.shared
+        return pad.on && (pad.profileID == id || pads().contains { devices.ownProfile($0) == id })
+    }
+
+    var body: some View {
+        let pads = Self.pads()
+        let profiles = Dictionary(PadProfiles.profiles().map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a })
+        Toggle("As the Mac's Profile", isOn: Binding(get: { pad.on && pad.profileID == profile.id }, set: { on in
+            if on { pad.profileID = profile.id; pad.on = true; pad.enabled = true } else { pad.on = false }
+        }))
+        // Player 1's controllers with a profile of their own keep it; the others aren't player 1 on the Mac.
+        let keeping = pads.filter { c in devices.ownProfile(c).map { $0 != profile.id } ?? false }
+        ForEach(keeping) { c in
+            Text("\(name(c)) keeps its own: \(profiles[devices.ownProfile(c) ?? ""] ?? "a profile")")
+        }
+        if !pads.isEmpty { Divider() }
+        ForEach(pads) { c in
+            Toggle("Only on \(name(c)) · Player \(devices.slot(c.key))", isOn: Binding(get: { pad.on && devices.ownProfile(c) == profile.id }, set: { on in
+                if on {
+                    devices.setFallback(c.key, profile.id)
+                    pad.on = true; pad.enabled = true
+                    // A controller on another player runs a profile on the Mac only alongside the others.
+                    if devices.slot(c.key) > 1 { seats.enabled = true }
+                } else {
+                    devices.setFallback(c.key, nil)
+                }
+            }))
+        }
+    }
+    private func name(_ c: ControllerDevices.Connected) -> String { devices.remembered(c.key)?.name ?? c.name }
 }

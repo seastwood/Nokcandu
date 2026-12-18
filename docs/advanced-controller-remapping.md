@@ -155,3 +155,12 @@ every connected controller with an Own profile runs it at once.
 
 A seat's layer change shows its controller's name in the HUD. The Controllers panel says "Own profile · …, at the
 same time" for each. Tests: `PadMacSeatsTests`.
+
+## Keeping controllers apart; Use on the Mac per controller (December 18, 2026)
+
+GitHub issue 22. Input Nokcandu can't put down to a listed controller no longer reaches player 1's profile while
+another controller is kept apart (running its own profile or set to another player), and macOS's copy of a
+controller Nokcandu reads itself is ignored (`GameControllerMatch`, `UnidentifiedInput`). A profile's **Use on the
+Mac** menu offers *As the Mac's Profile* (naming the controllers that keep their own) or *Only on* one connected
+controller, which sets its own profile and turns on what it needs to apply. Details:
+[investigation](investigations/controller-profile-crossover-2026-12-18.md).

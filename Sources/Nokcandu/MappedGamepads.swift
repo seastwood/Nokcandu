@@ -29,6 +29,9 @@ final class MappedGamepads {
 
     /// A native driver's controller changed (nil buttons: it went away).
     func publish(_ source: String, name: String, buttons: Set<PadProfiles.Input>?, axes: [Int: Int]) {
+        // A controller read a new way (or no longer): which controller each source is gets worked out again now,
+        // not at the next 2-second check, so its first presses already reach the right profile.
+        if (buttons == nil) == (native[source] != nil) { ControllerDevices.shared.refreshSoon() }
         if let buttons { native[source] = Native(name: name, buttons: buttons, axes: axes) } else {
             native[source] = nil; motionSources.remove(source)
             // Gone: its fingers lift.
@@ -118,6 +121,7 @@ final class MappedGamepads {
                 && Self.mapping(info) != nil
         }
         let ids = Set(now.map(\.id))
+        if ids != Set(pads.keys) { ControllerDevices.shared.refreshSoon() }
         for (id, p) in pads where !ids.contains(id) {
             pads[id] = nil
             ControllerLog.add("Controller: \(p.info.name) (mapped) disconnected")

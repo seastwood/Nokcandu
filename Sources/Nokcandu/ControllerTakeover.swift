@@ -246,7 +246,7 @@ final class ControllerTakeover {
         if kind == .ps5 {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { DualSenseEffects.shared.resync() }
         }
-        owned.insert(id)
+        owned.insert(id); ControllerDevices.shared.refreshSoon()
         ownedKinds.formUnion(kind.gameControllerCategories)
         ControllerLog.add("Controller takeover: \(kind.name) (\(bluetooth ? "Bluetooth" : "USB")) taken from macOS")
         if let note = Self.steamInputNote(for: [kind]), !steamNoteLogged { steamNoteLogged = true; ControllerLog.add("Controller takeover: \(note)") }
@@ -318,7 +318,7 @@ final class ControllerTakeover {
         }
         IOHIDDeviceRegisterInputReportCallback(p.device, p.buffer, 0, nil, nil)
         p.buffer.deallocate()
-        owned.remove(id)
+        owned.remove(id); ControllerDevices.shared.refreshSoon()
         ownedKinds = Set(pads.values.flatMap(\.decoder.kind.gameControllerCategories))
         rumbleEnds[id] = nil
         MappedGamepads.shared.publish("owned:\(id)", name: "", buttons: nil, axes: [:])

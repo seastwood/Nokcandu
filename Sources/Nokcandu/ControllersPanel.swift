@@ -36,9 +36,15 @@ struct ControllersPanel: View {
                     }
                     .padding(.top, 6)
                     .help("For two controllers in one app (two people, or one in each hand): each sends its own profile's keys and mouse, and connecting, disconnecting or changing one never affects another. Applies in Mac apps where a controller's own profile is used — not in a game, a stream, Everywhere, or an app with a profile of its own chosen in Settings. A controller in Player 2's slot or later runs its own profile too; a Mac game still gets that controller as itself as well. A Steam Controller read by Nokcandu directly isn't included. Only the controller in use can present itself as another controller.")
-                    if seats.enabled, !pad.on {
-                        Label("Turn on “Use a controller profile on the Mac” for controllers' own profiles to apply.", systemImage: "info.circle")
-                            .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    // Own profiles chosen below don't apply on the Mac until it uses controller profiles: say so where
+                    // they're chosen, with the switch at hand (GitHub issue 22).
+                    if pad.enabled, !pad.on, seats.enabled || devices.connected.contains(where: { devices.ownProfile($0) != nil }) {
+                        HStack(alignment: .firstTextBaseline) {
+                            Label("Own profiles aren’t used while “Use a controller profile on the Mac” is off.", systemImage: "info.circle")
+                                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                            Spacer(minLength: 8)
+                            Button("Use on the Mac") { pad.on = true }.controlSize(.small)
+                        }
                     }
                 }
                 .padding(.vertical, 2)

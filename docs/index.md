@@ -62,6 +62,7 @@ Dated investigations and handoff notes. Each is a point-in-time snapshot: where 
 
 | Date | Investigation | Summary |
 | --- | --- | --- |
+| 2026-12-18 | [One controller typing another's profile; Use on the Mac](investigations/controller-profile-crossover-2026-12-18.md) | GitHub issue 22: unknown and taken-copy controller input kept out of player 1's profile, kind/elimination matching, per-controller Use on the Mac |
 | 2026-11-20 | [ARM64 engine: state of things and plan](investigations/arm64-engine-2026-11-20.md) | Running games on an ARM64 Wine engine: current state and plan |
 | 2026-11-19 | [Moonlight PC 6.2.0 review](investigations/moonlight-qt-6.2.0-review-2026-11-19.md) | Upstream core loss-recovery fixes, extended keys, HDR metadata, full-range default, DualSense adaptive triggers, client ID, ⌃⌥⇧K, what was left out and why |
 | 2026-11-19 | [Metal renderer and latency](investigations/metal-renderer-2026-11-19.md) | Why Metal, what was ported from Moonlight, V-sync off, newest-frame drawing, fallback, decode-to-screen measurement and how to compare renderers |
