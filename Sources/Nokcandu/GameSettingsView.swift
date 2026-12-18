@@ -366,7 +366,7 @@ struct RecipeSettingsSection: View {
                 }
                 HStack { Button("Add Variable") { rows.append(.init(key: "", value: "")) }; Spacer() }
                 Text("These override the recipe's variables. Microphone access remains controlled by the Microphone switch.").font(.caption).foregroundStyle(.secondary)
-            }
+            }.disclosureGroupStyle(WholeRowDisclosureStyle())
             HStack {
                 Button("Save Changes") { save() }.buttonStyle(.borderedProminent)
                     .disabled(saving || !dirty || rows.contains { !$0.key.isEmpty && !CustomGames.isValidEnvName($0.key) })

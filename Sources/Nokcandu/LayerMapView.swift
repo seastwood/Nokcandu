@@ -78,13 +78,13 @@ struct LayerMapView: View {
         let on = i == selection
         return Button { selection = i } label: {
             HStack(spacing: 5) {
-                Circle().fill(colors[i]).frame(width: 8, height: 8)
+                Circle().fill(colors[i]).overlay(Circle().stroke(colors[i].layerEdge, lineWidth: 1)).frame(width: 8, height: 8)
                 Text(i == 0 ? "Base" : names[i]).lineLimit(1)
             }
             .padding(.horizontal, 10).padding(.vertical, 4)
             .frame(maxWidth: .infinity)
             .background(RoundedRectangle(cornerRadius: 6).fill(on ? colors[i].opacity(0.28) : Color.primary.opacity(0.05)))
-            .overlay(RoundedRectangle(cornerRadius: 6).stroke(on ? colors[i] : .clear, lineWidth: 1.5))
+            .overlay(RoundedRectangle(cornerRadius: 6).layerStroke(on ? colors[i] : .clear, lineWidth: 1.5, edged: on))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -105,7 +105,10 @@ struct LayerMapView: View {
         let top = min(a.y, b.y) - height
         let c1 = CGPoint(x: a.x, y: top), c2 = CGPoint(x: b.x, y: top)
         var path = Path(); path.move(to: a); path.addCurve(to: b, control1: c1, control2: c2)
-        ctx.stroke(path, with: .linearGradient(Gradient(colors: [colorA.opacity(0.9), colorB.opacity(0.9)]), startPoint: a, endPoint: b), style: StrokeStyle(lineWidth: 1.5, dash: line.toggle ? [] : [4, 3]))
+        let dash: [CGFloat] = line.toggle ? [] : [4, 3]
+        // Layer colours as chosen, edged where one alone wouldn't show (a black layer in Dark Mode).
+        ctx.stroke(path, with: .linearGradient(Gradient(colors: [colorA.layerEdge, colorB.layerEdge]), startPoint: a, endPoint: b), style: StrokeStyle(lineWidth: 3.5, dash: dash))
+        ctx.stroke(path, with: .linearGradient(Gradient(colors: [colorA.opacity(0.9), colorB.opacity(0.9)]), startPoint: a, endPoint: b), style: StrokeStyle(lineWidth: 1.5, dash: dash))
         // Arrowheads point down into the tab, the way the curve meets it.
         func head(at p: CGPoint, _ color: Color) {
             var h = Path()
@@ -113,6 +116,7 @@ struct LayerMapView: View {
             h.addLine(to: CGPoint(x: p.x - 4, y: p.y - 6))
             h.addLine(to: CGPoint(x: p.x + 4, y: p.y - 6))
             h.closeSubpath()
+            ctx.stroke(h, with: .color(color.layerEdge), lineWidth: 1)
             ctx.fill(h, with: .color(color))
         }
         if line.toB { head(at: b, colorB) }

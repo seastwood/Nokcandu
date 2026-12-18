@@ -10,11 +10,17 @@ extension ControllerProfileEditor {
     /// Colours for layers that haven't been given one, by position: Base blue, then distinct hues.
     static let layerPalette = ["#3478F6", "#FF8C1A", "#34C759", "#AF52DE", "#FF375F", "#30B0C7", "#FFCC00", "#A2845E"]
 
-    /// A layer's colour: its own (also the controller's light) or the palette's for its position.
+    /// A layer's colour as set: its own (also the controller's light) or the palette's for its position. Shapes are
+    /// drawn in it as it is (a black layer's outlines and pressed buttons are black); text in it uses `.layerText`
+    /// and outlines `layerStroke`, which keep them readable in either appearance.
     func layerColor(_ i: Int) -> Color {
+        let rgb = layerRGB(i)
+        return Color(.sRGB, red: rgb.r, green: rgb.g, blue: rgb.b)
+    }
+    private func layerRGB(_ i: Int) -> LayerInk.RGB {
         let hex = profile.layers.indices.contains(i) ? profile.layers[i].color : nil
         let rgb = PadFeedback.rgb(hex ?? Self.layerPalette[i % Self.layerPalette.count]) ?? (0.2, 0.47, 0.96)
-        return Color(red: Double(rgb.0), green: Double(rgb.1), blue: Double(rgb.2))
+        return (Double(rgb.0), Double(rgb.1), Double(rgb.2))
     }
     func indexOfLayer(named name: String) -> Int? {
         profile.layers.indices.first { $0 > 0 && profile.layers[$0].name.caseInsensitiveCompare(name) == .orderedSame }
@@ -44,27 +50,50 @@ extension ControllerProfileEditor {
 
     // MARK: Layer tabs
 
-    /// The layers as coloured tabs (a segmented control can't show colours).
+    /// The layers as a segmented bar, each with its colour as a dot (AppKit's segmented control can't show colours).
+    /// It hugs its names instead of stretching across the pane, and the selected layer is a raised segment rather
+    /// than a full-width block of its colour.
     var layerTabs: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: 2) {
             ForEach(profile.layers.indices, id: \.self) { i in
                 let on = i == layerIndex
                 Button { layerIndex = i } label: {
-                    HStack(spacing: 5) {
+                    HStack(spacing: 6) {
                         Circle().fill(layerColor(i)).frame(width: 8, height: 8)
-                        Text(i == 0 ? "Base" : profile.layers[i].name).lineLimit(1)
+                            .overlay(Circle().stroke(Color.primary.opacity(0.25), lineWidth: 0.5))
+                            .overlay(Circle().stroke(layerColor(i).layerEdge, lineWidth: 1))
+                        // Always as wide as its semibold (selected) form: otherwise the bar's width changes with
+                        // the layer shown, which could wrap the tools onto a second row and move the picture down.
+                        let name = i == 0 ? "Base" : profile.layers[i].name
+                        Text(name).lineLimit(1).fontWeight(.semibold).hidden()
+                            .overlay {
+                                Text(name).lineLimit(1)
+                                    .fontWeight(on ? .semibold : .regular)
+                                    .foregroundStyle(on ? .primary : .secondary)
+                            }
                     }
-                    .padding(.horizontal, 10).padding(.vertical, 4)
-                    .frame(maxWidth: .infinity)
-                    .background(RoundedRectangle(cornerRadius: 6).fill(on ? layerColor(i).opacity(0.28) : Color.primary.opacity(0.05)))
-                    .overlay(RoundedRectangle(cornerRadius: 6).stroke(on ? layerColor(i) : .clear, lineWidth: 1.5))
+                    .padding(.horizontal, 10).padding(.vertical, 3)
+                    .background {
+                        if on {
+                            RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Self.raisedSegment)
+                                .shadow(color: .black.opacity(0.18), radius: 0.8, y: 0.5)
+                        }
+                    }
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .help(i == 0 ? "The base layer" : "Edit the \(profile.layers[i].name) layer")
+                .accessibilityAddTraits(on ? .isSelected : [])
             }
         }
+        .padding(2)
+        .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color.primary.opacity(0.07)))
+        .fixedSize()
     }
+    /// The selected segment, as macOS draws one: white in Light Mode, a lighter grey in Dark Mode.
+    static let raisedSegment = Color(nsColor: NSColor(name: nil) { a in
+        a.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? NSColor(white: 0.38, alpha: 1) : .white
+    })
 
     /// The colour of the layer being edited (it is also the controller's light on DualSense and DualShock 4).
     var layerColorPicker: some View {
@@ -299,7 +328,7 @@ struct AssignBar: View {
             if assign.on {
                 HStack(spacing: 8) {
                     if let w = assign.waiting {
-                        Text("\(title(w)): press a key or mouse button…").font(.callout.weight(.medium)).foregroundStyle(tint)
+                        Text("\(title(w)): press a key or mouse button…").font(.callout.weight(.medium)).foregroundStyle(tint.layerText)
                         Button("Left Click") { assign.assignLeftClick() }.controlSize(.small)
                         Button("Cancel") { assign.cancel() }.controlSize(.small)
                     } else {
@@ -310,6 +339,54 @@ struct AssignBar: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(RoundedRectangle(cornerRadius: 8).fill(tint.opacity(0.12)))
             }
+        }
+    }
+}
+
+extension Color {
+    /// This (layer) colour for text: lightened or darkened only as far as needed to read on the current appearance's
+    /// background (`LayerInk.readable`), e.g. a black layer's mapping text is grey in Dark Mode.
+    var layerText: Color { layerResolved { LayerInk.readable($0, dark: $1) } }
+    /// The thin edge that keeps a shape in this colour visible where the colour alone wouldn't stand out from the
+    /// background (`LayerInk.edge`); clear where it does.
+    var layerEdge: Color { layerResolved { LayerInk.edge($0, dark: $1) } }
+
+    private func layerResolved(_ make: @escaping (LayerInk.RGB, Bool) -> LayerInk.RGB?) -> Color {
+        let base = NSColor(self)
+        return Color(nsColor: NSColor(name: nil) { appearance in
+            let dark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+            var out = NSColor.clear
+            appearance.performAsCurrentDrawingAppearance {
+                guard let c = base.usingColorSpace(.sRGB),
+                      let r = make((Double(c.redComponent), Double(c.greenComponent), Double(c.blueComponent)), dark) else { return }
+                out = NSColor(srgbRed: r.r, green: r.g, blue: r.b, alpha: c.alphaComponent)
+            }
+            return out
+        })
+    }
+    /// Black or white text for a solid fill of this colour, worked out in the appearance it's drawn in.
+    var inkOnFill: Color {
+        let fill = NSColor(self)
+        return Color(nsColor: NSColor(name: nil) { appearance in
+            var black = false
+            appearance.performAsCurrentDrawingAppearance {
+                if let c = fill.usingColorSpace(.sRGB) {
+                    black = LayerInk.inkIsBlack(on: (Double(c.redComponent), Double(c.greenComponent), Double(c.blueComponent)))
+                }
+            }
+            return black ? .black : .white
+        })
+    }
+}
+
+extension Shape {
+    /// An outline in a layer colour as chosen, with its readable edge either side where the colour alone wouldn't
+    /// show (a black layer's selection outline in Dark Mode). `edged: false` draws a plain stroke, for the
+    /// unselected grey outlines that share the same call.
+    func layerStroke(_ color: Color, lineWidth: CGFloat, edged: Bool = true) -> some View {
+        ZStack {
+            if edged { stroke(color.layerEdge, lineWidth: lineWidth + 2) }
+            stroke(color, lineWidth: lineWidth)
         }
     }
 }

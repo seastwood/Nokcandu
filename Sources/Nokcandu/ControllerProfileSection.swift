@@ -120,7 +120,7 @@ struct ControllerProfileSection: View {
                 SettingNote("A controller given a profile here uses it in \(game.name) instead of the game's profile; press a button on another controller to switch to its profile. Players and names are in Profiles → Controllers.")
             } label: {
                 Text("Per controller" + (controllerChoices.isEmpty ? "" : " (\(controllerChoices.count) set)")).font(.callout)
-            }
+            }.disclosureGroupStyle(WholeRowDisclosureStyle())
         }
     }
     func setChoice(_ id: String?, for key: String) {

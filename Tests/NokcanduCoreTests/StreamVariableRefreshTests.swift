@@ -30,6 +30,22 @@ final class StreamVariableRefreshTests: XCTestCase {
         r.setSync(vsync: false, variableRefresh: false)
         XCTAssertFalse(r.variableRefresh); XCTAssertFalse(r.layer.displaySyncEnabled, "back to V-sync off, as before")
     }
+
+    func testVariableRefreshPresentsForAtLeastTheShortestRefresh() {
+        XCTAssertEqual(StreamMetalRenderer.minimumPresentDuration(variableRefresh: true, shortestRefresh: 1.0 / 120)!, 1.0 / 120, accuracy: 1e-9)
+        XCTAssertNil(StreamMetalRenderer.minimumPresentDuration(variableRefresh: false, shortestRefresh: 1.0 / 120), "V-sync on or off: plain present, as before")
+        XCTAssertNil(StreamMetalRenderer.minimumPresentDuration(variableRefresh: true, shortestRefresh: 0), "interval unknown")
+        XCTAssertNil(StreamMetalRenderer.minimumPresentDuration(variableRefresh: true, shortestRefresh: .infinity))
+        XCTAssertNil(StreamMetalRenderer.minimumPresentDuration(variableRefresh: true, shortestRefresh: 0.5), "implausible")
+    }
+
+    func testFresherVsyncFrameRateIsTwiceTheDisplay() {
+        XCTAssertEqual(StreamProfile.fresherVsyncFrameRate(streamFPS: 60, displayHz: 60), 120, "60 Hz MacBook Air")
+        XCTAssertEqual(StreamProfile.fresherVsyncFrameRate(streamFPS: 30, displayHz: nil), 120, "unknown display: 60 Hz")
+        XCTAssertNil(StreamProfile.fresherVsyncFrameRate(streamFPS: 120, displayHz: 60), "already faster than the display")
+        XCTAssertEqual(StreamProfile.fresherVsyncFrameRate(streamFPS: 120, displayHz: 120), 240)
+        XCTAssertNil(StreamProfile.fresherVsyncFrameRate(streamFPS: 144, displayHz: 144), "288 fps is past the list")
+    }
 }
 
 final class StreamEstimatedTotalTests: XCTestCase {

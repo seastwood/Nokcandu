@@ -441,6 +441,7 @@ import Metal
         if streamView.videoLayer !== r.layer { streamView.videoLayer = r.layer }
         refreshStatsPicture()
         if let hz = window?.screen?.maximumFramesPerSecond { connection.video.metalRenderer?.setRefreshRate(Float(hz)) }
+        connection.video.metalRenderer?.setMinimumRefreshInterval(vrr ? window?.screen?.minimumRefreshInterval ?? 0 : 0)
         connection.video.metalRenderer?.upscaling = profile.video.upscaling
         connection.video.setScaling(profile.video.scaling)
         applyFrameGeneration()

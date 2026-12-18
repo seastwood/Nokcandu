@@ -636,12 +636,6 @@ struct PadProfilePage: View {
     func toggleDefault() { ProfileActions.setDefault(isDefault ? nil : profile, model: model) }
     func remove() { ProfileActions.delete(profile, model: model); model.profileSelection = "mac" }
 
-    var usage: some View {
-        Text(users.isEmpty ? "Not used by any game yet. Choose it on a game's Controls tab, set it as the default, or use it on the Mac."
-                           : "Used by " + ListFormatter.localizedString(byJoining: users) + ".")
-            .font(.callout).foregroundStyle(.secondary).lineLimit(2)
-            .frame(minWidth: 200, alignment: .leading)
-    }
     var everywhereButton: some View {
         Button(pad.everywhereID == profile.id ? "Stop Using Everywhere" : "Use Everywhere") {
             pad.everywhereID = pad.everywhereID == profile.id ? nil : profile.id
@@ -672,40 +666,50 @@ struct PadProfilePage: View {
         .accessibilityLabel("More profile actions")
     }
 
+    /// Where the profile is used, short enough for one line under its name; the full sentence is its tooltip.
+    var usageLine: String {
+        users.isEmpty ? "Not used by any game yet" : "Used by " + ListFormatter.localizedString(byJoining: users)
+    }
+    var usageHelp: String {
+        users.isEmpty ? "Not used by any game yet. Choose it on a game's Controls tab, set it as the default, or use it on the Mac."
+                      : "Used by " + ListFormatter.localizedString(byJoining: users) + "."
+    }
+    /// Use Everywhere and Use on the Mac in one menu, for a narrow window.
+    var useMenu: some View {
+        Menu {
+            Button(pad.everywhereID == profile.id ? "Stop Using Everywhere" : "Use Everywhere") {
+                pad.everywhereID = pad.everywhereID == profile.id ? nil : profile.id
+                if pad.everywhereID != nil { pad.enabled = true }
+            }
+            Button(pad.profileID == profile.id && pad.on ? "Used on the Mac" : "Use on the Mac") { pad.profileID = profile.id; pad.on = true }
+                .disabled(pad.profileID == profile.id && pad.on)
+        } label: { Text("Use") }
+        .fixedSize()
+        .help("Use this profile everywhere (every app and game, until you stop it) or on the Mac.")
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            // Everything on one line while it fits; otherwise the less-used actions fold into a menu.
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 10) {
-                    usage
-                    Spacer(minLength: 8)
-                    everywhereButton; macButton
-                    Button("Duplicate") { ProfileActions.duplicate(profile, model: model) }
-                        .help("A copy to change for another game, leaving this one as it is.")
-                    Menu("Share") { shareItems }
-                        .fixedSize()
-                        .help("Send this profile to someone: they add it with New Controller Profile → Import.")
-                    Button(isDefault ? "Stop Using as Default" : "Set as Default") { toggleDefault() }
-                    Button(role: .destructive) { remove() } label: { Image(systemName: "trash") }
-                        .help("Delete this profile")
-                }
-                HStack(spacing: 10) {
-                    usage
-                    Spacer(minLength: 8)
-                    everywhereButton; macButton; moreMenu
-                }
-                VStack(alignment: .leading, spacing: 8) {
-                    usage
-                    HStack(spacing: 10) { everywhereButton; macButton; moreMenu; Spacer(minLength: 0) }
-                }
-            }
-            .padding(.horizontal, 16).padding(.top, 12)
-            ControllerProfileEditor(profile: profile, own: false, gameName: "", all: PadProfiles.profiles(), embedded: true) { p in
-                do {
-                    try PadProfiles.store(p, environments: KeyRemap.environments(model.games), shared: KeyRemap.sharedFolders(model.games))
-                    NotificationCenter.default.post(name: .padProfilesChanged, object: nil)
-                } catch { model.fail(error) }
-            }
+        // The page's usage line and actions share the editor's header (title, actions, then the editor's controls),
+        // so a narrow window doesn't stack a separate actions row above it.
+        ControllerProfileEditor(profile: profile, own: false, gameName: "", all: PadProfiles.profiles(), embedded: true,
+                                page: .init(subtitle: usageLine, subtitleHelp: usageHelp,
+                                            full: AnyView(HStack(spacing: 10) {
+                                                everywhereButton; macButton
+                                                Button("Duplicate") { ProfileActions.duplicate(profile, model: model) }
+                                                    .fixedSize().help("A copy to change for another game, leaving this one as it is.")
+                                                Menu("Share") { shareItems }
+                                                    .fixedSize()
+                                                    .help("Send this profile to someone: they add it with New Controller Profile → Import.")
+                                                Button(isDefault ? "Stop Using as Default" : "Set as Default") { toggleDefault() }.fixedSize()
+                                                Button(role: .destructive) { remove() } label: { Image(systemName: "trash") }
+                                                    .help("Delete this profile")
+                                            }),
+                                            medium: AnyView(HStack(spacing: 10) { everywhereButton; macButton; moreMenu }),
+                                            compact: AnyView(HStack(spacing: 8) { useMenu; moreMenu }))) { p in
+            do {
+                try PadProfiles.store(p, environments: KeyRemap.environments(model.games), shared: KeyRemap.sharedFolders(model.games))
+                NotificationCenter.default.post(name: .padProfilesChanged, object: nil)
+            } catch { model.fail(error) }
         }
     }
 }

@@ -500,7 +500,7 @@ struct StreamProfileEditor: View {
                     SettingNote("For the lowest latency, turn V-sync off: each frame then reaches the screen as soon as it's drawn instead of waiting for the display's next refresh. Any tearing is least visible when the frame rate doesn't match the display's refresh rate exactly.")
                 }
                 variableRefreshRow
-
+                fresherVsyncNote
             }
             StreamScalingRow(video: $profile.video)
             StreamUpscalingRow(video: $profile.video)
@@ -737,6 +737,18 @@ struct StreamProfileEditor: View {
         SettingRow(title: title, info: info) {
             SettledSlider(value: value, in: range, display: { v in unit == "dB" ? String(format: "%+.0f dB", v) : (v == 0 ? "Off" : String(format: "%.0f%%", v * 100)) })
                 .frame(width: 252)
+        }
+    }
+
+    /// V-sync on, with no VRR in use on the stream's display, and the stream no faster than the display: frames
+    /// sent at twice the display's rate reach the screen fresher, still without tearing.
+    @ViewBuilder private var fresherVsyncNote: some View {
+        let screen = StreamDisplays.screen(for: profile.window.display)
+        let hz = screen?.maximumFramesPerSecond
+        let vrrInUse = profile.video.vrr == true && screen.flatMap(StreamDisplays.variableRefresh) != nil
+        if profile.video.vsync, !vrrInUse, let fps = StreamProfile.fresherVsyncFrameRate(streamFPS: profile.video.fps, displayHz: hz) {
+            SettingNote("To keep V-sync on with fresher frames, stream at \(fps) fps. At each of the display's \(hz ?? 60) refreshes, the newest frame is drawn: sent at \(fps) fps, it's on average about \(Int((250.0 / Double(hz ?? 60)).rounded())) ms newer than at \(profile.video.fps) fps, with no tearing. It takes more bitrate and host GPU time.")
+            Button("Use \(fps) fps") { profile.video.fps = fps; customFPS = false }
         }
     }
 

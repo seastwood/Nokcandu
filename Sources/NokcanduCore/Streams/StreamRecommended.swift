@@ -39,6 +39,17 @@ extension StreamProfile {
         return frameRates.last(where: { $0 <= display }) ?? 120
     }
 
+    /// V-sync on without VRR: the newest decoded frame is drawn just before each refresh (CAMetalDisplayLink), so a
+    /// stream at or below the display's rate shows a frame that has waited about half a refresh on average (8 ms
+    /// at 60 Hz). Sent at twice the rate, the newest frame is on average a quarter of a refresh old: about 4 ms
+    /// fresher at 60 Hz, still without tearing, for more bitrate and host GPU time. The suggested rate, or nil when
+    /// the stream is already faster than the display or twice the display's rate is past 240 fps.
+    public static func fresherVsyncFrameRate(streamFPS: Int, displayHz: Int?) -> Int? {
+        let hz = displayHz ?? 60
+        guard hz > 0, streamFPS <= hz, 2 * hz <= frameRates.last ?? 240 else { return nil }
+        return frameRates.first(where: { $0 >= 2 * hz })
+    }
+
     public func usesRecommendedPicture(hostCodecModes: Int = 0, displayFPS: Int? = nil) -> Bool {
         var r = self
         r.applyRecommendedPicture(hostCodecModes: hostCodecModes, displayFPS: displayFPS)

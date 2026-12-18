@@ -1,5 +1,155 @@
 # Engineering learnings
 
+## Profile editor: one settings panel that docks or floats, picture size limits, a controller that stays put, a two-line header, a whole scroll bar (December 18)
+
+Scope: the controller profile editor (Controls tab page and the game sheet), both mapping views, every family.
+Shared layout code only; no profile data changes.
+Reports: (1) the picture's scroll bar looked cut off; (2) going from docked settings to the narrow slide-over was
+abrupt (the picture shrank to about 500 pt, then jumped to the full width while the settings vanished), and a very
+large picture had small controls; (3) the header took five lines on a narrow window; (4) switching layers moved or
+resized the controller.
+Causes (verified in offscreen renders, `-AppleShowScrollBars Always`):
+- (1) The scroll content was exactly the pane's width. An always-shown scroll bar takes 15 pt out of the scroll
+  view, so the content overflowed: the picture shifted left (its left edge clipped) and half the scroll bar went
+  under the settings column. The overlay scroll bars used in the mapping check's earlier renders hid this.
+- (2) Two separate layouts switched at 880 pt, and the slide-over started closed. The controls' scale stopped at
+  100% while the body grew to 760/1,100 pt.
+- (4) The schematic sized its columns to the longest mapping in the layer shown, and the picture took the rest. Rows
+  above the picture came and went with the layer (a layer's routing row) and the selection (per-control routing rows).
+  The PlayStation touchpad column's height also changed with the zones a layer maps.
+Changes: one panel at the right edge, docked while the picture keeps `pictureMinimum` (540 pt), floating with a
+shadow below that (same place, same width; the picture keeps 540 pt underneath); one width preference
+(`mappingInspectorWidth`) and one hidden preference (`mappingInspectorHidden`), with a per-editor override so an
+editor opening too narrow starts with the picture alone. The compact picture is capped at 600 pt, the schematic's
+controller at 580 pt; controls grow at half the body's rate above a 420 pt body, to 125%. The schematic's controller
+size comes from the width alone (fallback search only when no clean drawing fits). Layer routing is a toolbar button
+in the layer tools; per-control routing is at the top of the control's settings. The page's actions moved into the
+editor's header with three sizes (`ControllerProfileEditor.PageHeader`); Labels, Show and Builds On fold into a menu
+when narrow. Scroll content is narrower than the pane by the scroll bar's room and left-aligned; the scroll bar
+starts below the header's shadow.
+Unsuccessful comparison: controls fully proportional to the body (scale = body / 420 up to 1.32) failed the mapping
+check (Nintendo compact at 524 pt: no room for Y's caption), because captions keep a fixed readable size.
+Evidence: `build-app.sh --test`: 1,241 tests, UI check and mapping check pass. The mapping check now fails if the
+schematic's controller moves or resizes between two layers' mappings (it caught the touchpad column), and draws
+`editor-1280-scrolling.png`. Renders at 1280, 860, 760, 520 pt were reviewed.
+Fresh install and migration: none needed. `mappingPanelWidth` is no longer read; older builds still read it.
+Undo: revert the change.
+Status: not yet checked on screen (live resize across 540 pt + panel width, the animation, the narrow header menus).
+
+## Profile editor: the narrow-window settings panel loses its stray line, resizes, and closes on a click beside it (December 17)
+
+Superseded December 18 (entry above): the separate panel and `mappingPanelWidth` are gone; the Divider lesson stands.
+
+Scope: the controller profile editor below 880 pt (Controls tab and its window), both mapping views, every family.
+Report: the slide-over settings panel showed a horizontal line across its middle, could not be resized, and only
+closed with × or Esc.
+Cause (verified): the panel's left edge was `.overlay(alignment: .leading) { Divider() }`. A `Divider` outside an
+HStack/VStack is horizontal, so it drew a full-width line through the panel's vertical centre instead of an edge. This
+is the "faint line across the panel's form" noted below, which was wrongly put down to the offscreen renderer.
+Change: the panel's left edge is now a `PaneSplitHandle` inside an HStack (a real vertical edge, drag to resize,
+double-click for the automatic width). The width is saved as `mappingPanelWidth` (`panelWidth`: 300 pt up to the editor
+width minus 48 pt, so some picture always stays visible beside it), separate from the wide window's
+`mappingInspectorWidth`. Clicking the picture's empty space or the drawn controller body closes the panel
+(`closeSettingsPanel`, a tap on the picture row and on the scroll content's background); controls and mappings are
+buttons and still take their own clicks, so they select and keep it open.
+Evidence: build, 1,241 tests, UI check and mapping check pass; `editor-760-settings-panel.png` no longer shows the line.
+Not yet checked by eye: drag cursor at the panel edge, and closing by clicking beside the controller.
+No migration (new preference starts at automatic). Undo: revert the change; older builds ignore `mappingPanelWidth`.
+
+## Profile editor: settings slide over the picture on a narrow window; split, layer bar, tools and test reworked (December 17)
+
+Partly superseded December 18 (entry above): no 880 pt switch, and routing rows no longer sit above the picture.
+
+Scope: the controller profile editor (Controls tab and its window), both mapping views, every controller family.
+Report: on a narrow window the picture and its settings were stacked as two short scrolling panes, one above the other.
+Change: below `sideBySideMinimum` (880 pt) the picture takes the whole editor and the settings are a panel that
+slides over it from the right (`settingsPanel`): it opens when a control or mapping is clicked (`revealingSelection`,
+so clicking the already-selected control opens it too), and closes with its × button or Esc. Pressing controller
+buttons (the live test, Assign by pressing) never opens it. On a wide window the settings stay a column beside the
+picture; the toolbar's sidebar button (⌥⌘I) hides or shows it in both layouts (`mappingInspectorHidden`, remembered on a
+wide window; a click on a control shows it again). Also:
+- The divider between picture and settings is draggable (`PaneSplitHandle`); the width is saved as
+  `mappingInspectorWidth` (340–720 pt, always leaving the picture 480 pt), and a double-click returns to the automatic
+  34% width.
+- Layer tabs are a segmented bar sized to their names, each with its colour as a dot, the selected one raised; the
+  full-width tinted bar is gone.
+- The layer tools (colour, layer map, add, the layer menu with Import Layer, Quick Setup, Add Device) are icon buttons in
+  one strip beside the tabs, below them when there's no room (`ViewThatFits`). Device chips show only once the
+  profile has a device or headphones.
+- Controller input, Emulated controller, Routing and Local co-op sit in a folded "Input & Routing" section whose title
+  reads what they're set to (`mappingProfileSettingsShown`, folded by default), so the picture starts near the top.
+  Per-control routing rows ("Choose for each control") stay visible outside it.
+- The live test is a strip pinned below the picture pane, folding to one line that still names the controller and
+  what the game is getting (`mappingTestFolded`, `PadTestSummary`). `tester.family` is now also set by the editor,
+  because the test view isn't there while folded.
+Evidence: build, 1,239 tests, UI check and mapping check pass; the mapping check draws the narrow editor with the
+panel open (`editor-760-settings-panel.png`), and the pictures were reviewed. Offscreen drawing showed a faint line
+across the panel; superseded: it was a horizontal `Divider` in the panel's edge overlay (see the entry above). No migration: the new preferences start at their defaults and no
+profile data changes. Undo: revert the change (the four preference keys are ignored by older builds).
+Status: not yet checked by eye in the running app (drag cursor, slide animation, Esc).
+
+## Profile editor: the picture takes the spare width, and the panes lose their box (December 17)
+
+Partly superseded December 18 (entry above): the picture is now capped at 600 pt (compact) / 580 pt (schematic controller).
+
+Scope: the controller profile editor (Controls tab and its window), both mapping views, every controller family.
+Report: on a wide window there was unused room to the right of the mapping picture, and the picture's rounded box
+looked odd. It ended above the window's bottom edge, with its scroll bar inside the corner. Cause: the picture pane
+was capped at 560 pt (compact) or 860 pt (schematic), and the settings form took all the remaining width.
+Change: `ControllerProfileEditor.inspectorWidth` gives the settings 34% of the width, kept between 380 and 480 pt,
+and the picture pane gets the rest. The picture is drawn up to `widestCompact` (760) or `widestSchematic` (1,100)
+and centred beyond that. The source rows above it keep their menus within 560 pt. The picture pane has no rounded
+box: the embedded editor's panes run to the window's right and bottom edges, separated by a `Divider`. Evidence: the
+mapping check now covers compact at 640 and 760 pt and the schematic at 960 and 1,100 pt for every family (all pass),
+and draws the whole editor at 1600 pt. The rendered pictures were reviewed. No migration: nothing saved changes.
+Undo: revert the change. Status: not yet checked by eye in the running app.
+
+## The sidebar can be narrower; its tabs show icons only when names don't fit (December 17)
+
+Scope: the main window's sidebar (Controls, Streams and Games tabs and their lists and footers), every feature set.
+Before: the sidebar's minimum width was 236 pt, set by the space the tab names needed. Change: the minimum is 170 pt
+(`navigationSplitViewColumnWidth` in `LibraryView`). The tabs are `SidebarTabControl`, an `NSSegmentedControl` that shows
+each tab's icon and name while the widest name fits its equal share of the control, and icons only below that. Names
+stay as tooltips and VoiceOver descriptions. `SidebarTabs.sizeThatFits` takes the width SwiftUI offers, so the sidebar's
+width decides. Footer labels (`AlignedIconLabelStyle`) are one line and end in "…" when narrow. AppKit's own width
+with names pads every segment generously (about 290 pt for three tabs, more than the usual 260 pt sidebar). Using it as
+the threshold would have hidden the names at the default width, so the threshold is measured from the icons and the
+names' text instead: names show from a sidebar of about 236 pt, the old minimum. Evidence: `Nokcandu --ui-check`
+now checks the control wide and narrow, that icons alone fit the narrowest sidebar, and that names show at the usual
+width. Offscreen rendering (`cacheDisplay`, cell drawing) produced blank segments on macOS 26, so the change is not yet
+checked by eye. No migration: a saved sidebar width stays as it is. Undo: revert the change.
+
+## Layer colours are drawn readable in the profile editor (December 17)
+
+Scope: the controller profile editor (compact and schematic views, layer tabs, layer map and the assign bar) for every
+controller family. Report: with a layer colour set to black, the inputs could hardly be seen, because mapping text,
+chips and outlines were drawn in the layer colour as set. Change: `LayerInk.readable` (NokcanduCore) moves only the
+lightness, keeping hue and saturation, until the colour reaches 3.5:1 against the editor background in the current
+appearance. `ControllerProfileEditor.layerColor` returns an appearance-following colour built from it. The colour
+picker uses `storedLayerColor`, so the colour as set is what gets saved and what goes to the controller's light. Pressed
+chips get black or white text by fill luminance (`Color.inkOnFill`). The 3.5:1 threshold sits between WCAG's 3:1 and
+4.5:1; it leaves the default palette unchanged in Dark Mode. The in-game overlay is unchanged: its labels already
+choose ink and shadows by luminance. Evidence: `LayerInkTests`, plus mapping-check pictures in both appearances,
+reviewed on a test Mac. No migration and nothing saved. Undo: revert the change. Status: verified in rendered pictures,
+not yet checked by eye in the running app.
+
+## Layer colour shapes keep the chosen colour; folded sections open from their whole row (December 18)
+
+Superseding part of the entry above: drawing everything in the readable colour made a black layer look grey. Now only
+text uses `Color.layerText` (`LayerInk.readable`). Fills, outlines, dots, leader lines and layer-map arcs use the colour
+as chosen, with a thin readable edge only where that colour misses 3.5:1 against the background (`LayerInk.edge`,
+`Shape.layerStroke`). Details and evidence: [controller mapping views](controller-mapping-views.md). Lesson: keep the
+user's colour on shapes for identity and fix readability with an edge; reserve colour adjustment for text.
+
+Folded sections: the profile editor's Input & Routing (and its other folded groups: local co-op, More, zone
+resistance) used the default `DisclosureGroup`, which opens only from the small arrow. They now use
+`WholeRowDisclosureStyle`: the whole title row, including the summary, is a button. The style itself now lights the row
+on hover with a pointing-hand cursor, which also applies to every place that already used it. Also switched to it: a game's
+Per controller section, head-tracking inputs, the input test's event list, Launch Doctor's "What was checked" and a
+game's advanced environment variables. Grouped `Form` sections and sidebar `List` folders keep the system style.
+Nothing saved changes (the folded state keeps its key). Evidence: `build-app.sh --test` (1,242 tests, UI check, mapping
+check). The hover highlight is not yet checked by eye. Undo: revert the change.
+
 ## Stream audio buffer limit is a per-profile setting (December 17)
 
 Scope: Moonlight/Sunshine and PlayStation streams (both play through `StreamAudioPlayer`). Before: at most 60 ms of
@@ -1194,3 +1344,27 @@ The engine used to resolve every button, and each layer's stick, gyro and routin
 - **Schematic routing** (`MappingSchematic`): lines leave straight or with one 45° step, then use 45° tracks beside the controller ordered so none cross. Three things were needed before every family passed at every width: (1) circles/capsules for sticks and buttons instead of their boxes (lines between a stick and a centre button were blocked by box corners); (2) testing a line from where it leaves its control's rim, not its centre (DualSense Options sits next to the touchpad, so every line from its centre "crossed" the touchpad); (3) re-routing a blocked line first (outer lines took the only gap an inner one could use). Measuring the columns' text instead of a fixed 24% of the width gave the picture most of its room back.
 - **Check**: `Nokcandu --mapping-check <folder>`, run by `build-app.sh --test`, draws every family in both views and fails on any rule break. Unit tests: `MappingViewTests`.
 - **Not yet verified**: dark mode, and a real profile with a live controller.
+
+## Profile editor: header band and narrow windows (December 17, 2026)
+
+Partly superseded December 18 (first entry): the header no longer wraps with `FlowRow`; it stays two lines and folds controls into menus. The `.frame(maxWidth: .infinity, alignment: .leading)` lesson stands.
+
+- **Symptom**: on a narrow window the editor slid left (title and layer bar cut off at the left) and the slide-over settings stopped short of the right edge, leaving an empty strip; the settings panel looked detached because the top area had no edge.
+- **Cause (verified)**: the header controls (`fixedSize` pickers, ~750 pt in one row) were wider than the detail pane, and `ViewThatFits` had no option narrower than one row. An oversized child makes its SwiftUI parent overflow on *both* sides (centred), so everything below shifted too.
+- **Fix**: a third `ViewThatFits` option wraps the controls with `FlowRow`, and the editor ends with `.frame(maxWidth: .infinity, alignment: .leading)`, so anything that still can't shrink is cut off at the right only. The top area is a `HeaderBand` (tint, divider, soft shadow) with the panes starting at its edge. `--mapping-check` now also renders `editor-520-settings-panel.png`.
+- **Scope**: the profile editor embedded in the Controls tab (`PadProfilePage`); the sheet editor (game Controls tab) keeps its 1020 pt minimum and plain header. Undo: revert the `HeaderBand`/`FlowRow` change in `ControllerProfileEditor.swift` and `ProfilesTab.swift`. Not yet checked on screen by the user.
+
+## Stream presentation on 60 Hz and VRR displays (December 17, 2026)
+
+- A 13-inch or 15-inch MacBook Air's built-in screen is a fixed 60 Hz panel: no ProMotion, no VRR. VRR only helps on a MacBook Pro or an external Adaptive-Sync display; on the Air the levers are V-sync off (lowest latency, recommended preset) or V-sync on with a stream at twice the display's rate.
+- VRR presents with a minimum duration of the display's shortest refresh interval (moonlight-qt's macOS approach); V-sync on/off paths are unchanged. Unverified on VRR hardware.
+- Porting moonlight-qt's "FSR Frame Smoothing" isn't worthwhile: it's AMD FSR 3 frame interpolation for D3D11/Vulkan only, needs VRR and adds a frame of latency; Apple's `VTLowLatencyFrameInterpolation` already covers frame generation. Its host-timestamp pacing needs Nonary's moonlight-common-c fork.
+- Details and what's still to measure: docs/streams.md (Variable refresh section).
+
+## Profile editor: the controller moved between layers (December 18, 2026)
+
+- **Symptom**: switching layers, or editing mappings, moved the controller picture or changed its size.
+- **Causes**: (1) the schematic's fallback search shrank the controller when a layer's longer mappings left no clean drawing, and its middle buttons' sides (so the canvas height) depended on how many touch zones the layer mapped; (2) the selected layer tab's semibold name widened the tab bar, which could make `ViewThatFits` wrap the layer tools onto a second row; (3) the "No way out" warning above the picture came and went with edits. The earlier mapping check compared only two layers and skipped the comparison when the second had layout problems, so it missed (1).
+- **Fix**: `MappingSchematicView.plan` picks the controller size and canvas height from the structure (every group at its tallest, fixed column width), then fits the layer's columns around it; tabs reserve their semibold width; the warning is below the picture. `--mapping-check` now compares four layers (long, short, no and every-touch-zone mappings) and fails on any change of picture rect or canvas size.
+- **Rule**: anything that sizes or places the controller, or sits above it, must not depend on the layer shown or its mappings. Undo: revert `MappingSchematicView.plan`, `layerTabs` and `stuckLayerWarning`. Saves nothing; no migration. Not yet checked on screen with a real profile.
+

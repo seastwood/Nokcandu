@@ -12,12 +12,18 @@ enum ControllerPictureStyle: String, CaseIterable {
 // MARK: The picture's geometry
 
 extension ControllerPicture {
+    /// The largest scale the controls are drawn at.
+    static let maxScale: CGFloat = 1.25
     /// The drawn body's place in a picture of `size`, and the scale its controls are drawn at.
     static func frame(_ size: CGSize) -> (body: CGRect, k: CGFloat) {
         let sw = min(size.width * 0.92, (size.height * 0.74) * aspect)
         let sh = sw / aspect
-        // Controls keep their size down to a point, then shrink with the body so they never run into each other.
-        return (CGRect(x: (size.width - sw) / 2, y: size.height - sh - 2, width: sw, height: sh), max(0.62, min(1, sw / 420)))
+        // Below a 420 pt body the controls shrink with it (down to 0.62, still readable); above it they grow at
+        // half the body's rate, so a big picture isn't a big body with small buttons, while the compact view's
+        // captions (a fixed size, to stay readable) keep their room between the controls. The editor keeps the
+        // picture within `ControllerProfileEditor.widestCompact` / `MappingSchematicView.widestPicture`.
+        let r = sw / 420
+        return (CGRect(x: (size.width - sw) / 2, y: size.height - sh - 2, width: sw, height: sh), max(0.62, r <= 1 ? r : min(maxScale, 1 + (r - 1) / 2)))
     }
 
     /// The short name on a button (as drawn on the picture).
@@ -154,8 +160,8 @@ extension ControllerPicture {
             let click = stickCaptionClick(s)
             Button { selection = .stick(s) } label: {
                 VStack(alignment: hAlign, spacing: 0) {
-                    if let m = stickCaption(s) { Text(hint: m, size: 10).font(.system(size: 10, weight: .semibold)).foregroundStyle(tint).lineLimit(1).minimumScaleFactor(0.6) }
-                    if let click { Text(hint: "click: " + click, size: 9).font(.system(size: 9, weight: .medium)).foregroundStyle(tint.opacity(0.85)).lineLimit(1).minimumScaleFactor(0.6) }
+                    if let m = stickCaption(s) { Text(hint: m, size: 10).font(.system(size: 10, weight: .semibold)).foregroundStyle(tint.layerText).lineLimit(1).minimumScaleFactor(0.6) }
+                    if let click { Text(hint: "click: " + click, size: 9).font(.system(size: 9, weight: .medium)).foregroundStyle(tint.layerText.opacity(0.85)).lineLimit(1).minimumScaleFactor(0.6) }
                 }
                 .frame(width: p.rect.width, height: p.rect.height, alignment: align).contentShape(Rectangle())
             }
@@ -163,7 +169,7 @@ extension ControllerPicture {
             .position(x: p.rect.midX, y: p.rect.midY).accessibilityHidden(true)
         } else if let i = I(rawValue: id), let text = caption(i) {
             Button { selection = .input(i) } label: {
-                Text(hint: text, size: 10).font(.system(size: 10, weight: .medium)).foregroundStyle(targetTint(i) ?? tint)
+                Text(hint: text, size: 10).font(.system(size: 10, weight: .medium)).foregroundStyle((targetTint(i) ?? tint).layerText)
                     .lineLimit(1).minimumScaleFactor(0.6)
                     .frame(width: p.rect.width, height: p.rect.height, alignment: align).contentShape(Rectangle())
             }
@@ -279,8 +285,14 @@ struct MappingSchematicView: View {
                     path.move(to: start)
                     for q in placed.path.dropFirst(firstAfter(start, in: placed.path)) { path.addLine(to: q) }
                     let color = on ? picture.tint : Color.secondary.opacity(0.55)
-                    ctx.stroke(path, with: .color(color), style: StrokeStyle(lineWidth: on ? 1.5 : 1, lineCap: .round, lineJoin: .round))
                     let t = placed.terminal
+                    if on {
+                        // The selected leader in the layer's colour as chosen, edged where that alone wouldn't show.
+                        let edge = picture.tint.layerEdge
+                        ctx.stroke(path, with: .color(edge), style: StrokeStyle(lineWidth: 3.5, lineCap: .round, lineJoin: .round))
+                        ctx.fill(Path(ellipseIn: CGRect(x: t.x - 3, y: t.y - 3, width: 6, height: 6)), with: .color(edge))
+                    }
+                    ctx.stroke(path, with: .color(color), style: StrokeStyle(lineWidth: on ? 1.5 : 1, lineCap: .round, lineJoin: .round))
                     ctx.fill(Path(ellipseIn: CGRect(x: t.x - 2, y: t.y - 2, width: 4, height: 4)), with: .color(color))
                 }
             }
@@ -316,7 +328,7 @@ struct MappingSchematicView: View {
                             .padding(.horizontal, 4).frame(minWidth: 20, minHeight: 13)
                             .background(RoundedRectangle(cornerRadius: 3).fill(on ? tint.opacity(0.35) : Color.primary.opacity(0.08)))
                             .overlay(alignment: left ? .topLeading : .topTrailing) {
-                                if r.changed { Circle().fill(tint).frame(width: 5, height: 5).offset(x: left ? -2 : 2, y: -2).help("Changed in this layer") }
+                                if r.changed { Circle().fill(tint).overlay(Circle().stroke(tint.layerEdge, lineWidth: 1)).frame(width: 5, height: 5).offset(x: left ? -2 : 2, y: -2).help("Changed in this layer") }
                             }
                         if !left { rowText(r, left: false); Spacer(minLength: 0) }
                     }
@@ -333,13 +345,13 @@ struct MappingSchematicView: View {
         .padding(.vertical, Self.padding)
         .frame(width: placed.label.width, height: placed.label.height)
         .background(RoundedRectangle(cornerRadius: 5).fill(Color(nsColor: .controlBackgroundColor)))
-        .overlay(RoundedRectangle(cornerRadius: 5).stroke(selected ? tint : Color.secondary.opacity(0.3), lineWidth: selected ? 1.5 : 0.5))
+        .overlay(RoundedRectangle(cornerRadius: 5).layerStroke(selected ? tint : Color.secondary.opacity(0.3), lineWidth: selected ? 1.5 : 0.5, edged: selected))
         .position(x: placed.label.midX, y: placed.label.midY)
     }
 
     @ViewBuilder func rowText(_ r: Row, left: Bool) -> some View {
         if let t = r.text, t != "—" {
-            Text(hint: t, size: 10).font(.system(size: 10, weight: .medium)).foregroundStyle(r.color ?? picture.tint)
+            Text(hint: t, size: 10).font(.system(size: 10, weight: .medium)).foregroundStyle((r.color ?? picture.tint).layerText)
                 .lineLimit(1).truncationMode(.tail)
         } else {
             Text("—").font(.system(size: 10)).foregroundStyle(.tertiary)
@@ -348,59 +360,104 @@ struct MappingSchematicView: View {
 
     // MARK: Plan
 
+    /// The schematic's controller at most (its controls stop growing there: `ControllerPicture.maxScale`), and the
+    /// room kept beside it for each column and its lines' tracks.
+    static let widestPicture: CGFloat = 580, reservedLabel: CGFloat = 116, reservedGutter: CGFloat = 26
+
     static func plan(picture: ControllerPicture, width: CGFloat) -> Plan {
         let groups = Self.groups(picture)
-        // Both columns as wide as the widest row needs (the same on each side, for symmetry), within limits:
-        // a longer mapping is cut short in its row and shown whole in its tooltip.
-        let needed = min(200, max(96, groups.flatMap(\.rows).map(rowWidth).max() ?? 0))
-        // Narrower columns (longer mappings cut short) only when the full width leaves no clean drawing.
-        let widths = [needed] + [150, 130, 112].filter { $0 < needed }
         let metrics = MappingSchematic.Metrics()
-        var best: Plan?
-        // The narrowest space beside the controller that fits its lines' tracks: the bigger the controller, the better.
-        for labelWidth in widths {
-        for gutter in [22, 32, 44, 58] as [CGFloat] {
-            let pw = max(160, width - 2 * (labelWidth + gutter))
-            let steam2026 = picture.family == .steam2026
-            // The 2026 diagram's body takes 74% of its width; the rest is empty margin, so let it reach into the gutters.
-            let frameWidth = steam2026 ? min(width - 2 * labelWidth, pw / 0.8) : pw
-            let ph = steam2026 ? Steam2026PictureGeometry.height(for: frameWidth) : pw * 400 / 560
-            var g = groups
-            let geo = picture.geometry(CGSize(width: frameWidth, height: ph))
-            assignSides(&g, geo: geo.controls, centre: frameWidth / 2)
-            let heights = g.map { (Self.height($0), $0.side) }
-            let column = { (s: MappingSchematic.Side) in heights.filter { $0.1 == s }.map(\.0).reduce(0) { $0 + $1 + metrics.labelGap } }
-            let canvasHeight = ceil(max(ph + 8, column(.left), column(.right)) + 4)
-            let origin = CGPoint(x: (width - frameWidth) / 2, y: ((canvasHeight - ph) / 2).rounded())
-            let moved = geo.controls.mapValues { $0.offsetBy(dx: origin.x, dy: origin.y) }
-            // Sticks and buttons are round (capsules); the triggers' and bumpers' capsules too. Pads, the touchpad,
-            // the D-pad's well and the Gyro/Rumble pair are boxes.
-            let boxes: Set<String> = [SchematicID.touchpad, SchematicID.gyro, SchematicID.dpadWell, SchematicID.pad(0), SchematicID.pad(1)]
-            let obstacles = moved.map { MappingSchematic.Obstacle(id: $0.key, rect: $0.value, round: !boxes.contains($0.key)) }.sorted { $0.id < $1.id }
-            var callouts: [MappingSchematic.Callout] = []
-            var starts: [String: CGPoint] = [:]
-            for group in g {
-                guard let side = group.side, let anchorID = outermost(group.members, side: side, in: moved), let r = moved[anchorID] else { continue }
-                callouts.append(.init(id: group.id, anchor: CGPoint(x: r.midX, y: r.midY), side: side, height: Self.height(group), own: group.own.union([anchorID])))
-                starts[group.id] = CGPoint(x: side == .left ? r.minX : r.maxX, y: r.midY)
-            }
-            let result = MappingSchematic.layout(callouts, obstacles: obstacles, inner: geo.body.offsetBy(dx: origin.x, dy: origin.y),
-                                                 canvas: CGSize(width: width, height: canvasHeight), labelWidth: labelWidth, metrics: metrics)
-            var placed: [String: MappingSchematic.Placed] = [:]
-            for p in result.placed { placed[p.id] = p }
-            // Each line shows from where it leaves its control's rim.
-            for p in result.placed {
-                if let a = callouts.first(where: { $0.id == p.id }), let r = moved.first(where: { a.own.contains($0.key) && $0.value.contains(a.anchor) })?.value {
-                    starts[p.id] = MappingSchematic.exit(p.path, from: r).first ?? starts[p.id]
-                }
-            }
-            let plan = Plan(canvas: CGSize(width: width, height: canvasHeight), picture: CGRect(origin: origin, size: CGSize(width: frameWidth, height: ph)),
-                            labelWidth: labelWidth, groups: g, placed: placed, starts: starts, problems: result.problems)
-            if result.problems.isEmpty { return plan }
-            if best == nil || plan.problems.count < best!.problems.count { best = plan }
+        // The controller's size and place, and the canvas's height, come from the width and the controller's
+        // controls alone, never from a layer's mappings: switching layers or editing a mapping must not move or
+        // resize it. They're chosen by laying out the controller's structure (every group at its tallest, columns
+        // `probeLabel` wide); then the layer's own columns are laid out around that fixed controller, as wide as
+        // its rows need (longer mappings are cut short in their row and shown whole in its tooltip).
+        let structure = groups.map { g -> Group in
+            var g = g
+            let most = tallestRows(g, picture)
+            while g.rows.count < most { g.rows.append(Row(id: "reserve\(g.rows.count)", name: "", text: nil, part: g.rows[0].part, color: nil, changed: false)) }
+            return g
         }
+        func probeLabel(_ pw: CGFloat) -> CGFloat { max(72, min(130, (width - pw) / 2 - 22)) }
+        // The largest controller with room for its columns, up to `widestPicture`; smaller only when no clean
+        // drawing fits there (narrow panes).
+        let widest = min(widestPicture, max(160, width - 2 * (reservedLabel + reservedGutter)))
+        var sizes = [widest]
+        for label in [150, 130, 112] as [CGFloat] {
+            for gutter in [22, 32, 44, 58] as [CGFloat] {
+                let pw = min(widestPicture, max(160, width - 2 * (label + gutter)))
+                if pw < widest, !sizes.contains(pw) { sizes.append(pw) }
+            }
+        }
+        sizes.sort(by: >)
+        var frame: (pw: CGFloat, canvasHeight: CGFloat, problems: Int)?
+        for pw in sizes {
+            let p = layout(structure, picture: picture, width: width, pw: pw, labelWidth: probeLabel(pw), canvasHeight: nil, metrics: metrics)
+            if frame == nil || p.problems.count < frame!.problems { frame = (pw, p.canvas.height, p.problems.count) }
+            if p.problems.isEmpty { break }
+        }
+        let pw = frame!.pw, canvasHeight = frame!.canvasHeight
+        // The layer's columns: both as wide as the widest row needs (the same on each side, for symmetry), within
+        // the room beside the controller; narrower ones (longer mappings cut short) only when needed for a clean
+        // drawing. The structure's width always fits, so the controller never has to give way.
+        let needed = min(200, max(96, groups.flatMap(\.rows).map(rowWidth).max() ?? 0))
+        let room = max(72, min(needed, (width - pw) / 2 - 22))
+        var labels = [room]
+        for l in [probeLabel(pw), 112, 96] where l < room && !labels.contains(l) { labels.append(l) }
+        var best: Plan?
+        for labelWidth in labels {
+            let p = layout(groups, picture: picture, width: width, pw: pw, labelWidth: labelWidth, canvasHeight: canvasHeight, metrics: metrics)
+            if p.problems.isEmpty { return p }
+            if best == nil || p.problems.count < best!.problems.count { best = p }
         }
         return best!
+    }
+
+    /// The most rows a group can have, whatever the layer maps: the PlayStation touchpad with its click and all
+    /// four zones' touch and click.
+    static func tallestRows(_ g: Group, _ picture: ControllerPicture) -> Int {
+        g.id == SchematicID.touchpad && picture.psLayout ? max(g.rows.count, 9) : g.rows.count
+    }
+
+    /// The groups laid out around a controller `pw` wide, in columns `labelWidth` wide, on a canvas `canvasHeight`
+    /// tall (nil: as tall as the controller and its columns need).
+    static func layout(_ groups: [Group], picture: ControllerPicture, width: CGFloat, pw: CGFloat, labelWidth: CGFloat,
+                       canvasHeight fixedHeight: CGFloat?, metrics: MappingSchematic.Metrics) -> Plan {
+        let steam2026 = picture.family == .steam2026
+        // The 2026 diagram's body takes 74% of its width; the rest is empty margin, so let it reach into the gutters.
+        let frameWidth = steam2026 ? min(width - 2 * reservedLabel, pw / 0.8) : pw
+        let ph = steam2026 ? Steam2026PictureGeometry.height(for: frameWidth) : pw * 400 / 560
+        var g = groups
+        let geo = picture.geometry(CGSize(width: frameWidth, height: ph))
+        assignSides(&g, geo: geo.controls, centre: frameWidth / 2, rows: { tallestRows($0, picture) })
+        let heights = g.map { (CGFloat(tallestRows($0, picture)) * rowHeight + 2 * padding, $0.side) }
+        let column = { (s: MappingSchematic.Side) in heights.filter { $0.1 == s }.map(\.0).reduce(0) { $0 + $1 + metrics.labelGap } }
+        let canvasHeight = fixedHeight ?? ceil(max(ph + 8, column(.left), column(.right)) + 4)
+        let origin = CGPoint(x: (width - frameWidth) / 2, y: ((canvasHeight - ph) / 2).rounded())
+        let moved = geo.controls.mapValues { $0.offsetBy(dx: origin.x, dy: origin.y) }
+        // Sticks and buttons are round (capsules); the triggers' and bumpers' capsules too. Pads, the touchpad,
+        // the D-pad's well and the Gyro/Rumble pair are boxes.
+        let boxes: Set<String> = [SchematicID.touchpad, SchematicID.gyro, SchematicID.dpadWell, SchematicID.pad(0), SchematicID.pad(1)]
+        let obstacles = moved.map { MappingSchematic.Obstacle(id: $0.key, rect: $0.value, round: !boxes.contains($0.key)) }.sorted { $0.id < $1.id }
+        var callouts: [MappingSchematic.Callout] = []
+        var starts: [String: CGPoint] = [:]
+        for group in g {
+            guard let side = group.side, let anchorID = outermost(group.members, side: side, in: moved), let r = moved[anchorID] else { continue }
+            callouts.append(.init(id: group.id, anchor: CGPoint(x: r.midX, y: r.midY), side: side, height: Self.height(group), own: group.own.union([anchorID])))
+            starts[group.id] = CGPoint(x: side == .left ? r.minX : r.maxX, y: r.midY)
+        }
+        let result = MappingSchematic.layout(callouts, obstacles: obstacles, inner: geo.body.offsetBy(dx: origin.x, dy: origin.y),
+                                             canvas: CGSize(width: width, height: canvasHeight), labelWidth: labelWidth, metrics: metrics)
+        var placed: [String: MappingSchematic.Placed] = [:]
+        for p in result.placed { placed[p.id] = p }
+        // Each line shows from where it leaves its control's rim.
+        for p in result.placed {
+            if let a = callouts.first(where: { $0.id == p.id }), let r = moved.first(where: { a.own.contains($0.key) && $0.value.contains(a.anchor) })?.value {
+                starts[p.id] = MappingSchematic.exit(p.path, from: r).first ?? starts[p.id]
+            }
+        }
+        return Plan(canvas: CGSize(width: width, height: canvasHeight), picture: CGRect(origin: origin, size: CGSize(width: frameWidth, height: ph)),
+                    labelWidth: labelWidth, groups: g, placed: placed, starts: starts, problems: result.problems)
     }
 
     /// The width a row needs to show its name and mapping in full.
@@ -420,7 +477,8 @@ struct MappingSchematicView: View {
 
     /// Each group goes to the side its controls are on; the ones in the middle alternate, top to bottom, so the
     /// columns stay balanced.
-    static func assignSides(_ groups: inout [Group], geo: [String: CGRect], centre: CGFloat) {
+    /// `rows`: how many rows a group counts as (its most, so the sides don't change with what a layer maps).
+    static func assignSides(_ groups: inout [Group], geo: [String: CGRect], centre: CGFloat, rows: (Group) -> Int = { $0.rows.count }) {
         var middle: [Int] = []
         for i in groups.indices where groups[i].side == nil {
             let xs = groups[i].members.compactMap { geo[$0]?.midX }
@@ -430,8 +488,8 @@ struct MappingSchematicView: View {
         }
         middle.sort { (geo[groups[$0].members[0]]?.midY ?? 0) < (geo[groups[$1].members[0]]?.midY ?? 0) }
         for i in middle {
-            let left = groups.filter { $0.side == .left }.reduce(0) { $0 + $1.rows.count }
-            let right = groups.filter { $0.side == .right }.reduce(0) { $0 + $1.rows.count }
+            let left = groups.filter { $0.side == .left }.reduce(0) { $0 + rows($1) }
+            let right = groups.filter { $0.side == .right }.reduce(0) { $0 + rows($1) }
             groups[i].side = left <= right ? .left : .right
         }
         groups.removeAll { $0.side == nil }

@@ -35,7 +35,8 @@ The [README](../README.md) introduces the app. This folder holds design notes, i
 | --- | --- |
 | [Resizable game-window plan](resizable-game-window-plan.md) | Implementation plan: milestones, architecture, input and scaling, rollback and release gates |
 | [Gaming roadmap](gaming-roadmap.md) | Proposals reviewed October 2026; not a commitment |
-| [Xbox Cloud Gaming](xbox-cloud-gaming.md) | Scrapped. Specification and terms-of-service review, kept for reference |
+| [Xbox Cloud Gaming](xbox-cloud-gaming.md) | Scrapped; dropped completely December 18, 2026. Specification and terms-of-service review, kept for reference |
+| [Overlay cosmetic packs](cosmetic-asset-packs.md) | Proposal: paid overlay looks as separately licensed data packs, manifest format, GPL boundary, sourcing rules and stages |
 
 ## Testing and release
 

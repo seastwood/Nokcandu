@@ -183,7 +183,7 @@ struct PadInputTest: View {
                             .font(.system(.caption, design: .monospaced)).frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled)
                     }.frame(height: 130)
                 }
-            }
+            }.disclosureGroupStyle(WholeRowDisclosureStyle())
             Text("Held values are observations since Reset, not a global keyboard-state check. First release controls, click the test area, then Reset. Copy Test Report copies only this trial’s counters and last 32 control transitions; it does not save a file or send anything.")
                 .font(.caption).foregroundStyle(.secondary)
             Text("Receipt here verifies this window only. Games and streaming clients may consume input differently. System shortcuts can leave this window. Emergency capture release: Control–Option–Escape.")

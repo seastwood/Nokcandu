@@ -15,6 +15,16 @@ struct ControllerProfileEditor: View {
     /// Shown inside the Profiles tab (no Done button; stacks when narrow).
     var embedded = false
     let editingContents: URL?
+    /// The profile page's own part of the header: a line saying where the profile is used, and its actions in
+    /// three sizes (all of them, the main two with a menu, one menu), the largest that fits beside the title.
+    struct PageHeader {
+        var subtitle: String
+        var subtitleHelp: String
+        var full: AnyView
+        var medium: AnyView
+        var compact: AnyView
+    }
+    let page: PageHeader?
 
     @State var layerIndex = 0
     /// The layers shown as a map of how they connect, in place of the tabs (remembered for every profile).
@@ -32,7 +42,7 @@ struct ControllerProfileEditor: View {
     @State private var newLayerName = ""
     @State private var addingLayer = false
     @State private var renamingLayer = false
-    @State private var layerImportError: String?
+    @State var layerImportError: String?
     /// The zone shown in a trackpad's Zones section.
     @State var padZoneShown = 0
     /// The direction shown in a stick's per-direction settings (0 up, 1 down, 2 left, 3 right).
@@ -42,6 +52,22 @@ struct ControllerProfileEditor: View {
     /// Compact or schematic (`ControllerPictureStyle`), for every profile.
     @AppStorage("controllerPictureStyle") var pictureStyle = ControllerPictureStyle.compact.rawValue
     @State var rumbleNote: String?
+    /// The settings' column width as dragged (0: automatic, `inspectorWidth`), for every profile.
+    @AppStorage("mappingInspectorWidth") var savedInspectorWidth = 0.0
+    /// The settings hidden (clicking a control or mapping brings them back), for every profile.
+    @AppStorage("mappingInspectorHidden") var settingsHidden = false
+    /// Shown or hidden for this editor only, without changing the remembered choice: shown for the mapping check's
+    /// pictures, and hidden when an editor opens too narrow for the settings to sit beside the picture.
+    @State var settingsShownOverride: Bool?
+    /// The settings float over the picture: there isn't room for both side by side (set from the editor's width).
+    @State var settingsFloating = false
+    @State private var laidOut = false
+    /// The settings were hidden because the editor opened too narrow; they come back once there's room.
+    @State private var hiddenForWidth = false
+    @State private var dragStartWidth: CGFloat?
+    /// The live test folded to its header line, and the profile-wide input and routing rows shown (both remembered).
+    @AppStorage("mappingTestFolded") var testFolded = false
+    @AppStorage("mappingProfileSettingsShown") var profileSettingsShown = false
 
     enum Part: Hashable {
         case input(PadProfiles.Input), stick(Int), gyro, triggers, deviceInput(String, String), deviceAxis(String, Int)
@@ -52,8 +78,11 @@ struct ControllerProfileEditor: View {
     /// The device shown on the left instead of the controller (nil: the controller).
     @State private var shownDevice: String?
 
-    init(profile: PadProfiles.Profile, own: Bool, gameName: String, all: [PadProfiles.Profile], embedded: Bool = false, editingContents: URL? = nil, onChange: @escaping (PadProfiles.Profile) -> Void) {
+    init(profile: PadProfiles.Profile, own: Bool, gameName: String, all: [PadProfiles.Profile], embedded: Bool = false, editingContents: URL? = nil,
+         settingsPanelOpen: Bool = false, page: PageHeader? = nil, onChange: @escaping (PadProfiles.Profile) -> Void) {
         _profile = State(initialValue: profile)
+        _settingsShownOverride = State(initialValue: settingsPanelOpen ? true : nil)
+        self.page = page
         self.editingContents = editingContents
         self.own = own; self.gameName = gameName; self.all = all; self.onChange = onChange; self.embedded = embedded
     }
@@ -112,99 +141,174 @@ struct ControllerProfileEditor: View {
             Spacer(minLength: 4)
             control().labelsHidden().frame(maxWidth: 260, alignment: .trailing)
         }
+        // In a wide picture pane the menu stays near its name instead of at the far edge.
+        .frame(maxWidth: 560, alignment: .leading)
     }
 
-    /// The picture, layers and live test in their own scrolling pane.
+    /// The picture, layers and tools in their own scrolling pane, with the live test pinned below it as a strip that
+    /// folds away. No box of its own: it runs to the window's bottom edge like the settings beside it.
     func picturePane(width: CGFloat) -> some View {
-        ScrollView {
-            // The inset keeps content clear of the pane's rounded edge and of its scroll bar.
-            left(max(240, width - 36)).padding(.leading, 14).padding(.trailing, 22).padding(.vertical, 12)
+        VStack(spacing: 0) {
+            ScrollView {
+                // Narrower than the pane by the scroll bar's room and left-aligned, with no fixed trailing padding:
+                // an always-shown scroll bar (15 pt) takes its width out of the scroll view, and content as wide as
+                // the pane then overflowed it, shifting the picture left and pushing half the scroll bar under the
+                // settings beside it. Now it fits with either kind of scroll bar.
+                left(max(240, width - Self.scrollInset)).frame(maxWidth: .infinity, alignment: .leading).padding(.top, embedded ? 14 : 4).padding(.bottom, 4)
+                    // Clicking the empty space around the picture closes floating settings (controls are buttons and
+                    // take their own clicks).
+                    .background { Color.clear.contentShape(Rectangle()).onTapGesture { closeSettingsPanel() } }
+            }
+            .scrollIndicators(.automatic)
+            // The scroll bar starts below the header's shadow and ends at the test strip's edge, whole.
+            .contentMargins(.top, 6, for: .scrollIndicators)
+            Divider()
+            testStrip.padding(.trailing, Self.scrollInset)
         }
-        .scrollIndicators(.visible)
-        .scrollIndicatorsFlash(onAppear: true)
         .frame(width: width)
-        .background(.primary.opacity(0.025), in: RoundedRectangle(cornerRadius: 10))
-        .clipShape(RoundedRectangle(cornerRadius: 10))
-        .overlay(RoundedRectangle(cornerRadius: 10).stroke(.secondary.opacity(0.16), lineWidth: 1))
+        .clipped()
+    }
+
+    /// The live test, below the picture whatever is scrolled. Folded, its header still says which controller is
+    /// tested and what the game is getting.
+    var testStrip: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Button { withAnimation(.snappy(duration: 0.2)) { testFolded.toggle() } } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                        .rotationEffect(.degrees(testFolded ? 0 : 90))
+                    Text("Test").font(.headline)
+                    if testFolded { PadTestSummary(tester: tester) }
+                    Spacer(minLength: 0)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help(testFolded ? "Show the live test" : "Fold the live test away")
+            .accessibilityLabel(testFolded ? "Show test" : "Hide test")
+            if !testFolded { PadTestView(tester: tester, family: family) }
+        }
+        .padding(.vertical, 8)
+    }
+
+    /// The settings' column: room for their sliders and graphs (380), growing with the window up to 480; the
+    /// picture gets the rest. It used to be the other way round, a picture capped at 560/860 and settings that
+    /// stretched across the rest of a wide window with nothing to fill it.
+    static func inspectorWidth(_ total: CGFloat) -> CGFloat { min(480, max(380, (total * 0.34).rounded())) }
+    /// The settings' width, docked or floating (the same panel either way): as dragged (`mappingInspectorWidth`,
+    /// 0 until dragged: `inspectorWidth`), 340–720, always leaving 48 pt of the picture beside it to click.
+    static func settingsWidth(_ total: CGFloat, saved: Double) -> CGFloat {
+        let most = max(240, total - 48)
+        guard saved > 0 else { return min(inspectorWidth(total), most) }
+        return min(max(340, min(720, CGFloat(saved).rounded())), most)
+    }
+    /// The narrowest picture pane the settings dock beside. With less room they float over the picture instead
+    /// (same width, same place, with a shadow), and the picture keeps this width underneath rather than shrinking:
+    /// the change is continuous, nothing jumps.
+    static let pictureMinimum: CGFloat = 540
+    /// The picture pane's trailing inset, clear of its scroll bar.
+    static let scrollInset: CGFloat = 18
+    /// Widest the compact picture is drawn (its controls grow with it up to `ControllerPicture.maxScale`); beyond
+    /// it, it stays centred. The schematic's columns use more width; its controller stops at
+    /// `MappingSchematicView.widestPicture`.
+    static let widestCompact: CGFloat = 600, widestSchematic: CGFloat = 1100
+    /// Where the picture pane and the settings go in an editor `total` wide: the pane's width, the settings' width
+    /// (0 when hidden) and whether they float over the picture.
+    static func panes(total: CGFloat, settings shown: Bool, saved: Double) -> (picture: CGFloat, settings: CGFloat, floating: Bool) {
+        guard shown else { return (total, 0, false) }
+        let w = settingsWidth(total, saved: saved)
+        let room = total - w - 1
+        if room >= pictureMinimum { return (room, w, false) }
+        return (min(total, pictureMinimum), w, true)
+    }
+
+    /// The picture's selection, opening the settings when a control or mapping is clicked (and they were hidden).
+    var revealingSelection: Binding<Part> {
+        Binding(get: { selection }, set: { part in selection = part; revealSettings() })
+    }
+    var settingsShown: Bool { settingsShownOverride ?? !settingsHidden }
+    func setSettingsShown(_ shown: Bool) {
+        hiddenForWidth = false
+        withAnimation(.snappy(duration: 0.28)) { settingsShownOverride = nil; settingsHidden = !shown }
+    }
+    func revealSettings() { if !settingsShown { setSettingsShown(true) } }
+    func toggleSettings() { setSettingsShown(!settingsShown) }
+    /// A click beside the controller: closes the settings when they float over it.
+    func closeSettingsPanel() {
+        guard settingsFloating, settingsShown else { return }
+        setSettingsShown(false)
+    }
+
+    /// What the profile-wide input, emulation and routing are, for the folded section's title.
+    var profileSettingsSummary: String {
+        [inputSource == .steamUSB ? "Steam Controller read directly" : "Automatic input",
+         PadProfiles.top(profile, all: everything, \.presentAs)?.title ?? "No emulated controller",
+         effectiveRouting.title].joined(separator: " · ")
     }
 
     func left(_ width: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            sourceRow("Controller input", info: inputSource == .steamUSB
-                      ? "Nokcandu reads the Steam Controller itself — the original (2015) by cable, wireless receiver or Bluetooth, and the 2026 one by cable, Puck or Bluetooth — so its trackpads (as a mouse, trackball, dial or stick), back buttons, pad clicks, trackpad haptics and, on the 2026 one, Grip Sense and stick touch can be mapped. Games still get the controller as their Emulated controller (below) sets.\n\nWhile it's read, the controller's built-in desktop mouse and keyboard are switched off and motion is turned on, so only this profile acts. Its own mode comes back when Nokcandu lets go. No pairing or firmware change is made. Plug in the cable before choosing this to prefer USB."
-                      : "The controllers macOS recognizes. For a Steam Controller (2015 or 2026), choose “Steam Controller, read directly” to map its trackpads and use their haptics.") {
-                Picker("Controller input", selection: Binding(get: { inputSource }, set: { profile.controllerSource = $0 })) {
-                    Text("Automatic (controllers macOS recognizes)").tag(PadProfiles.ControllerSource.automatic)
-                    Text("Steam Controller, read directly (trackpads, haptics)").tag(PadProfiles.ControllerSource.steamUSB)
-                }
-            }
-            sourceRow("Emulated controller", info: "The controller games see instead of the one you hold, with this profile's mappings. Games get that controller's name, maker and reports, so they treat it as that controller and show its button prompts. Works with any controller macOS and SDL recognize as a gamepad (8BitDo, Xbox, PlayStation, Switch, Steam Controller and others); wheels and flight sticks keep their own identity.\n\nXbox controller: an XInput controller, for most games.\nDualShock 4 and Switch Pro Controller: imitated in full (reports, start-up handshake, calibration, motion, the DualShock 4's touchpad, rumble), for games and emulators that support them. Like the real ones they aren't XInput controllers.\n\nWhere it applies: Windows games in Nokcandu (from the game's next start; the DualShock 4 and Switch Pro need Wine 11 and Nokcandu's controller driver, otherwise the controller stays as it is), streams with Emulated controller type set to Automatic, and Mac apps and games as a virtual controller once macOS allows it (Apple's virtual-device entitlement). On the Mac the real controller stays visible too, so a game that reads every controller may see both.") {
-                Picker("Emulated controller", selection: Binding(get: { PadProfiles.top(profile, all: everything, \.presentAs) }, set: { profile.presentAs = $0 })) {
-                    Text("None").tag(PresentedController?.none)
-                    ForEach(PresentedController.allCases, id: \.self) { c in Text(c.title).tag(Optional(c)) }
-                }
-            }
-            if PadProfiles.top(profile, all: everything, \.presentAs) != nil, let why = MacVirtualControllers.unavailableReason {
-                Text("Windows games and streams see it now. Mac apps: \(why)").font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            }
-            sourceRow("Routing", info: "What the game or app receives. Standard: your mappings, and anything you left alone works as usual. “Only what this profile maps” hides the controller’s own input from Windows games; “Mappings and the controller itself” sends both, which can make a button act twice. “The controller itself” switches mappings off. The Buttons choices do the same for buttons only, and “Choose for each control” lets you decide control by control: select a button, stick, trigger or the gyro to set it.\n\nWindows games in Nokcandu see an Xbox-style controller (or the Emulated controller). Mac apps and CrossOver games: with “Only what this profile maps”, Nokcandu hides a DualShock 4, DualSense, Xbox or Switch Pro controller from the game (Controller Settings → Controller ownership), so only your mappings reach it; otherwise the game also reads the controller itself. A layer can route differently: select the layer to set its own.") {
-                Picker("Routing", selection: Binding(get: { effectiveRouting }, set: { profile.routingMode = $0 })) {
-                    ForEach(PadProfiles.RoutingMode.shown, id: \.self) { Text($0.title).tag($0) }
-                }
-            }
-            if effectiveRouting == .selective, case .input(let input) = selection, PadProfiles.Input.padButtons.contains(input) {
-                sourceRow("\(input.title(family)) routing") {
-                    Picker("\(input.title(family)) routing", selection: Binding(get: { profile.buttonRoutes?[input.rawValue] ?? .mapped }, set: { route in
-                        if profile.buttonRoutes == nil { profile.buttonRoutes = [:] }; profile.buttonRoutes?[input.rawValue] = route
-                    })) {
-                        ForEach(PadProfiles.ButtonRoute.allCases, id: \.self) { Text($0.title).tag($0) }
-                    }
-                }
-            }
-            if effectiveRouting == .selective {
-                ForEach(selectedControlRoutes, id: \.self) { control in
-                    sourceRow(Self.routeTitles[control, default: control.capitalized] + " routing",
-                              info: "Native gyro and tilt delivery through Wine is unverified. Touch routing covers finger movement; touchpad clicks keep their button setting. Native routing leaves macOS device visibility unchanged; it does not create a gyro or virtual gamepad for the target.") {
-                        Picker(Self.routeTitles[control, default: control.capitalized] + " routing", selection: Binding(get: { profile.controlRoutes?[control] }, set: { route in
-                            if profile.controlRoutes == nil { profile.controlRoutes = [:] }; profile.controlRoutes?[control] = route
-                        })) {
-                            Text("As the profile’s routing says").tag(Optional<PadProfiles.ButtonRoute>.none)
-                            ForEach(PadProfiles.ButtonRoute.allCases, id: \.self) { Text($0.title).tag(Optional($0)) }
+            DisclosureGroup(isExpanded: $profileSettingsShown) {
+                VStack(alignment: .leading, spacing: 10) {
+                    sourceRow("Controller input", info: inputSource == .steamUSB
+                              ? "Nokcandu reads the Steam Controller itself — the original (2015) by cable, wireless receiver or Bluetooth, and the 2026 one by cable, Puck or Bluetooth — so its trackpads (as a mouse, trackball, dial or stick), back buttons, pad clicks, trackpad haptics and, on the 2026 one, Grip Sense and stick touch can be mapped. Games still get the controller as their Emulated controller (below) sets.\n\nWhile it's read, the controller's built-in desktop mouse and keyboard are switched off and motion is turned on, so only this profile acts. Its own mode comes back when Nokcandu lets go. No pairing or firmware change is made. Plug in the cable before choosing this to prefer USB."
+                              : "The controllers macOS recognizes. For a Steam Controller (2015 or 2026), choose “Steam Controller, read directly” to map its trackpads and use their haptics.") {
+                        Picker("Controller input", selection: Binding(get: { inputSource }, set: { profile.controllerSource = $0 })) {
+                            Text("Automatic (controllers macOS recognizes)").tag(PadProfiles.ControllerSource.automatic)
+                            Text("Steam Controller, read directly (trackpads, haptics)").tag(PadProfiles.ControllerSource.steamUSB)
                         }
                     }
-                }
-            }
-            DisclosureGroup("Local co-op: other players") {
-                VStack(alignment: .leading, spacing: 6) {
-                    ForEach(2...4, id: \.self) { n in
-                        sourceRow("Player \(n)") {
-                            Picker("Player \(n)", selection: Binding(get: { PadProfiles.player(n, of: profile, all: everything) }, set: { choice in
-                                var list = PadProfiles.top(profile, all: everything, \.players) ?? []
-                                while list.count < n - 1 { list.append(list.last ?? .asIs) }
-                                list[n - 2] = choice
-                                while let last = list.last, last == .asIs, list.count > 0 { list.removeLast() }
-                                profile.players = list.isEmpty ? nil : list
-                            })) {
-                                Text("Their controller as it is").tag(PadProfiles.PlayerChoice.asIs)
-                                Text("This profile too").tag(PadProfiles.PlayerChoice.same)
-                                ForEach(everything.filter { $0.id != profile.id }, id: \.id) { q in Text(q.name).tag(PadProfiles.PlayerChoice.profile(q.id)) }
+                    sourceRow("Emulated controller", info: "The controller games see instead of the one you hold, with this profile's mappings. Games get that controller's name, maker and reports, so they treat it as that controller and show its button prompts. Works with any controller macOS and SDL recognize as a gamepad (8BitDo, Xbox, PlayStation, Switch, Steam Controller and others); wheels and flight sticks keep their own identity.\n\nXbox controller: an XInput controller, for most games.\nDualShock 4 and Switch Pro Controller: imitated in full (reports, start-up handshake, calibration, motion, the DualShock 4's touchpad, rumble), for games and emulators that support them. Like the real ones they aren't XInput controllers.\n\nWhere it applies: Windows games in Nokcandu (from the game's next start; the DualShock 4 and Switch Pro need Wine 11 and Nokcandu's controller driver, otherwise the controller stays as it is), streams with Emulated controller type set to Automatic, and Mac apps and games as a virtual controller once macOS allows it (Apple's virtual-device entitlement). On the Mac the real controller stays visible too, so a game that reads every controller may see both.") {
+                        Picker("Emulated controller", selection: Binding(get: { PadProfiles.top(profile, all: everything, \.presentAs) }, set: { profile.presentAs = $0 })) {
+                            Text("None").tag(PresentedController?.none)
+                            ForEach(PresentedController.allCases, id: \.self) { c in Text(c.title).tag(Optional(c)) }
+                        }
+                    }
+                    if PadProfiles.top(profile, all: everything, \.presentAs) != nil, let why = MacVirtualControllers.unavailableReason {
+                        Text("Windows games and streams see it now. Mac apps: \(why)").font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    }
+                    sourceRow("Routing", info: "What the game or app receives. Standard: your mappings, and anything you left alone works as usual. “Only what this profile maps” hides the controller’s own input from Windows games; “Mappings and the controller itself” sends both, which can make a button act twice. “The controller itself” switches mappings off. The Buttons choices do the same for buttons only, and “Choose for each control” lets you decide control by control: select a button, stick, trigger or the gyro to set it.\n\nWindows games in Nokcandu see an Xbox-style controller (or the Emulated controller). Mac apps and CrossOver games: with “Only what this profile maps”, Nokcandu hides a DualShock 4, DualSense, Xbox or Switch Pro controller from the game (Controller Settings → Controller ownership), so only your mappings reach it; otherwise the game also reads the controller itself. A layer can route differently: select the layer to set its own.") {
+                        Picker("Routing", selection: Binding(get: { effectiveRouting }, set: { profile.routingMode = $0 })) {
+                            ForEach(PadProfiles.RoutingMode.shown, id: \.self) { Text($0.title).tag($0) }
+                        }
+                    }
+                    DisclosureGroup("Local co-op: other players") {
+                        VStack(alignment: .leading, spacing: 6) {
+                            ForEach(2...4, id: \.self) { n in
+                                sourceRow("Player \(n)") {
+                                    Picker("Player \(n)", selection: Binding(get: { PadProfiles.player(n, of: profile, all: everything) }, set: { choice in
+                                        var list = PadProfiles.top(profile, all: everything, \.players) ?? []
+                                        while list.count < n - 1 { list.append(list.last ?? .asIs) }
+                                        list[n - 2] = choice
+                                        while let last = list.last, last == .asIs, list.count > 0 { list.removeLast() }
+                                        profile.players = list.isEmpty ? nil : list
+                                    })) {
+                                        Text("Their controller as it is").tag(PadProfiles.PlayerChoice.asIs)
+                                        Text("This profile too").tag(PadProfiles.PlayerChoice.same)
+                                        ForEach(everything.filter { $0.id != profile.id }, id: \.id) { q in Text(q.name).tag(PadProfiles.PlayerChoice.profile(q.id)) }
+                                    }
+                                }
                             }
-                        }
+                            Text("Each controller is its own player, in the order they connect: the first uses this profile. “As it is” leaves a player's controller alone, as its own type. Players after 4 follow player 4. Applies to Windows games in Nokcandu now; streams send other players as they are, and Mac apps get separate players with the Mac virtual controller.")
+                                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        }.padding(.top, 4)
                     }
-                    Text("Each controller is its own player, in the order they connect: the first uses this profile. “As it is” leaves a player's controller alone, as its own type. Players after 4 follow player 4. Applies to Windows games in Nokcandu now; streams send other players as they are, and Mac apps get separate players with the Mac virtual controller.")
-                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                }.padding(.top, 4)
+                }.padding(.top, 6)
+            } label: {
+                // The profile-wide rows, folded by default so the picture starts near the top; the title says
+                // what they're set to.
+                HStack(spacing: 8) {
+                    Text("Input & Routing").font(.headline)
+                    if !profileSettingsShown {
+                        Text(profileSettingsSummary).foregroundStyle(.secondary).lineLimit(1).truncationMode(.tail)
+                    }
+                }
+                .help(profileSettingsSummary)
             }
             layerBar
-            if layerIndex > 0, profile.layers.indices.contains(layerIndex) {
-                sourceRow("\(layerName) routing", info: "What the game receives while this layer is on, so a layer can switch the game's own controller controls on or off: for example the base layer on “Only what this profile maps” (your keys and mouse) and a layer on “The controller itself” (the game's controller controls), switched with a button set to hold or toggle that layer. Buttons that change layers keep doing that in every layer, so there's always a way back.\n\nWindows games in Nokcandu and streams switch instantly. Mac apps and CrossOver games: Nokcandu gives the controller back to macOS while a layer passes it on and hides it again after; the game may take a moment to notice it. With the Emulated controller as a Mac virtual controller (once Apple allows it), the switch is instant there too.") {
-                    Picker("\(layerName) routing", selection: Binding(get: { profile.layers[layerIndex].routingMode }, set: { profile.layers[layerIndex].routingMode = $0 })) {
-                        Text("As the profile (\(effectiveRouting.title))").tag(PadProfiles.RoutingMode?.none)
-                        ForEach(PadProfiles.layerRoutingChoices, id: \.self) { Text($0.title).tag(Optional($0)) }
-                    }
-                }
+            if !devicesBinding.wrappedValue.isEmpty || headSourceBinding.wrappedValue {
+                DeviceStrip(mainTitle: inputSource == .steamUSB ? "Steam Controller" : "Controller", devices: devicesBinding, hasHead: headSourceBinding, shown: $shownDevice, selection: $selection, part: .chips)
             }
-            DeviceStrip(mainTitle: inputSource == .steamUSB ? "Steam Controller" : "Controller", devices: devicesBinding, hasHead: headSourceBinding, shown: $shownDevice, selection: $selection)
             if selection == .headMotion {
                 VStack(spacing: 12) {
                     Image(systemName: "airpodspro").font(.system(size: 68))
@@ -214,7 +318,7 @@ struct ControllerProfileEditor: View {
                         .font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
                 }.frame(width: width, height: 230)
             } else if let id = shownDevice, let i = devicesBinding.wrappedValue.firstIndex(where: { $0.id == id }) {
-                DevicePanel(device: devicesBinding[i], tester: tester, family: family, selection: $selection,
+                DevicePanel(device: devicesBinding[i], tester: tester, family: family, selection: revealingSelection,
                             mapped: { k in let key = "dev.\(id).\(k)"; return profile.layers[layerIndex][key: key] != nil || inheritedDevice(key) != nil },
                             label: { k in let key = "dev.\(id).\(k)"; return shortLabel(profile.layers[layerIndex][key: key] ?? inheritedDevice(key)) },
                             remove: { removeDevice(id) })
@@ -231,7 +335,7 @@ struct ControllerProfileEditor: View {
                     }
                 }, tint: colors[layerIndex])
                 let schematic = pictureStyle == ControllerPictureStyle.schematic.rawValue
-                let picture = ControllerPicture(family: family, selection: $selection, tester: tester,
+                let picture = ControllerPicture(family: family, selection: revealingSelection, tester: tester,
                                   mapped: { i in resolved[i] != nil },
                                   label: { i in pictureLabel(resolved[i]) }, stickLabel: { s in stickLabel(s) },
                                   stickDeadzone: { s in (layerStick(s) ?? baseStick(s)).deadzone },
@@ -242,11 +346,17 @@ struct ControllerProfileEditor: View {
                                   stickChanged: { s in stickChangedInLayer(s) }, captions: !schematic)
                 Group {
                     if schematic {
-                        MappingSchematicView(picture: picture, selection: $selection, width: width)
+                        let w = min(width, Self.widestSchematic)
+                        MappingSchematicView(picture: picture, selection: revealingSelection, width: w)
                     } else {
-                        picture.frame(width: width, height: family == .steam2026 ? Steam2026PictureGeometry.height(for: width) : width * 400 / 560)
+                        let w = min(width, Self.widestCompact)
+                        picture.frame(width: w, height: family == .steam2026 ? Steam2026PictureGeometry.height(for: w) : w * 400 / 560)
                     }
                 }
+                    .frame(maxWidth: .infinity)
+                    // The drawn body and the space beside it: a click there closes the slide-over settings.
+                    .contentShape(Rectangle())
+                    .onTapGesture { closeSettingsPanel() }
                     .onReceive(tester.$pressed) { now in
                         assigner.pressedChanged(now, select: { selection = .input($0) }, assign: assignPressed)
                     }
@@ -255,12 +365,14 @@ struct ControllerProfileEditor: View {
                         assigner.sticksChanged(now, sticksShown: inputSource == .steamUSB && family != .steam2026 ? [0] : [0, 1],
                                                select: { selection = .stick($0) }, assign: assignPressed)
                     }
-                ExtraButtons(tester: tester, family: family, selection: $selection,
+                ExtraButtons(tester: tester, family: family, selection: revealingSelection,
                              mapped: { i in resolved[i] != nil })
             }
-            PadTestView(tester: tester, family: family)
+            stuckLayerWarning
         }
         .frame(width: width, alignment: .leading)
+        // Folded sections such as Input & Routing open from anywhere on their title row, not just the arrow.
+        .disclosureGroupStyle(WholeRowDisclosureStyle())
     }
 
     // MARK: Devices
@@ -364,24 +476,43 @@ struct ControllerProfileEditor: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            header
-            // The picture shrinks to leave the settings their room.
+        VStack(alignment: .leading, spacing: embedded ? 0 : 12) {
+            if embedded {
+                // The top band: the panes below start at its edge, so the settings hang from it.
+                header.padding(.horizontal, 16).padding(.top, 10).padding(.bottom, 12).headerBand(edge: true)
+            } else {
+                header
+            }
+            // One settings panel at the right edge. With room for the picture beside it, it's docked (a divider
+            // between them); with less, it floats over the picture with a shadow, in the same place at the same
+            // width, while the picture keeps its minimum width underneath. Resizing the window moves between the
+            // two continuously; hiding or showing the panel slides it and lets the picture grow into the space.
             GeometryReader { geo in
-                if geo.size.width >= 880 {
-                    HStack(alignment: .top, spacing: 16) {
-                        // The schematic's columns take room of their own: it may grow wider, never at the settings' expense.
-                        picturePane(width: min(pictureStyle == ControllerPictureStyle.schematic.rawValue ? 860 : 560, geo.size.width - 416))
-                        Form { inspector }.formStyle(.grouped).frame(minWidth: 380, maxWidth: .infinity)
+                let total = geo.size.width
+                let layout = Self.panes(total: total, settings: settingsShown, saved: savedInspectorWidth)
+                ZStack(alignment: .topLeading) {
+                    picturePane(width: layout.picture)
+                    if settingsShown {
+                        settingsPanel(total: total, width: layout.settings, floating: layout.floating)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
+                            .transition(.move(edge: .trailing))
                     }
-                } else {
-                    // Too narrow for both side by side at a usable size: the picture above its settings.
-                    VStack(spacing: 12) {
-                        picturePane(width: geo.size.width).frame(height: max(220, geo.size.height * 0.6))
-                        Form { inspector }.formStyle(.grouped)
+                }
+                .frame(width: total, height: geo.size.height, alignment: .topLeading)
+                .onChange(of: Self.settingsWidth(total, saved: savedInspectorWidth) + Self.pictureMinimum + 1 > total, initial: true) { _, tooNarrow in
+                    settingsFloating = tooNarrow
+                    // Opened in a window too narrow for both: start with the picture alone (the remembered choice
+                    // is kept); a click on a control slides the settings out.
+                    if !laidOut {
+                        laidOut = true
+                        if tooNarrow && settingsShownOverride == nil { settingsShownOverride = false; hiddenForWidth = true }
+                    } else if !tooNarrow && hiddenForWidth {
+                        hiddenForWidth = false
+                        if settingsShownOverride == false { settingsShownOverride = nil }
                     }
                 }
             }
+            .padding(.leading, embedded ? 16 : 0)
             if !embedded {
                 HStack {
                     Text("Changes are saved as you make them and apply on the next press, even while playing.")
@@ -391,8 +522,13 @@ struct ControllerProfileEditor: View {
                 }
             }
         }
-        .padding(embedded ? 16 : 20)
+        // Embedded, the panes run to the window's right and bottom edges, their scroll bars at the edge (the grouped
+        // settings form insets its own content).
+        .padding(embedded ? [] : .all, 20)
         .frame(minWidth: embedded ? 420 : 1020, minHeight: embedded ? 500 : 720)
+        // Never wider than offered: something that can't shrink is cut off at the right instead of pushing the
+        // whole editor out of both sides.
+        .frame(maxWidth: .infinity, alignment: .leading)
         .onAppear {
             family = PadProfiles.controllerLabelFamily(profile, all: everything, connected: PadGC.connectedFamily())
             tester.selectSource(inputSource)
@@ -400,7 +536,8 @@ struct ControllerProfileEditor: View {
             tester.start(profile: PadProfiles.compile(profile, all: everything), devices: PadProfiles.devices(profile, all: everything))
         }
         .onChange(of: layerIndex) { _, _ in configureTesterPads(profile) }
-        .onChange(of: family, initial: true) { _, f in tester.steamLabels = f }
+        // Set here as well as by the test view, which isn't there while the test is folded.
+        .onChange(of: family, initial: true) { _, f in tester.steamLabels = f; tester.family = f }
 
         .onDisappear {
             PadProfileEdits.shared.flush(PadProfileEdits.scope(profileID: profile.id, contents: own ? editingContents : nil))
@@ -459,13 +596,36 @@ struct ControllerProfileEditor: View {
 
     // MARK: Header and layers
 
+    /// Two lines however wide the window: the title (with where the profile is used under it) and the page's
+    /// actions, then the editor's controls. Narrower, the actions and the less-used view settings fold into menus
+    /// instead of wrapping onto more lines; nothing is removed.
     var header: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(alignment: .firstTextBaseline, spacing: 12) { headerTitle; Spacer(minLength: 0); headerControls }
-            VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 10) {
+            if let page {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 12) { titleBlock(page); Spacer(minLength: 12); page.full }
+                    HStack(spacing: 12) { titleBlock(page); Spacer(minLength: 12); page.medium }
+                    HStack(spacing: 12) { titleBlock(page); Spacer(minLength: 12); page.compact }
+                    VStack(alignment: .leading, spacing: 8) { titleBlock(page); page.compact }
+                }
+            } else {
                 headerTitle
-                HStack(spacing: 12) { headerControls; Spacer(minLength: 0) }
             }
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 12) { undoRedo; labelsPicker; viewPicker; showPicker; buildsOnMenu; Spacer(minLength: 0); settingsToggle }
+                HStack(spacing: 10) { undoRedo; viewPicker; viewOptionsMenu; buildsOnMenu; Spacer(minLength: 0); settingsToggle }
+                HStack(spacing: 10) { undoRedo; viewPicker; viewOptionsMenu(withBuildsOn: true); Spacer(minLength: 0); settingsToggle }
+            }
+        }
+    }
+
+    func titleBlock(_ page: PageHeader) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            headerTitle
+            // Its ideal width is small so the actions beside it decide the fit; it takes what's left and truncates.
+            Text(page.subtitle).font(.callout).foregroundStyle(.secondary).lineLimit(1).truncationMode(.tail)
+                .frame(minWidth: 80, idealWidth: 140, maxWidth: .infinity, alignment: .leading)
+                .help(page.subtitleHelp)
         }
     }
 
@@ -477,7 +637,7 @@ struct ControllerProfileEditor: View {
         }
     }
 
-    @ViewBuilder var headerControls: some View {
+    var undoRedo: some View {
         ControlGroup {
             Button { guard let last = undoStack.popLast() else { return }; redoStack.append(profile); undoing = true; profile = last } label: { Image(systemName: "arrow.uturn.backward") }
                 .disabled(undoStack.isEmpty).keyboardShortcut("z", modifiers: .command).help("Undo")
@@ -485,28 +645,152 @@ struct ControllerProfileEditor: View {
                 .disabled(redoStack.isEmpty).keyboardShortcut("z", modifiers: [.command, .shift]).help("Redo")
         }
         .fixedSize()
-        Picker("Labels", selection: Binding(get: { family }, set: { family = $0; profile.controllerLabels = $0?.rawValue ?? "xbox" })) {
-            Text("Xbox").tag(Controllers.Family?.none)
-            Text("PlayStation").tag(Controllers.Family?.some(.playstation))
-            Text("Nintendo").tag(Controllers.Family?.some(.nintendo))
-            Text("Steam Controller (2015)").tag(Controllers.Family?.some(.valve))
-            Text("Steam Controller (2026)").tag(Controllers.Family?.some(.steam2026))
-        }.fixedSize().help("Button names and diagram style for this profile only. Other profiles keep their own choice.")
+    }
+    var familyBinding: Binding<Controllers.Family?> {
+        Binding(get: { family }, set: { family = $0; profile.controllerLabels = $0?.rawValue ?? "xbox" })
+    }
+    @ViewBuilder var familyChoices: some View {
+        Text("Xbox").tag(Controllers.Family?.none)
+        Text("PlayStation").tag(Controllers.Family?.some(.playstation))
+        Text("Nintendo").tag(Controllers.Family?.some(.nintendo))
+        Text("Steam Controller (2015)").tag(Controllers.Family?.some(.valve))
+        Text("Steam Controller (2026)").tag(Controllers.Family?.some(.steam2026))
+    }
+    static let labelsHelp = "Button names and diagram style for this profile only. Other profiles keep their own choice."
+    static let showHelp = "What the controller picture writes beside each button: what it's mapped to, your hints, or both. A button without a hint shows what it's mapped to."
+    var showBinding: Binding<PadProfiles.LabelMode> {
+        Binding(get: { PadProfiles.LabelMode(rawValue: pictureLabels) ?? .hints }, set: { pictureLabels = $0.rawValue })
+    }
+    var labelsPicker: some View {
+        Picker("Labels", selection: familyBinding) { familyChoices }.fixedSize().help(Self.labelsHelp)
+    }
+    var showPicker: some View {
+        Picker("Show", selection: showBinding) {
+            ForEach(PadProfiles.LabelMode.allCases, id: \.self) { Text($0.title).tag($0) }
+        }.fixedSize().help(Self.showHelp)
+    }
+    var viewPicker: some View {
         Picker("View", selection: Binding(get: { ControllerPictureStyle(rawValue: pictureStyle) ?? .compact }, set: { pictureStyle = $0.rawValue })) {
             ForEach(ControllerPictureStyle.allCases, id: \.self) { Label($0.title, systemImage: $0.symbol).labelStyle(.iconOnly).tag($0).help($0.title) }
         }
         .pickerStyle(.segmented).labelsHidden().fixedSize()
         .help("Compact: each mapping beside its control. Schematic: the controller with every mapping in a column beside it, each joined to its control by a line. Click a control or a mapping to edit it in either view.")
-        Picker("Show", selection: Binding(get: { PadProfiles.LabelMode(rawValue: pictureLabels) ?? .hints }, set: { pictureLabels = $0.rawValue })) {
-            ForEach(PadProfiles.LabelMode.allCases, id: \.self) { Text($0.title).tag($0) }
-        }.fixedSize().help("What the controller picture writes beside each button: what it's mapped to, your hints, or both. A button without a hint shows what it's mapped to.")
-        buildsOnMenu
+    }
+    /// Labels and Show (and, narrowest, Builds On) in one menu when the toolbar line has no room for them; its
+    /// title says what they're set to.
+    func viewOptionsMenu(withBuildsOn: Bool = false) -> some View {
+        let familyTitle = ["playstation": "PlayStation", "nintendo": "Nintendo", "valve": "Steam Controller (2015)", "steam2026": "Steam Controller (2026)"][family?.rawValue ?? ""] ?? "Xbox"
+        return Menu {
+            Picker("Labels", selection: familyBinding) { familyChoices }
+            Picker("Show", selection: showBinding) {
+                ForEach(PadProfiles.LabelMode.allCases, id: \.self) { Text($0.title).tag($0) }
+            }
+            if withBuildsOn { buildsOnItems(title: true) }
+        } label: {
+            Label(familyTitle, systemImage: "slider.horizontal.3")
+        }
+        .fixedSize()
+        .help("Labels (\(familyTitle)): \(Self.labelsHelp)\nShow (\((PadProfiles.LabelMode(rawValue: pictureLabels) ?? .hints).title)): \(Self.showHelp)" + (withBuildsOn ? "\nBuilds On: \(buildsOnTitle)" : ""))
+        .accessibilityLabel("Labels and display")
+    }
+    var viewOptionsMenu: some View { viewOptionsMenu() }
+    var settingsToggle: some View {
+        Toggle(isOn: Binding(get: { settingsShown }, set: { _ in toggleSettings() })) {
+            Label("Mapping Settings", systemImage: "sidebar.trailing")
+        }
+        .toggleStyle(.button).labelStyle(.iconOnly).fixedSize()
+        .keyboardShortcut("i", modifiers: [.command, .option])
+        .help(settingsShown ? "Hide the mapping settings (⌥⌘I). Clicking a control or mapping shows them again."
+                            : "Show the mapping settings (⌥⌘I). Clicking a control or mapping also shows them.")
     }
 
-    var buildsOnMenu: some View {
-        let others = all.filter { $0.id != profile.id }
+    /// The mapping settings at the editor's right edge, docked beside the picture or floating over it (a shadow,
+    /// and Esc or a click beside the controller closes it). Its left edge is the drag handle.
+    func settingsPanel(total: CGFloat, width: CGFloat, floating: Bool) -> some View {
+        HStack(spacing: 0) {
+            // A lone Divider in an overlay draws horizontally, across the middle of the panel; here it's the edge.
+            PaneSplitHandle(
+                drag: { dx in
+                    let start = dragStartWidth ?? width
+                    dragStartWidth = start
+                    savedInspectorWidth = Double(Self.settingsWidth(total, saved: Double(start - dx)))
+                },
+                end: { dragStartWidth = nil },
+                reset: { savedInspectorWidth = 0 })
+                .zIndex(1)
+            panelContent(floating: floating).disclosureGroupStyle(WholeRowDisclosureStyle())
+        }
+        .frame(width: width + 1)
+        .frame(maxHeight: .infinity)
+        .background(Color(nsColor: .windowBackgroundColor))
+        .clipped()
+        .shadow(color: .black.opacity(floating ? 0.22 : 0), radius: 14, x: -3)
+        .animation(.easeInOut(duration: 0.2), value: floating)
+    }
+
+    func panelContent(floating: Bool) -> some View {
+        VStack(spacing: 0) {
+            HStack {
+                Text("Mapping Settings").font(.headline)
+                Spacer()
+                let close = Button { setSettingsShown(false) } label: {
+                    Image(systemName: "xmark.circle.fill").font(.title3).foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+                .help(floating ? "Hide the mapping settings (Esc, or click beside the controller)" : "Hide the mapping settings (⌥⌘I). Clicking a control or mapping shows them again.")
+                .accessibilityLabel("Hide mapping settings")
+                if floating { close.keyboardShortcut(.cancelAction) } else { close }
+            }
+            .padding(.horizontal, 16).padding(.vertical, 9)
+            Divider()
+            Form { controlRouting; inspector }.formStyle(.grouped).frame(maxHeight: .infinity)
+        }
+    }
+
+    /// With routing chosen control by control: the selected control's routing, at the top of its settings (above
+    /// the picture, these rows moved it down whenever the selection changed).
+    @ViewBuilder var controlRouting: some View {
+        if effectiveRouting == .selective {
+            let buttonRoute: PadProfiles.Input? = {
+                if case .input(let input) = selection, PadProfiles.Input.padButtons.contains(input) { return input }
+                return nil
+            }()
+            if buttonRoute != nil || !selectedControlRoutes.isEmpty {
+                Section {
+                    if let input = buttonRoute {
+                        Picker("\(input.title(family)) routing", selection: Binding(get: { profile.buttonRoutes?[input.rawValue] ?? .mapped }, set: { route in
+                            if profile.buttonRoutes == nil { profile.buttonRoutes = [:] }; profile.buttonRoutes?[input.rawValue] = route
+                        })) {
+                            ForEach(PadProfiles.ButtonRoute.allCases, id: \.self) { Text($0.title).tag($0) }
+                        }
+                    }
+                    ForEach(selectedControlRoutes, id: \.self) { control in
+                        Picker(Self.routeTitles[control, default: control.capitalized] + " routing", selection: Binding(get: { profile.controlRoutes?[control] }, set: { route in
+                            if profile.controlRoutes == nil { profile.controlRoutes = [:] }; profile.controlRoutes?[control] = route
+                        })) {
+                            Text("As the profile’s routing says").tag(Optional<PadProfiles.ButtonRoute>.none)
+                            ForEach(PadProfiles.ButtonRoute.allCases, id: \.self) { Text($0.title).tag(Optional($0)) }
+                        }
+                    }
+                } header: {
+                    Text("Routing")
+                } footer: {
+                    if !selectedControlRoutes.isEmpty {
+                        Text("Native gyro and tilt delivery through Wine is unverified. Touch routing covers finger movement; touchpad clicks keep their button setting. Native routing leaves macOS device visibility unchanged; it does not create a gyro or virtual gamepad for the target.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+            }
+        }
+    }
+
+    var buildsOnTitle: String {
         let under = profile.buildsOn.compactMap { id in all.first { $0.id == id }?.name }
-        return Menu(under.isEmpty ? "Builds on: nothing" : "Builds on: " + under.joined(separator: ", ")) {
+        return under.isEmpty ? "nothing" : under.joined(separator: ", ")
+    }
+    @ViewBuilder func buildsOnItems(title: Bool) -> some View {
+        let others = all.filter { $0.id != profile.id }
+        let items = Group {
             if others.isEmpty { Text("No other profiles yet") }
             ForEach(others) { o in
                 Toggle(o.name, isOn: Binding(get: { profile.buildsOn.contains(o.id) }, set: { on in
@@ -514,8 +798,12 @@ struct ControllerProfileEditor: View {
                 }))
             }
         }
-        .fixedSize()
-        .help("Anything this profile doesn't set comes from the profiles it builds on (the last one wins).")
+        if title { Menu("Builds On: " + buildsOnTitle) { items } } else { items }
+    }
+    var buildsOnMenu: some View {
+        Menu("Builds on: " + buildsOnTitle) { buildsOnItems(title: false) }
+            .fixedSize()
+            .help("Anything this profile doesn't set comes from the profiles it builds on (the last one wins).")
     }
 
     /// The ways between this profile's layers for the layer map (read from the merged profile, as the controller
@@ -537,57 +825,79 @@ struct ControllerProfileEditor: View {
         return PadLayerReach.stuck(m).compactMap { m.indices.contains($0) ? m[$0].name : nil }
     }
 
+    /// A layer that can be turned on but never off. Below the picture, not above it: it comes and goes as mappings
+    /// are edited, and above the picture it moved the controller down and back up.
+    @ViewBuilder var stuckLayerWarning: some View {
+        if !stuckLayerNames.isEmpty {
+            let names = stuckLayerNames
+            Label {
+                Text("No way out of \(names.map { "“\($0)”" }.joined(separator: ", ")): \(names.count == 1 ? "it's" : "they're") turned on with a toggle, but no button in \(names.count == 1 ? "it" : "them") turns \(names.count == 1 ? "it" : "them") off, goes back to the base layer or to another layer. Give a button in \(names.count == 1 ? "that layer" : "each") its toggle, or Layer → Back to the base layer.")
+            } icon: { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.yellow) }
+            .font(.caption).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
     var layerBar: some View {
         VStack(alignment: .leading, spacing: 8) {
             if showLayerMap && profile.layers.count > 1 {
                 LayerMapView(names: profile.layers.indices.map { $0 == 0 ? "Base" : profile.layers[$0].name },
                              colors: profile.layers.indices.map(layerColor), links: mapLinks, selection: $layerIndex)
+                layerTools
             } else {
-                layerTabs
-            }
-            if !stuckLayerNames.isEmpty {
-                let names = stuckLayerNames
-                Label {
-                    Text("No way out of \(names.map { "“\($0)”" }.joined(separator: ", ")): \(names.count == 1 ? "it's" : "they're") turned on with a toggle, but no button in \(names.count == 1 ? "it" : "them") turns \(names.count == 1 ? "it" : "them") off, goes back to the base layer or to another layer. Give a button in \(names.count == 1 ? "that layer" : "each") its toggle, or Layer → Back to the base layer.")
-                } icon: { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.yellow) }
-                .font(.caption).fixedSize(horizontal: false, vertical: true)
-            }
-            FlowRow(spacing: 8) {
-            layerColorPicker
-            Toggle(isOn: $showLayerMap) { Label("Layer map", systemImage: "point.3.connected.trianglepath.dotted") }
-                .toggleStyle(.button)
-                .disabled(profile.layers.count < 2)
-                .help("Draw how the layers connect above the tabs: an arc for every way between two layers, with arrowheads showing one way or both. The tabs work as before.")
-            Button { newLayerName = ""; addingLayer = true } label: { Image(systemName: "plus") }
-                .help("Add a layer").disabled(profile.layers.count >= 8)
-            Menu("Import Layer") {
-                ForEach(all.filter { $0.id != profile.id }) { source in
-                    Menu(source.name) {
-                        ForEach(source.layers) { layer in
-                            Button(layer.name) {
-                                do {
-                                    profile = try PadProfiles.importingLayer(from: source, layerID: layer.id, into: profile, all: everything)
-                                    layerIndex = profile.layers.count - 1
-                                } catch { layerImportError = error.localizedDescription }
-                            }
-                        }
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 12) { layerTabs; Spacer(minLength: 0); layerTools }
+                    VStack(alignment: .leading, spacing: 8) { layerTabs; layerTools }
+                    VStack(alignment: .leading, spacing: 8) {
+                        ScrollView(.horizontal) { layerTabs }.scrollIndicators(.never)
+                        layerTools
                     }
                 }
             }
-            .fixedSize().disabled(profile.layers.count >= 8 || all.allSatisfy { $0.id == profile.id })
-            .help("Copy another profile's layer settings and its macros and radial menus. Inherited base settings stay with their original profile.")
-            .alert("Couldn’t Import Layer", isPresented: Binding(get: { layerImportError != nil }, set: { if !$0 { layerImportError = nil } })) {
-                Button("OK", role: .cancel) { layerImportError = nil }
-            } message: { Text(layerImportError ?? "") }
+        }
+        .alert("Couldn’t Import Layer", isPresented: Binding(get: { layerImportError != nil }, set: { if !$0 { layerImportError = nil } })) {
+            Button("OK", role: .cancel) { layerImportError = nil }
+        } message: { Text(layerImportError ?? "") }
+    }
+
+    /// One compact strip of the layer and picture tools: the layer's colour, the layer map, a new layer, the
+    /// layer's menu (duplicate, rename, remove, import), Quick Setup and Add Device. Beside the layer tabs when
+    /// there's room, below them when not.
+    var layerTools: some View {
+        HStack(spacing: 10) {
+            layerColorPicker
+            Toggle(isOn: $showLayerMap) { Label("Layer Map", systemImage: "point.3.connected.trianglepath.dotted") }
+                .toggleStyle(.button).labelStyle(.iconOnly)
+                .disabled(profile.layers.count < 2)
+                .help("Layer map: draw how the layers connect above the tabs, an arc for every way between two layers, with arrowheads showing one way or both. The tabs work as before.")
+            Button { newLayerName = ""; addingLayer = true } label: { Image(systemName: "plus") }
+                .help("Add a layer").disabled(profile.layers.count >= 8)
             Menu {
                 Button("Duplicate \(layerIndex == 0 ? "Base" : layerName) as a New Layer") { duplicateLayer() }.disabled(profile.layers.count >= 8)
                 if layerIndex > 0 {
                     Button("Rename…") { newLayerName = profile.layers[layerIndex].name; renamingLayer = true }
                     Button("Remove Layer", role: .destructive) { removeLayer() }
                 }
+                Divider()
+                Menu("Import Layer") {
+                    ForEach(all.filter { $0.id != profile.id }) { source in
+                        Menu(source.name) {
+                            ForEach(source.layers) { layer in
+                                Button(layer.name) {
+                                    do {
+                                        profile = try PadProfiles.importingLayer(from: source, layerID: layer.id, into: profile, all: everything)
+                                        layerIndex = profile.layers.count - 1
+                                    } catch { layerImportError = error.localizedDescription }
+                                }
+                            }
+                        }
+                    }
+                }
+                .disabled(profile.layers.count >= 8 || all.allSatisfy { $0.id == profile.id })
             } label: { Image(systemName: "ellipsis.circle") }
             .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-            Menu("Quick Setup") {
+            .help("Layer: duplicate, rename or remove it, or import a layer from another profile (its settings and its macros and radial menus; inherited base settings stay with their original profile).")
+            layerRoutingMenu
+            Menu {
                 Button(swapped(.a, .b) ? "Unswap A and B" : "Swap A and B") { swap(.a, .b) }
                 Button(swapped(.x, .y) ? "Unswap X and Y" : "Swap X and Y") { swap(.x, .y) }
                 Divider()
@@ -601,11 +911,41 @@ struct ControllerProfileEditor: View {
                 }
                 Divider()
                 Button("Clear \(layerIndex == 0 ? "the Base Layer" : layerName)") { profile.layers[layerIndex].bindings = [:] }
-            }
-            .fixedSize()
-            .help("Swapped buttons reach Windows games as each other (Nintendo-style A and B, for example).")
-            }
+            } label: { Image(systemName: "wand.and.stars") }
+            .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+            .help("Quick Setup: swap buttons (they reach Windows games as each other, Nintendo-style A and B for example), accessibility layouts, or clear the layer.")
+            DeviceStrip(mainTitle: "", devices: devicesBinding, hasHead: headSourceBinding, shown: $shownDevice, selection: $selection, part: .addMenu)
         }
+        .fixedSize()
+    }
+
+    /// What the game receives in the layer shown: in the base layer the profile's routing, in another layer its
+    /// own (or the profile's). In the tool strip rather than as a row above the picture, which appeared only for
+    /// layers other than the base and moved the controller down when switching to them. Tinted when a layer routes
+    /// differently from the profile.
+    var layerRoutingMenu: some View {
+        let own = layerIndex > 0 && profile.layers.indices.contains(layerIndex) ? profile.layers[layerIndex].routingMode : nil
+        return Menu {
+            if layerIndex > 0, profile.layers.indices.contains(layerIndex) {
+                Picker("\(layerName) routing", selection: Binding(get: { profile.layers[layerIndex].routingMode }, set: { profile.layers[layerIndex].routingMode = $0 })) {
+                    Text("As the profile (\(effectiveRouting.title))").tag(PadProfiles.RoutingMode?.none)
+                    ForEach(PadProfiles.layerRoutingChoices, id: \.self) { Text($0.title).tag(Optional($0)) }
+                }
+                .pickerStyle(.inline)
+            } else {
+                Picker("Routing", selection: Binding(get: { effectiveRouting }, set: { profile.routingMode = $0 })) {
+                    ForEach(PadProfiles.RoutingMode.shown, id: \.self) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.inline)
+            }
+        } label: {
+            Image(systemName: "arrow.triangle.branch").foregroundStyle(own != nil ? layerColor(layerIndex).layerText : Color.primary)
+        }
+        .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+        .help(layerIndex == 0
+              ? "Routing: what the game receives (now \(effectiveRouting.title)). The same setting as in Input & Routing. Another layer can route differently: select it, then choose here."
+              : "\(layerName) routing: what the game receives while this layer is on (now \(own?.title ?? "as the profile, " + effectiveRouting.title)). For example the base layer on “Only what this profile maps” and a layer on “The controller itself”, switched with a button set to hold or toggle that layer. Buttons that change layers keep doing that in every layer, so there's always a way back.")
+        .accessibilityLabel("\(layerName) routing")
     }
 
     func swapped(_ a: PadProfiles.Input, _ b: PadProfiles.Input) -> Bool {
@@ -1689,6 +2029,9 @@ struct DeviceStrip: View {
     @Binding var hasHead: Bool
     @Binding var shown: String?
     @Binding var selection: ControllerProfileEditor.Part
+    /// The device chips (shown once the profile has a device) or the Add Device menu (in the layer tools).
+    enum Piece { case chips, addMenu }
+    var part: Piece = .chips
     @ObservedObject var hid = HIDDevices.shared
 
     var addable: [HIDDevices.Info] { hid.connected.filter { i in !devices.contains { i.matches($0) } } }
@@ -1705,6 +2048,13 @@ struct DeviceStrip: View {
     }
 
     var body: some View {
+        Group {
+            if part == .chips { chipRow } else { addMenu }
+        }
+        .onAppear { hid.start() }
+    }
+
+    var chipRow: some View {
         FlowRow(spacing: 6) {
             chip(mainTitle, symbol: "gamecontroller", on: shown == nil && selection != .headMotion) { shown = nil; selection = .input(.a) }
             ForEach(devices) { d in
@@ -1719,27 +2069,29 @@ struct DeviceStrip: View {
                     shown = nil; selection = .headMotion
                 }
             }
-            if devices.count < 4 || !hasHead {
-                Menu {
-                    if !hasHead {
-                        Button("AirPods / Headphones (experimental)") { hasHead = true }
-                        Divider()
-                    }
-                    if addable.isEmpty { Text("Connect a joystick, throttle, pedals, wheel or another controller") }
-                    ForEach(devices.count < 4 ? addable : []) { i in
-                        Button(i.name + (i.nth > 0 ? " (\(i.nth + 1))" : "")) {
-                            var d = i.device
-                            let same = devices.filter { $0.productName == d.productName }.count
-                            if same > 0 { d.name += " \(same + 1)" }
-                            devices.append(d); shown = d.id; selection = .deviceInput(d.id, "b0")
-                        }
-                    }
-                } label: { Label("Add Device", systemImage: "plus") }
-                .menuStyle(.borderlessButton).fixedSize()
-                .help("Combine a joystick, throttle, pedals, a wheel, a button box or another controller with this profile")
-            }
         }
-        .onAppear { hid.start() }
+    }
+
+    @ViewBuilder var addMenu: some View {
+        if devices.count < 4 || !hasHead {
+            Menu {
+                if !hasHead {
+                    Button("AirPods / Headphones (experimental)") { hasHead = true }
+                    Divider()
+                }
+                if addable.isEmpty { Text("Connect a joystick, throttle, pedals, wheel or another controller") }
+                ForEach(devices.count < 4 ? addable : []) { i in
+                    Button(i.name + (i.nth > 0 ? " (\(i.nth + 1))" : "")) {
+                        var d = i.device
+                        let same = devices.filter { $0.productName == d.productName }.count
+                        if same > 0 { d.name += " \(same + 1)" }
+                        devices.append(d); shown = d.id; selection = .deviceInput(d.id, "b0")
+                    }
+                }
+            } label: { Label("Add Device", systemImage: "cable.connector.horizontal") }
+            .menuStyle(.borderlessButton).menuIndicator(.hidden).labelStyle(.iconOnly).fixedSize()
+            .help("Add Device: combine a joystick, throttle, pedals, a wheel, a button box or another controller with this profile")
+        }
     }
 }
 
@@ -1971,4 +2323,63 @@ extension ControllerProfileEditor {
             }
         }
     }
+}
+
+/// The divider between the picture and its settings, dragged to change the split (double-click: back to automatic).
+/// Its grip is wider than the line it draws.
+struct PaneSplitHandle: View {
+    /// The drag so far, in points (positive to the right).
+    let drag: (CGFloat) -> Void
+    let end: () -> Void
+    let reset: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Divider()
+            .overlay {
+                Color.clear.frame(width: 9).contentShape(Rectangle())
+                    .onHover { inside in
+                        guard inside != hovering else { return }
+                        hovering = inside
+                        if inside { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() }
+                    }
+                    .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .global)
+                        .onChanged { drag($0.translation.width) }
+                        .onEnded { _ in end() })
+                    .onTapGesture(count: 2) { reset() }
+            }
+            .onDisappear { if hovering { NSCursor.pop(); hovering = false } }
+            .help("Drag to resize the mapping settings. Double-click for the automatic width.")
+            .accessibilityLabel("Resize mapping settings")
+    }
+}
+
+/// The profile page's top area (its actions, the editor's title and view controls) as one band with its own tint
+/// and an edge with a soft shadow along its bottom, so the picture and the settings beside or over it hang from a
+/// visible edge instead of floating in one flat background.
+struct HeaderBand: ViewModifier {
+    /// Draws the bottom edge and its shadow (the band's last piece); pieces above it only share the tint.
+    var edge = false
+    static let tint = Color.primary.opacity(0.055)
+
+    func body(content: Content) -> some View {
+        content
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Self.tint)
+            .overlay(alignment: .bottom) {
+                if edge {
+                    VStack(spacing: 0) {
+                        Divider()
+                        LinearGradient(colors: [.black.opacity(0.16), .black.opacity(0)], startPoint: .top, endPoint: .bottom)
+                            .frame(height: 6)
+                    }
+                    .offset(y: 6).allowsHitTesting(false).accessibilityHidden(true)
+                }
+            }
+            .zIndex(edge ? 2 : 0)
+    }
+}
+
+extension View {
+    func headerBand(edge: Bool = false) -> some View { modifier(HeaderBand(edge: edge)) }
 }

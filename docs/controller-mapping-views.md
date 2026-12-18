@@ -8,9 +8,72 @@ second one.
 - **Schematic**: the controller with every mapping in a column on either side, each joined to its control by a
   line, in the style of a wiring diagram.
 
-In both, clicking a control *or its mapping* selects it, and its settings open in the editor's settings pane
-exactly as before. Neither view replaces or hides that pane: on a wide window the schematic picture pane may grow
-to 860 pt (compact: 560), but never at the settings' expense; on a narrow window the picture sits above the settings.
+In both, clicking a control *or its mapping* selects it, and its settings open in the editor's settings panel
+exactly as before. Neither view replaces the settings.
+
+**One settings panel, docked or floating** (December 18, 2026). The **Mapping Settings** panel sits at the editor's
+right edge, 34% of the editor's width (380–480 pt) until its edge is dragged (340–720 pt, saved as
+`mappingInspectorWidth`; double-click for the automatic width). While the picture pane beside it keeps at least
+`pictureMinimum` (540 pt), it is docked, with a divider between them. With less room it floats over the picture in
+the same place at the same width, with a shadow, and the picture keeps its 540 pt underneath instead of shrinking.
+Resizing the window moves between the two continuously; nothing jumps or reflows. ×, ⌥⌘I or the toolbar's sidebar
+button hide it (Esc and a click on the picture's empty space or the controller's body too, while it floats), and
+clicking a control or mapping brings it back (`mappingInspectorHidden`, remembered). An editor that opens too narrow
+for both starts with the picture alone, without changing the remembered choice, and shows the panel again once the
+window is wide enough. Until December 18 the editor switched at 880 pt between a docked column and a separate
+slide-over panel (its own width, `mappingPanelWidth`, now unused) that started closed: the picture jumped from about
+500 pt to the full width at the switch and the settings disappeared.
+
+**Picture size limits.** The compact picture is drawn up to `widestCompact` (600 pt) and the schematic's controller
+up to `MappingSchematicView.widestPicture` (580 pt), centred beyond that; the schematic's columns use the rest, up to
+`widestSchematic` (1,100 pt). The controls follow the body's size: below a 420 pt body they shrink with it (to 62%),
+and above it they grow at half the body's rate, up to 125% (`ControllerPicture.frame`, `maxScale`). Until December 18
+they stopped growing at 100%, so a 1,100 pt schematic or a 760 pt compact picture showed a very large body with
+small buttons. Fully proportional growth was tried and rejected: it left the compact view's captions (a fixed,
+readable size) no room at 524 pt (the mapping check failed on Nintendo's Y).
+
+**The controller stays put across layers.** The schematic's controller size and place, and the canvas's height,
+come from the pane's width and the controller's controls alone, never from a layer's mappings
+(`MappingSchematicView.plan`). They are chosen in a first pass over the controller's *structure*: every group at
+its tallest (the PlayStation touchpad with all four zones' touch and click), columns of a fixed width (up to
+130 pt), and the largest controller up to 580 pt that draws cleanly. The layer's own columns are then laid out
+around that fixed controller, as wide as its rows need (96 to 200 pt, cut short with the whole text in the
+tooltip); if that isn't clean, they narrow, down to the structure's width, which always fits. The middle buttons
+(Back, Start, Guide, Mute) take sides by the same fixed row counts, so a layer mapping more touch zones can't send
+them to the other column.
+
+Earlier versions sized the controller from the layer's mappings in two ways that moved it: columns sized to the
+longest mapping (until December 17), and then a fallback that shrank the controller when a layer's longer mappings
+left no clean drawing (until December 18). Rows that came and went above the picture moved it too:
+
+- a layer's own routing row (only for layers other than the base) is now the **Routing** button
+  (`arrow.triangle.branch`) in the layer tools, tinted when the layer routes differently from the profile; with
+  "Choose for each control", the selected control's routing is at the top of its settings instead of above the
+  picture;
+- the "No way out of …" warning (a layer turned on with a toggle and no way back) is below the picture, because it
+  appears and disappears as mappings are edited;
+- the layer tabs are always as wide as their semibold (selected) name, so selecting a layer can't change the bar's
+  width and wrap the layer tools onto a second row.
+
+The compact view's picture is a fixed size for its width (only the captions move).
+
+**Header.** The profile page's title, where the profile is used, its actions and the editor's controls form one band
+(`HeaderBand`: `Color.primary` at 5.5%, a divider and a 6 pt shadow) of two lines at any width: the title with a
+one-line "Used by …" under it (the full sentence is its tooltip) and the actions beside it; then undo, Labels, the
+view toggle, Show, Builds On and the settings button. Narrower, the actions become Use Everywhere, Use on the Mac and
+a ⋯ menu, then a **Use** menu and ⋯; Labels and Show fold into one menu (its title is the label style), then Builds
+On joins it. Nothing is removed. Until December 18 the page's actions were a separate row above the title, and on a
+narrow window the header took five lines.
+
+**Scroll bar.** The picture's content is narrower than its pane by the scroll bar's room and left-aligned. With
+always-shown scroll bars (System Settings → Appearance, or a mouse connected), the scroll bar takes 15 pt from the
+scroll view; content as wide as the pane overflowed it, shifting the picture left and pushing half the scroll bar
+under the settings, where it looked cut off. The scroll bar also starts below the header's shadow.
+
+Above the picture: a folded **Input & Routing** section (controller input, emulated controller, routing, local
+co-op) whose title reads what they are set to; the layer tabs as a segmented bar with each layer's colour as a dot;
+and the layer tools as icons beside them (colour, layer map, add layer, the layer menu with Import Layer, the
+layer's Routing, Quick Setup, Add Device). Below it, the live **Test** strip stays in view and folds to one line.
 
 ## Labels (both views)
 
@@ -64,14 +127,61 @@ label.
 - `swift test --filter MappingViewTests`: labels, caption fitting (no overlap; left out rather than drawn over
   something), schematic rules and mirror symmetry.
 - `Nokcandu --mapping-check <folder>` (run by `build-app.sh --test`, pictures in `build/mapping-check`): draws
-  compact (420, 470 and 524 pt) and schematic (564, 640, 740 and 824 pt) pictures for Xbox, Nintendo, PlayStation
+  compact (420, 470, 524, 560 and 600 pt) and schematic (564, 640, 740, 824, 960 and 1,100 pt) pictures for Xbox, Nintendo, PlayStation
   and both Steam Controllers with long mappings on every control, and fails the build if a schematic breaks a rule
-  or a compact caption is left out at 524 pt. It also draws the whole editor at 1280 and 860 pt;
+  or a compact caption is left out at 524 pt. It also draws the whole editor at 1280, 860 and 1600 pt, at 1280 × 560 pt so the picture scrolls (run with `-AppleShowScrollBars Always` to see an always-shown scroll bar), and at 760 and 520 pt with the settings floating; it fails if the schematic's controller or canvas moves or changes size between layers at any width (long mappings, short ones, none, and every touch zone mapped);
   add `-controllerPictureStyle schematic` (a launch argument, nothing is saved) to see the schematic there.
 - Verified on a test Mac (December 17, 2026): every check passes, and the pictures were reviewed for every family.
+- December 18, 2026 (layout rework above): `build-app.sh --test` passes (1,241 tests, UI check, mapping check with
+  the new layer-stability rule), and the editor renders at 1280, 860, 760, 520 and 1280 × 560 pt were reviewed,
+  including an always-shown scroll bar. Not yet checked on screen: live window resizing across the dock/float point,
+  the panel's slide and shadow animation, and the narrow header's menus.
   Not yet reviewed in dark mode or with a real profile on a live controller.
+- December 18, 2026 (controller fixed across layers): `build-app.sh --test` passes (1,241 tests, UI check, mapping
+  check with the four-layer comparison on every family and width), and the PlayStation 740 pt schematic was reviewed.
+  Not yet checked on screen by switching layers in a real profile, and the old code was not re-run against the
+  stricter check.
+
+## Layer colours stay readable (both views)
+
+A layer's colour can be anything, because it is also the controller's light. Drawn as set, a black layer hid the
+mapping captions, chips, outlines and layer tabs in Dark Mode, and white or yellow did the same in Light Mode.
+`LayerInk.readable` (NokcanduCore) keeps the colour's hue and saturation. It changes only the lightness, and only
+until the colour reaches a 3.5:1 contrast ratio against the editor background (#282828 dark, #ECECEC light). The
+editor's `layerColor(_:)` returns that as an appearance-following colour, so switching appearance updates it. The
+default palette is unchanged in Dark Mode. In Light Mode, the light palette colours (green, yellow, cyan, orange) draw
+darker. A pressed chip filled with the layer colour gets black or white text, whichever reads better
+(`Color.inkOnFill`). The colour picker, the saved profile, the controller's light and the in-game overlay all use the
+colour as set.
+
+- `swift test --filter LayerInkTests`: black/white/palette/dark-hue cases and a sweep of colours in both appearances.
+- The mapping check also draws `layer-000000-dark-*`, `layer-FFFFFF-light-*` and `editor-layer-*` pictures. These
+  were reviewed on a test Mac (December 17, 2026): a black layer reads as grey in Dark Mode, and a white layer as
+  grey in Light Mode.
+
+### Shapes keep the chosen colour; text is readable (December 18, 2026)
+
+This supersedes the first version above, which drew everything in the readable colour, so a black layer looked grey.
+Now only text (mapping captions, schematic mapping text, the assign bar's prompt, the routing icon) uses the readable
+colour (`Color.layerText`). Shapes use the colour as chosen: pressed and mapped chip fills, selection outlines, the
+schematic's selected leader line and label box, change dots, layer dots and the layer map's arcs. Where the chosen
+colour alone doesn't reach 3.5:1 against the background, a shape gets a thin edge in the readable colour
+(`LayerInk.edge`, `Color.layerEdge`, `Shape.layerStroke`). So a black layer in Dark Mode draws black outlines and
+black buttons with a grey rim, and its text stays grey; colours that already stand out get no edge. Mapped chips
+also get that rim (`ControllerPicture.spot`), because a black fill on a dark controller alone barely separates mapped
+from unmapped buttons. `ControllerProfileEditor.layerColor(_:)` is now the colour as set (`storedLayerColor` is gone).
+
+- `LayerInkTests.testEdgeOnlyWhereTheColourWouldNotShow`: black gets an edge in Dark Mode and none in Light Mode;
+  white and yellow get one in Light Mode; the default palette needs none in Dark Mode.
+- Mapping check pictures `layer-000000-dark-*` and `layer-FFFFFF-light-*` reviewed in rendered form (black outlines
+  and leader with a grey edge, grey text). Not yet checked by eye in the running app.
+- Known: the selected schematic row's name chip is filled with the layer colour at 35%, which for white in Light Mode
+  is barely different from the label box. The row itself is marked by the box outline.
 
 ## Fresh install, migration and Undo
 
 Nothing saved changes. The view defaults to Compact; existing profiles, hints and the Labels/Show choices are
-untouched. Undo: choose Compact again, or revert the change.
+untouched. Undo: choose Compact again, or revert the change. Layer colour readability saves nothing: it only changes how colours are drawn in the editor, so
+reverting the change restores the old drawing. The layout
+preferences (`mappingInspectorWidth`, `mappingInspectorHidden`, `mappingTestFolded`, `mappingProfileSettingsShown`) start
+at their defaults on a fresh install and an update: automatic width, settings shown, test open, Input & Routing folded.

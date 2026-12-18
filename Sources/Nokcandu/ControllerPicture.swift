@@ -160,7 +160,7 @@ struct ControllerPicture: View {
                     Button { selection = .touchpad } label: {
                         ZStack {
                             Circle().fill(tint.opacity(0.18)).frame(width:Self.steamPadSize*k,height:Self.steamPadSize*k)
-                            Circle().stroke(selection == .touchpad ? tint : Color.secondary.opacity(0.35),lineWidth:1.5).frame(width:Self.steamPadSize*k,height:Self.steamPadSize*k)
+                            Circle().layerStroke(selection == .touchpad ? tint : Color.secondary.opacity(0.35), lineWidth: 1.5, edged: selection == .touchpad).frame(width:Self.steamPadSize*k,height:Self.steamPadSize*k)
                             if let pad = steamPad(0) { SteamPadFace(side: 0, diameter: Self.steamPadSize*k, settings: pad, held: pressed, label: label) }
                             Circle().fill(Color.primary.opacity(0.55)).frame(width:10,height:10)
                                 .offset(x:tester.leftSteamPad.x*Self.steamPadSize*0.42*k,y:-tester.leftSteamPad.y*Self.steamPadSize*0.42*k)
@@ -178,7 +178,7 @@ struct ControllerPicture: View {
                         Button { selection = .touchpad } label: {
                             RoundedRectangle(cornerRadius: 8 * k)
                                 .fill(tint.opacity(selection == .touchpad ? 0.3 : 0.12))
-                                .overlay(RoundedRectangle(cornerRadius: 8 * k).stroke(selection == .touchpad ? tint : Color.secondary.opacity(0.35), lineWidth: 1.5))
+                                .overlay(RoundedRectangle(cornerRadius: 8 * k).layerStroke(selection == .touchpad ? tint : Color.secondary.opacity(0.35), lineWidth: 1.5, edged: selection == .touchpad))
                                 .overlay {
                                     // Worked as a trackpad: its zones, edge and directions, lit as they're used.
                                     if PadTouchpadSurface.isUsed(tester.touchpadSettings) {
@@ -211,7 +211,7 @@ struct ControllerPicture: View {
             Label(title, systemImage: symbol).font(.callout)
                 .padding(.horizontal, 10 * k).padding(.vertical, 5 * k)
                 .background(Capsule().fill(selection == part ? tint.opacity(0.35) : Color.primary.opacity(0.08)))
-                .overlay(Capsule().stroke(selection == part ? tint : .clear, lineWidth: 2))
+                .overlay(Capsule().layerStroke(selection == part ? tint : .clear, lineWidth: 2, edged: selection == part))
         }.buttonStyle(.plain)
     }
 
@@ -228,9 +228,12 @@ struct ControllerPicture: View {
                     Text(short(i)).font(.system(size: max(9, 11 * k), weight: .semibold)).lineLimit(1)
                 }
             }
+            .foregroundStyle(on ? tint.inkOnFill : Color.primary)
             .frame(minWidth: size.width, minHeight: size.height)
             .background(Capsule().fill(on ? tint : mapped(i) ? tint.opacity(0.35) : Color(nsColor: .controlBackgroundColor)))
-            .overlay(Capsule().stroke(selected ? tint : Color.secondary.opacity(0.35), lineWidth: selected ? 2 : 0.5))
+            .overlay(Capsule().layerStroke(selected ? tint : Color.secondary.opacity(0.35), lineWidth: selected ? 2 : 0.5, edged: selected))
+            // A mapped button filled with a colour that barely shows (black in Dark Mode) keeps a readable rim.
+            .overlay { if mapped(i) && !selected { Capsule().stroke(tint.layerEdge, lineWidth: 1) } }
             .shadow(color: .black.opacity(0.12), radius: 1, y: 0.5)
             .overlay(alignment: .topTrailing) { if changed(i) { ChangeDot(color: self.tint) } }
         }
@@ -248,7 +251,7 @@ struct ControllerPicture: View {
             ZStack {
                 Circle().fill(pressed.contains(click) ? tint.opacity(0.5) : stickLabel(s) != nil ? tint.opacity(0.22) : Color(nsColor: .controlBackgroundColor)).frame(width: diameter, height: diameter)
                     .shadow(color: .black.opacity(0.15), radius: 1.5, y: 0.5)
-                Circle().stroke(selected ? tint : Color.secondary.opacity(0.35), lineWidth: selected ? 2 : 0.5).frame(width: diameter, height: diameter)
+                Circle().layerStroke(selected ? tint : Color.secondary.opacity(0.35), lineWidth: selected ? 2 : 0.5, edged: selected).frame(width: diameter, height: diameter)
                     .overlay(alignment: .topTrailing) { if stickChanged(s) || changed(click) { ChangeDot(color: tint) } }
                 if steamLayout && s == 1, let pad = steamPad(1) { SteamPadFace(side: 1, diameter: diameter, settings: pad, held: pressed, label: label) }
                 // The dot reaches the rim at full tilt, so the dead zone below is drawn to the stick's own scale.
@@ -276,6 +279,7 @@ struct ChangeDot: View {
     var body: some View {
         Circle().fill(color).frame(width: 8, height: 8)
             .overlay(Circle().stroke(Color(nsColor: .windowBackgroundColor), lineWidth: 1.5))
+            .overlay(Circle().stroke(color.layerEdge, lineWidth: 1))
             .offset(x: 2, y: -2)
             .help("Changed in this layer")
             .accessibilityLabel("Changed in this layer")
@@ -955,58 +959,73 @@ final class PadTester: ObservableObject {
     }
 }
 
+/// The live test folded: which controller is tested and what the game is getting right now, on one line.
+struct PadTestSummary: View {
+    @ObservedObject var tester: PadTester
+    var body: some View {
+        Group {
+            if tester.controllerName == nil {
+                Text("Connect a controller to test the profile")
+            } else if !tester.holding.isEmpty {
+                Text(tester.holding.map { tester.title($0) }.joined(separator: " + ")).foregroundStyle(Color.accentColor)
+            } else {
+                Text("Testing with \(tester.controllerName ?? "")")
+            }
+        }
+        .font(.callout).foregroundStyle(.secondary).lineLimit(1).truncationMode(.tail)
+    }
+}
+
 struct PadTestView: View {
     @ObservedObject var tester: PadTester
     let family: Controllers.Family?
     @ObservedObject private var steam = SteamControllerUSB.shared
 
     var body: some View {
-        GroupBox {
-            HStack(alignment: .top, spacing: 12) {
-                VStack(alignment: .leading, spacing: 6) {
-                    if let n = tester.controllerName {
-                        Text("Testing with \(n)").font(.caption).foregroundStyle(.secondary)
-                        if tester.isSteamSource { Text(steam.status).font(.caption).foregroundStyle(.secondary) }
-                        if tester.holding.isEmpty {
-                            Text("Press buttons to see what the game gets.").font(.callout).foregroundStyle(.secondary)
-                        } else {
-                            FlowRow {
-                                ForEach(tester.holding, id: \.self) { t in
-                                    Text(tester.title(t)).font(.callout.weight(.medium))
-                                        .padding(.horizontal, 7).padding(.vertical, 3)
-                                        .background(Capsule().fill(Color.accentColor.opacity(0.3)))
-                                }
-                            }
-                        }
-                        if let m = tester.openMenu {
-                            Text(m.slice >= 0 ? "Radial menu: choice \(m.slice + 1)" : "Radial menu open — point a stick").font(.callout.weight(.medium)).foregroundStyle(Color.accentColor)
-                        }
-                        if tester.hasMotion {
-                            HStack(spacing: 8) {
-                                Text(String(format: "Gyro: %.0f °/s", tester.gyroSpeed)).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-                                Button("Calibrate") { tester.calibrate() }.controlSize(.small)
-                                    .help("Put the controller down (or hold it very still) for two seconds")
-                            }
-                        }
+        // In the editor's test strip, which gives it its title (no box of its own).
+        HStack(alignment: .top, spacing: 12) {
+            VStack(alignment: .leading, spacing: 6) {
+                if let n = tester.controllerName {
+                    Text("Testing with \(n)").font(.caption).foregroundStyle(.secondary)
+                    if tester.isSteamSource { Text(steam.status).font(.caption).foregroundStyle(.secondary) }
+                    if tester.holding.isEmpty {
+                        Text("Press buttons to see what the game gets.").font(.callout).foregroundStyle(.secondary)
                     } else {
-                        Text("Connect a controller to test the profile here.").font(.callout).foregroundStyle(.secondary)
+                        FlowRow {
+                            ForEach(tester.holding, id: \.self) { t in
+                                Text(tester.title(t)).font(.callout.weight(.medium))
+                                    .padding(.horizontal, 7).padding(.vertical, 3)
+                                    .background(Capsule().fill(Color.accentColor.opacity(0.3)))
+                            }
+                        }
                     }
-                }
-                Spacer()
-                ZStack {
-                    RoundedRectangle(cornerRadius: 6).fill(Color.secondary.opacity(0.1))
-                    GeometryReader { g in
-                        Circle().fill(Color.accentColor).frame(width: 8, height: 8)
-                            .position(x: tester.dot.x * g.size.width, y: tester.dot.y * g.size.height)
+                    if let m = tester.openMenu {
+                        Text(m.slice >= 0 ? "Radial menu: choice \(m.slice + 1)" : "Radial menu open — point a stick").font(.callout.weight(.medium)).foregroundStyle(Color.accentColor)
                     }
+                    if tester.hasMotion {
+                        HStack(spacing: 8) {
+                            Text(String(format: "Gyro: %.0f °/s", tester.gyroSpeed)).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                            Button("Calibrate") { tester.calibrate() }.controlSize(.small)
+                                .help("Put the controller down (or hold it very still) for two seconds")
+                        }
+                    }
+                } else {
+                    Text("Connect a controller to test the profile here.").font(.callout).foregroundStyle(.secondary)
                 }
-                .frame(width: 110, height: 70)
-                .help("Mouse movement from the sticks or gyro")
-                .accessibilityLabel("Mouse movement preview")
             }
-            .padding(4)
-            .frame(maxWidth: .infinity, alignment: .leading)
-        } label: { Text("Test").font(.headline) }
+            Spacer()
+            ZStack {
+                RoundedRectangle(cornerRadius: 6).fill(Color.secondary.opacity(0.1))
+                GeometryReader { g in
+                    Circle().fill(Color.accentColor).frame(width: 8, height: 8)
+                        .position(x: tester.dot.x * g.size.width, y: tester.dot.y * g.size.height)
+                }
+            }
+            .frame(width: 110, height: 70)
+            .help("Mouse movement from the sticks or gyro")
+            .accessibilityLabel("Mouse movement preview")
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .onAppear { tester.family = family }
         .onChange(of: family) { _, f in tester.family = f }
     }

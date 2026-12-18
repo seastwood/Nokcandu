@@ -59,14 +59,14 @@ struct Steam2026ControllerDiagram: View {
                         .font(.system(size: max(7, 11 * g.scale))).lineLimit(1).minimumScaleFactor(0.7)
                         .frame(width: g.gyro.width, height: g.gyro.height)
                         .background(Capsule().fill(selected == .gyro ? tint.opacity(0.35) : Color.primary.opacity(0.08)))
-                        .overlay(Capsule().stroke(selected == .gyro ? tint : Color.secondary.opacity(0.3), lineWidth: selected == .gyro ? 2 : 0.5))
+                        .overlay(Capsule().layerStroke(selected == .gyro ? tint : Color.secondary.opacity(0.3), lineWidth: selected == .gyro ? 2 : 0.5, edged: selected == .gyro))
                 }.buttonStyle(.plain).position(x: g.gyro.midX, y: g.gyro.midY).accessibilityLabel("Gyro settings")
                 Button { select(.rumble) } label: {
                     Label("Rumble", systemImage: "waveform.path")
                         .font(.system(size: max(7, 11 * g.scale))).lineLimit(1).minimumScaleFactor(0.7)
                         .frame(width: g.rumble.width, height: g.rumble.height)
                         .background(Capsule().fill(selected == .rumble ? tint.opacity(0.35) : Color.primary.opacity(0.08)))
-                        .overlay(Capsule().stroke(selected == .rumble ? tint : Color.secondary.opacity(0.3), lineWidth: selected == .rumble ? 2 : 0.5))
+                        .overlay(Capsule().layerStroke(selected == .rumble ? tint : Color.secondary.opacity(0.3), lineWidth: selected == .rumble ? 2 : 0.5, edged: selected == .rumble))
                 }.buttonStyle(.plain).position(x: g.rumble.midX, y: g.rumble.midY).accessibilityLabel("Rumble settings")
             }.frame(width: geo.size.width, height: geo.size.height)
         }
@@ -97,7 +97,7 @@ struct Steam2026ControllerDiagram: View {
                 .foregroundStyle(state.pressed ? Color.white : Color.primary)
                 .frame(width: r.width, height: r.height)
                 .background(shape.fill(state.pressed ? color : state.mapped ? color.opacity(0.35) : Color(nsColor: .controlBackgroundColor)))
-                .overlay(shape.stroke(selected == .button(control) ? color : Color.secondary.opacity(0.35), lineWidth: selected == .button(control) ? 2 : 0.5))
+                .overlay(shape.layerStroke(selected == .button(control) ? color : Color.secondary.opacity(0.35), lineWidth: selected == .button(control) ? 2 : 0.5, edged: selected == .button(control)))
                 .overlay(alignment: .topTrailing) { if state.changed { changeDot(g.scale) } }
         }.buttonStyle(.plain).position(x: r.midX, y: r.midY)
             .accessibilityLabel(control.title + (clean(state.binding).map { ": " + $0 } ?? ""))
@@ -124,7 +124,7 @@ struct Steam2026ControllerDiagram: View {
         return Button { select(.button(control)) } label: {
             Text(hint: text, size: max(6, 10 * g.scale)).font(.system(size: max(6, 10 * g.scale), weight: .medium))
                 .multilineTextAlignment(align).lineLimit(r.height < 18 * g.scale ? 1 : 2).truncationMode(.tail)
-                .foregroundStyle(buttons[control]?.color ?? tint)
+                .foregroundStyle((buttons[control]?.color ?? tint).layerText)
                 .frame(width: r.width, height: r.height, alignment: align == .leading ? .leading : align == .trailing ? .trailing : .center)
                 .clipped().contentShape(Rectangle())
         }.buttonStyle(.plain).position(x: r.midX, y: r.midY).help(text).accessibilityHidden(true)
@@ -134,7 +134,7 @@ struct Steam2026ControllerDiagram: View {
         let r = g.stickRect(side), c = g.stickCaptionRect(side)
         Button { select(.stick(side)) } label: {
             Circle().fill(s.pressed ? tint.opacity(0.5) : s.mapping != nil ? tint.opacity(0.22) : Color(nsColor: .controlBackgroundColor))
-                .overlay(Circle().stroke(selected == .stick(side) ? tint : Color.secondary.opacity(0.4), lineWidth: selected == .stick(side) ? 2 : 0.5))
+                .overlay(Circle().layerStroke(selected == .stick(side) ? tint : Color.secondary.opacity(0.4), lineWidth: selected == .stick(side) ? 2 : 0.5, edged: selected == .stick(side)))
                 .overlay(Circle().fill(Color.primary.opacity(0.55)).frame(width: 12 * g.scale, height: 12 * g.scale)
                     .offset(x: s.position.x * 20 * g.scale, y: -s.position.y * 20 * g.scale))
                 .overlay(alignment: .topTrailing) { if s.changed { changeDot(g.scale) } }
@@ -144,7 +144,7 @@ struct Steam2026ControllerDiagram: View {
         if captions { Button { select(.stick(side)) } label: {
             VStack(alignment: side == 0 ? .trailing : .leading, spacing: 1) {
                 Text(side == 0 ? "Left stick" : "Right stick").font(.system(size: max(6, 9 * g.scale))).foregroundStyle(.secondary)
-                if !text.isEmpty { Text(hint: text, size: max(6, 10 * g.scale)).font(.system(size: max(6, 10 * g.scale), weight: .medium)).foregroundStyle(tint).lineLimit(2).truncationMode(.tail) }
+                if !text.isEmpty { Text(hint: text, size: max(6, 10 * g.scale)).font(.system(size: max(6, 10 * g.scale), weight: .medium)).foregroundStyle(tint.layerText).lineLimit(2).truncationMode(.tail) }
             }.multilineTextAlignment(side == 0 ? .trailing : .leading)
                 .frame(width: c.width, height: c.height, alignment: side == 0 ? .trailing : .leading).clipped().contentShape(Rectangle())
         }.buttonStyle(.plain).position(x: c.midX, y: c.midY).help(text).accessibilityHidden(true) }
@@ -156,7 +156,7 @@ struct Steam2026ControllerDiagram: View {
         Button { select(.trackpad(side)) } label: {
             RoundedRectangle(cornerRadius: r.width * G.padCornerFraction, style: .continuous).fill(tint.opacity(pressed ? 0.45 : 0.16))
                 .overlay(padFace(side, r.width).clipShape(RoundedRectangle(cornerRadius: r.width * G.padCornerFraction, style: .continuous)))
-                .overlay(RoundedRectangle(cornerRadius: r.width * G.padCornerFraction, style: .continuous).stroke(selected == .trackpad(side) ? tint : Color.secondary.opacity(0.45), lineWidth: selected == .trackpad(side) ? 2 : 1))
+                .overlay(RoundedRectangle(cornerRadius: r.width * G.padCornerFraction, style: .continuous).layerStroke(selected == .trackpad(side) ? tint : Color.secondary.opacity(0.45), lineWidth: selected == .trackpad(side) ? 2 : 1, edged: selected == .trackpad(side)))
                 .overlay(Circle().fill(Color.primary.opacity(0.55)).frame(width: 10 * g.scale, height: 10 * g.scale)
                     .offset(x: p.x * r.width * 0.42, y: -p.y * r.height * 0.42))
                 .overlay(alignment: .topTrailing) { if changed { changeDot(g.scale) } }
@@ -166,12 +166,12 @@ struct Steam2026ControllerDiagram: View {
         if captions { Button { select(.trackpad(side)) } label: {
             VStack(spacing: 1) {
                 Text(side == 0 ? "Left trackpad" : "Right trackpad").font(.system(size: max(6, 10 * g.scale), weight: .semibold))
-                if let click { Text("click: " + click).font(.system(size: max(6, 9 * g.scale))).foregroundStyle(tint).lineLimit(2).truncationMode(.tail) }
+                if let click { Text("click: " + click).font(.system(size: max(6, 9 * g.scale))).foregroundStyle(tint.layerText).lineLimit(2).truncationMode(.tail) }
             }.frame(width: c.width, height: c.height, alignment: .top).clipped().contentShape(Rectangle())
         }.buttonStyle(.plain).position(x: c.midX, y: c.midY).help(click ?? "Trackpad settings").accessibilityHidden(true) }
     }
     private func changeDot(_ scale: CGFloat) -> some View {
-        Circle().fill(tint).frame(width: max(3, 5 * scale), height: max(3, 5 * scale)).accessibilityHidden(true)
+        Circle().fill(tint).overlay(Circle().stroke(tint.layerEdge, lineWidth: 1)).frame(width: max(3, 5 * scale), height: max(3, 5 * scale)).accessibilityHidden(true)
     }
 }
 

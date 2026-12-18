@@ -77,7 +77,11 @@ enum UICheck {
                 failures += problems.isEmpty ? 0 : 1
             }
         }
-        let total = scenarios.count + pages
+        // The sidebar tabs: names while they fit, icons only in a narrower sidebar, and never narrower than the icons.
+        let tabProblems = checkTabs()
+        lines.append((tabProblems.isEmpty ? "ok    " : "FAIL  ") + "sidebar tabs, wide and narrow" + (tabProblems.isEmpty ? "" : ": " + tabProblems.joined(separator: "; ")))
+        failures += tabProblems.isEmpty ? 0 : 1
+        let total = scenarios.count + pages + 1
         lines.append(failures == 0 ? "UI check passed (\(total) layouts)." : "UI check FAILED: \(failures) of \(total) layouts.")
         let text = lines.joined(separator: "\n") + "\n"
         if report == "/dev/stdout" { print(text, terminator: "") } else { try? text.write(toFile: report, atomically: true, encoding: .utf8) }
@@ -117,6 +121,28 @@ enum UICheck {
             problems.append("sidebar tabs weren't laid out")
         }
         window.close()
+        return problems
+    }
+
+    /// The sidebar's narrowest width (navigationSplitViewColumnWidth's minimum in LibraryView), less its padding.
+    static let narrowestTabs: CGFloat = 170 - 20
+
+    @MainActor static func checkTabs() -> [String] {
+        var problems: [String] = []
+        let c = SidebarTabControl()
+        c.segmentDistribution = .fillEqually
+        c.tabs = AppFeature.allCases.map { .init(title: SidebarTabs.title($0), symbol: $0.symbol, tooltip: $0.detail) }
+        if c.iconWidth > narrowestTabs { problems.append("icons alone need \(Int(c.iconWidth)) pt, the narrowest sidebar has \(Int(narrowestTabs))") }
+        if c.fullWidth <= c.iconWidth { problems.append("names add no width (\(Int(c.fullWidth)) pt)") }
+        // The sidebar's usual width (ideal 260, less padding) shows the names.
+        if c.fullWidth > 240 { problems.append("names need \(Int(c.fullWidth)) pt, more than the usual sidebar's 240") }
+        c.setFrameSize(NSSize(width: c.fullWidth + 20, height: 24))
+        if !c.showsTitles || (c.label(forSegment: 0) ?? "").isEmpty { problems.append("names hidden at \(Int(c.fullWidth + 20)) pt") }
+        c.setFrameSize(NSSize(width: c.fullWidth - 10, height: 24))
+        if c.showsTitles || !(c.label(forSegment: 0) ?? "").isEmpty { problems.append("names still shown at \(Int(c.fullWidth - 10)) pt, they need \(Int(c.fullWidth))") }
+        if c.image(forSegment: 0) == nil { problems.append("no icon in icons-only mode") }
+        c.setFrameSize(NSSize(width: c.fullWidth, height: 24))
+        if !c.showsTitles { problems.append("names not restored at \(Int(c.fullWidth)) pt") }
         return problems
     }
 

@@ -16,27 +16,36 @@ enum MappingCheck {
 
     /// Xbox (nil), Nintendo, PlayStation, Steam Controller (2015) and (2026).
     static let families: [Controllers.Family?] = [nil, .nintendo, .playstation, .valve, .steam2026]
-    /// The editor's picture: compact at most 524 wide (its pane's 560 less insets), the schematic from the
-    /// stacked editor at the window's narrowest (564) to its widest pane (824).
-    static let compactWidths: [CGFloat] = [420, 470, 524]
-    static let schematicWidths: [CGFloat] = [564, 640, 740, 824]
+    /// The editor's picture: compact from 420 to its widest (ControllerProfileEditor.widestCompact), the schematic
+    /// from the stacked editor at the window's narrowest (564) to its widest (widestSchematic).
+    static let compactWidths: [CGFloat] = [420, 470, 524, 560, ControllerProfileEditor.widestCompact]
+    static let schematicWidths: [CGFloat] = [564, 640, 740, 824, 960, ControllerProfileEditor.widestSchematic]
 
     /// Long and short mappings mixed, modifier combinations among them, so the labels are tested at their widest.
     static let samples = ["L⌘+L⌥+E", "Space", "L⌃+L⇧+Esc", "LMB", "Gyro + LT", "R⌘+Tab", "Layer 2", "↑", "Reload", "—",
                           "L⇧", "Jump", "Num 5", "Scroll up", "F12", "RMB", "Esc", "⌫", "Crouch", "Map"]
 
-    @MainActor static func picture(_ family: Controllers.Family?, selection: Binding<ControllerProfileEditor.Part>, captions: Bool) -> ControllerPicture {
+    /// Other layers of the same profile: only short mappings, nothing mapped, or long mappings with every
+    /// touch zone set too.
+    enum Layer: CaseIterable { case long, short, empty, everyZone }
+
+    @MainActor static func picture(_ family: Controllers.Family?, selection: Binding<ControllerProfileEditor.Part>, captions: Bool, tint: Color = .accentColor, short: Bool = false, layer: Layer? = nil) -> ControllerPicture {
         let inputs = PadProfiles.Input.allCases
+        let layer = layer ?? (short ? .short : .long)
         let label: (PadProfiles.Input) -> String? = { i in
             guard let n = inputs.firstIndex(of: i) else { return nil }
             // Touch zones: only some set, as a profile would.
-            if [.tz2, .tc2, .tz3, .tc3].contains(i) { return nil }
-            return samples[n % samples.count]
+            if layer != .everyZone, [.tz2, .tc2, .tz3, .tc3].contains(i) { return nil }
+            switch layer {
+            case .short: return n % 3 == 0 ? "A" : "—"
+            case .empty: return nil
+            case .long, .everyZone: return samples[n % samples.count]
+            }
         }
         return ControllerPicture(family: family, selection: selection, tester: PadTester(),
                                  mapped: { label($0) != nil && label($0) != "—" }, label: label,
                                  stickLabel: { $0 == 0 ? "WASD" : "Mouse" }, stickDeadzone: { _ in 0.1 },
-                                 tint: .accentColor, targetTint: { $0 == .lb ? .orange : nil },
+                                 tint: tint, targetTint: { $0 == .lb ? .orange : nil },
                                  changed: { [.a, .rb].contains($0) }, stickChanged: { $0 == 1 }, captions: captions)
     }
 
@@ -55,6 +64,16 @@ enum MappingCheck {
                 failures += problems.isEmpty ? 0 : 1
                 lines.append((problems.isEmpty ? "ok    " : "FAIL  ") + "\(name) schematic \(Int(width))" + (problems.isEmpty ? "" : ": " + problems.joined(separator: "; ")))
                 save(AnyView(schematic), to: "\(folder)/\(name)-schematic-\(Int(width)).png")
+                // Switching layers (other mappings, same controls) must not move or resize the controller, nor
+                // change the canvas's size (which would move what's below it).
+                let first = schematic.plan
+                for layer in Layer.allCases.dropFirst() {
+                    let other = MappingSchematicView(picture: picture(family, selection: binding, captions: false, layer: layer), selection: binding, width: width).plan
+                    if other.picture != first.picture || other.canvas != first.canvas {
+                        failures += 1
+                        lines.append("FAIL  \(name) schematic \(Int(width)) \(layer): the controller moves between layers (\(first.picture), canvas \(first.canvas) vs \(other.picture), canvas \(other.canvas))")
+                    }
+                }
             }
             for width in compactWidths {
                 let compact = picture(family, selection: binding, captions: true)
@@ -64,8 +83,8 @@ enum MappingCheck {
                     let size = CGSize(width: width, height: h)
                     let crowded = compact.compactCaptionPlaces(compact.geometry(size), size: size).filter(\.value.crowded).map(\.key).sorted()
                     // A caption with no free place is left out (never drawn over anything; its mapping stays in
-                    // the tooltip). Allowed only below the editor's usual width, where the picture is smallest.
-                    let fails = !crowded.isEmpty && width >= compactWidths.last!
+                    // the tooltip). Allowed only below 524, where the picture is smallest.
+                    let fails = !crowded.isEmpty && width >= 524
                     failures += fails ? 1 : 0
                     lines.append((crowded.isEmpty ? "ok    " : fails ? "FAIL  " : "note  ") + "\(name) compact \(Int(width))"
                                  + (crowded.isEmpty ? "" : ": no free place for " + crowded.joined(separator: ", ") + " (tooltip only)"))
@@ -76,22 +95,48 @@ enum MappingCheck {
         // The whole editor, as it opens in a window: the picture (in the view chosen with
         // `-controllerPictureStyle schematic|compact`, a launch argument that saves nothing) beside its settings.
         let pad = PadProfiles.Profile(id: "nokcandu-mapping-check", name: "Mapping check")
-        for (w, h) in [(1280.0, 820.0), (860.0, 900.0)] {
+        for (w, h) in [(1280.0, 820.0), (860.0, 900.0), (1600.0, 960.0)] {
             save(AnyView(ControllerProfileEditor(profile: pad, own: false, gameName: "", all: [pad], embedded: true) { _ in }.frame(width: w, height: h)),
                  to: "\(folder)/editor-\(Int(w)).png")
+        }
+        // Short, so the picture pane scrolls: its scroll bar (run with `-AppleShowScrollBars Always` to see the
+        // always-shown kind) must show whole, between the header's edge and the test strip, clear of the settings.
+        save(AnyView(ControllerProfileEditor(profile: pad, own: false, gameName: "", all: [pad], embedded: true, settingsPanelOpen: true) { _ in }.frame(width: 1280, height: 560)),
+             to: "\(folder)/editor-1280-scrolling.png")
+        // Narrow, with the settings panel slid out over the picture, as after clicking a control.
+        save(AnyView(ControllerProfileEditor(profile: pad, own: false, gameName: "", all: [pad], embedded: true, settingsPanelOpen: true) { _ in }.frame(width: 760, height: 820)),
+             to: "\(folder)/editor-760-settings-panel.png")
+        // As narrow as the sidebar leaves it: the header controls wrap instead of pushing the editor out of both sides.
+        save(AnyView(ControllerProfileEditor(profile: pad, own: false, gameName: "", all: [pad], embedded: true, settingsPanelOpen: true) { _ in }.frame(width: 520, height: 820)),
+             to: "\(folder)/editor-520-settings-panel.png")
+        // Layer colours that would vanish against the background if drawn as set: black in Dark Mode, white in
+        // Light Mode. Shapes stay in the chosen colour with a readable edge, text is drawn readable (LayerInk).
+        // Look at these to judge contrast.
+        for (hex, dark) in [("#000000", true), ("#FFFFFF", false)] {
+            var p = pad
+            p.layers[0].color = hex
+            let c = ControllerOverlaySettings.rgb(hex)!
+            var selection = ControllerProfileEditor.Part.input(.a)
+            let binding = Binding(get: { selection }, set: { selection = $0 })
+            let compact = picture(nil, selection: binding, captions: true, tint: Color(.sRGB, red: c.r, green: c.g, blue: c.b))
+            save(AnyView(compact.frame(width: 560, height: 400)), to: "\(folder)/layer-\(hex.dropFirst())-\(dark ? "dark" : "light")-compact.png", dark: dark)
+            save(AnyView(MappingSchematicView(picture: picture(nil, selection: binding, captions: false, tint: Color(.sRGB, red: c.r, green: c.g, blue: c.b)), selection: binding, width: 760)),
+                 to: "\(folder)/layer-\(hex.dropFirst())-\(dark ? "dark" : "light")-schematic.png", dark: dark)
+            save(AnyView(ControllerProfileEditor(profile: p, own: false, gameName: "", all: [p], embedded: true) { _ in }.frame(width: 1280, height: 820)),
+                 to: "\(folder)/editor-layer-\(hex.dropFirst())-\(dark ? "dark" : "light").png", dark: dark)
         }
         lines.append(failures == 0 ? "Mapping check passed." : "Mapping check FAILED: \(failures) pictures break the rules.")
         print(lines.joined(separator: "\n"))
         exit(failures == 0 ? 0 : 1)
     }
 
-    /// Draws a view in a (never shown) window, at 2× in the light appearance, and writes it as a PNG.
-    @MainActor static func save(_ view: AnyView, to path: String) {
-        let hosting = NSHostingView(rootView: view.padding(12).background(Color(nsColor: .windowBackgroundColor)).environment(\.colorScheme, .light))
+    /// Draws a view in a (never shown) window, at 2× in the light (or dark) appearance, and writes it as a PNG.
+    @MainActor static func save(_ view: AnyView, to path: String, dark: Bool = false) {
+        let hosting = NSHostingView(rootView: view.padding(12).background(Color(nsColor: .windowBackgroundColor)).environment(\.colorScheme, dark ? .dark : .light))
         let size = hosting.fittingSize
         let window = NSWindow(contentRect: CGRect(origin: .zero, size: size), styleMask: [.borderless], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
-        window.appearance = NSAppearance(named: .aqua)
+        window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
         window.contentView = hosting
         hosting.frame = CGRect(origin: .zero, size: size)
         for _ in 0..<4 { hosting.layoutSubtreeIfNeeded(); RunLoop.current.run(until: Date().addingTimeInterval(0.05)) }

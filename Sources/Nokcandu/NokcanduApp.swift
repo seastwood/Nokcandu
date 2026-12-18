@@ -248,7 +248,7 @@ struct LibraryView: View {
                 // split view from the sidebar's ideal height).
                 .frame(maxWidth: .infinity, minHeight: 0, idealHeight: 0, maxHeight: .infinity).clipped()
             }
-            .navigationSplitViewColumnWidth(min: 236, ideal: 260)
+            .navigationSplitViewColumnWidth(min: 170, ideal: 260)
             .toolbar {
                 if #available(macOS 26.0, *) { ToolbarSpacer(.flexible) }
                 // Sort and filter share one button so the sidebar's buttons all fit when it's narrow. They only
@@ -476,38 +476,65 @@ struct BannerView: View {
     }
 }
 
-/// Icons in a fixed-width column so the titles line up, whatever each symbol's width.
+/// Icons in a fixed-width column so the titles line up, whatever each symbol's width. One line each: in a narrow
+/// sidebar a long title ends in "…" rather than wrapping and making the footer taller.
 struct AlignedIconLabelStyle: LabelStyle {
     func makeBody(configuration: Configuration) -> some View {
         HStack(spacing: 6) {
             configuration.icon.frame(width: 18, alignment: .center)
-            configuration.title
+            configuration.title.lineLimit(1).truncationMode(.tail)
         }
     }
 }
 
-/// Disclosure groups that open from anywhere on their title row, not just the small arrow.
+/// Disclosure groups that open from anywhere on their title row, not just the small arrow. The row lights up under
+/// the pointer (with a pointing-hand cursor) so it reads as clickable; Space or Return toggles it when focused.
 struct WholeRowDisclosureStyle: DisclosureGroupStyle {
     func makeBody(configuration: Configuration) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Button {
-                withAnimation(.easeInOut(duration: 0.15)) { configuration.isExpanded.toggle() }
-            } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: "chevron.right")
-                        .font(.caption.weight(.semibold))
-                        .rotationEffect(.degrees(configuration.isExpanded ? 90 : 0))
-                        .frame(width: 12)
-                    configuration.label
-                    Spacer(minLength: 0)
-                }
-                .contentShape(Rectangle())
+            DisclosureRowButton(isExpanded: configuration.isExpanded,
+                                toggle: { withAnimation(.easeInOut(duration: 0.15)) { configuration.isExpanded.toggle() } }) {
+                configuration.label
             }
-            .buttonStyle(.plain)
             if configuration.isExpanded {
                 configuration.content.padding(.leading, 18)
             }
         }
+    }
+}
+
+/// The title row of a `WholeRowDisclosureStyle` group.
+private struct DisclosureRowButton<Label: View>: View {
+    let isExpanded: Bool
+    let toggle: () -> Void
+    @ViewBuilder let label: Label
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: toggle) {
+            HStack(spacing: 6) {
+                Image(systemName: "chevron.right")
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(hovering ? Color.primary : Color.secondary)
+                    .rotationEffect(.degrees(isExpanded ? 90 : 0))
+                    .frame(width: 12)
+                label
+                Spacer(minLength: 0)
+            }
+            .padding(.vertical, 4)
+            .padding(.horizontal, 4)
+            .background(RoundedRectangle(cornerRadius: 6).fill(Color.primary.opacity(hovering ? 0.07 : 0)))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .padding(.horizontal, -4)
+        .onHover { inside in
+            hovering = inside
+            if inside { NSCursor.pointingHand.push() } else { NSCursor.pop() }
+        }
+        .onDisappear { if hovering { NSCursor.pop(); hovering = false } }
+        .accessibilityAddTraits(.isButton)
+        .accessibilityValue(isExpanded ? "Expanded" : "Collapsed")
     }
 }
 
@@ -854,37 +881,38 @@ struct OfflineGameRow: View {
 
 
 /// Controls, Streams and Games, each with its icon before its name. SwiftUI's segmented picker shows a segment's
-/// icon or its text, never both, so this is AppKit's own segmented control, which can.
+/// icon or its text, never both, so this is AppKit's own segmented control, which can. When the sidebar is too
+/// narrow for the names, the segments show their icons only (names stay as tooltips and for VoiceOver).
 struct SidebarTabs: NSViewRepresentable {
     @Binding var selection: AppFeature
     let features: [AppFeature]
 
     static func title(_ f: AppFeature) -> String { f == .profiles ? "Controls" : f == .streams ? "Streams" : "Games" }
 
-    func makeNSView(context: Context) -> NSSegmentedControl {
-        let c = NSSegmentedControl()
+    func makeNSView(context: Context) -> SidebarTabControl {
+        let c = SidebarTabControl()
         c.trackingMode = .selectOne
         c.segmentDistribution = .fillEqually
         c.target = context.coordinator
         c.action = #selector(Coordinator.changed(_:))
         c.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        c.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         c.setAccessibilityLabel("Show")
         return c
     }
 
-    func updateNSView(_ c: NSSegmentedControl, context: Context) {
+    func updateNSView(_ c: SidebarTabControl, context: Context) {
         context.coordinator.parent = self
-        if c.segmentCount != features.count || (0..<c.segmentCount).contains(where: { c.label(forSegment: $0) != Self.title(features[$0]) }) {
-            c.segmentCount = features.count
-            for (i, f) in features.enumerated() {
-                c.setLabel(Self.title(f), forSegment: i)
-                let config = NSImage.SymbolConfiguration(pointSize: 11, weight: .regular)
-                c.setImage(NSImage(systemSymbolName: f.symbol, accessibilityDescription: nil)?.withSymbolConfiguration(config), forSegment: i)
-                c.setImageScaling(.scaleProportionallyDown, forSegment: i)
-                c.setToolTip(f.detail, forSegment: i)
-            }
-        }
+        let tabs = features.map { SidebarTabControl.Tab(title: Self.title($0), symbol: $0.symbol, tooltip: $0.detail) }
+        if c.tabs != tabs { c.tabs = tabs }
         if let i = features.firstIndex(of: selection), c.selectedSegment != i { c.selectedSegment = i }
+    }
+
+    /// As wide as offered (never narrower than the icons need), so the sidebar's width decides whether names show.
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView c: SidebarTabControl, context: Context) -> CGSize? {
+        let height = c.intrinsicContentSize.height
+        guard let w = proposal.width, w.isFinite else { return CGSize(width: c.fullWidth, height: height) }
+        return CGSize(width: max(w, c.iconWidth), height: height)
     }
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
@@ -896,6 +924,61 @@ struct SidebarTabs: NSViewRepresentable {
             parent.selection = parent.features[c.selectedSegment]
         }
     }
+}
+
+/// The sidebar's segmented tabs: icon and name while every name fits, icons only when the control is narrower.
+final class SidebarTabControl: NSSegmentedControl {
+    struct Tab: Equatable { var title: String; var symbol: String; var tooltip: String }
+
+    var tabs: [Tab] = [] { didSet { rebuild() } }
+    /// Widths with names and with icons only, measured when the tabs change. AppKit's own width with names pads
+    /// every segment generously (about 290 pt for three, more than the sidebar's usual 260), so `fullWidth` is the
+    /// content instead: each segment as wide as the widest icon, gap and name, as the segments are equal.
+    private(set) var fullWidth: CGFloat = 0
+    private(set) var iconWidth: CGFloat = 0
+    private(set) var showsTitles = true
+    /// Between a segment's icon and name, and on each side of a segment's content. Small, as AppKit draws the names
+    /// untruncated down to about the old 216 pt minimum; names show from about that width (a 236 pt sidebar) up.
+    static let gap: CGFloat = 3, padding: CGFloat = 0
+
+    private func rebuild() {
+        segmentCount = tabs.count
+        let config = NSImage.SymbolConfiguration(pointSize: 11, weight: .regular)
+        for (i, t) in tabs.enumerated() {
+            let image = NSImage(systemSymbolName: t.symbol, accessibilityDescription: t.title)?.withSymbolConfiguration(config)
+            setImage(image, forSegment: i)
+            setImageScaling(.scaleProportionallyDown, forSegment: i)
+            setToolTip(t.tooltip, forSegment: i)
+            setWidth(0, forSegment: i)
+            setLabel("", forSegment: i)
+        }
+        iconWidth = super.intrinsicContentSize.width
+        let font = self.font ?? .systemFont(ofSize: NSFont.systemFontSize(for: controlSize))
+        let widest = tabs.indices.map { i in
+            (image(forSegment: i)?.size.width ?? 0) + Self.gap + (tabs[i].title as NSString).size(withAttributes: [.font: font]).width
+        }.max() ?? 0
+        fullWidth = max(iconWidth, CGFloat(tabs.count) * (widest.rounded(.up) + 2 * Self.padding))
+        for (i, t) in tabs.enumerated() { setLabel(t.title, forSegment: i) }
+        showsTitles = true
+        applyWidth(bounds.width)
+    }
+
+    /// Names only when the widest name fits its equal share of the control.
+    private func applyWidth(_ width: CGFloat) {
+        guard !tabs.isEmpty else { return }
+        let show = width <= 0 || width >= fullWidth - 0.5
+        guard show != showsTitles else { return }
+        showsTitles = show
+        for (i, t) in tabs.enumerated() { setLabel(show ? t.title : "", forSegment: i) }
+    }
+
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        applyWidth(newSize.width)
+    }
+
+    /// The narrowest it can be is the icons' width, whatever is showing; SwiftUI's sizeThatFits gives the rest.
+    override var intrinsicContentSize: NSSize { NSSize(width: iconWidth, height: super.intrinsicContentSize.height) }
 }
 
 /// Nokcandu's menu-bar icon: the app icon's cornu and controller in their own colours (as the app icon without its

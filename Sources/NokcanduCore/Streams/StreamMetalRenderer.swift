@@ -176,12 +176,31 @@ public final class StreamMetalRenderer: @unchecked Sendable {
     public private(set) var variableRefresh = false
     public func setSync(vsync v: Bool, variableRefresh vrr: Bool) {
         variableRefresh = vrr
+        os_unfair_lock_lock(&lock); presentsVariably = vrr; os_unfair_lock_unlock(&lock)
         if vrr {
             stopDisplayLink()
             layer.displaySyncEnabled = true
         } else {
             vsync = v
         }
+    }
+
+    /// Guarded by `lock`: VRR is in use (render queue reads it) and the display's shortest refresh interval
+    /// (NSScreen.minimumRefreshInterval; 0 = unknown).
+    private var presentsVariably = false, shortestRefresh: CFTimeInterval = 0
+    /// Main thread: the shortest refresh interval of the display showing the stream (its fastest refresh).
+    public func setMinimumRefreshInterval(_ interval: TimeInterval) {
+        os_unfair_lock_lock(&lock); shortestRefresh = interval; os_unfair_lock_unlock(&lock)
+    }
+
+    /// With VRR, each frame is presented to stay on screen for at least the display's shortest refresh interval
+    /// (`present(_:afterMinimumDuration:)`), as Moonlight's macOS VRR path does (Nonary's moonlight-qt,
+    /// vt_metal.mm). A plain present of a frame decoded sooner than that after the last one can make the display
+    /// wait a whole refresh for it; with the minimum duration it's shown at the panel's next possible refresh.
+    /// Nil (plain present): no VRR, or the interval is unknown or implausible (outside 2–50 ms, 20–500 Hz).
+    static func minimumPresentDuration(variableRefresh: Bool, shortestRefresh: CFTimeInterval) -> CFTimeInterval? {
+        guard variableRefresh, shortestRefresh.isFinite, shortestRefresh >= 0.002, shortestRefresh <= 0.05 else { return nil }
+        return shortestRefresh
     }
 
     /// Main thread: wait for the display's refresh (true) or show each frame at once (false).
@@ -374,7 +393,10 @@ public final class StreamMetalRenderer: @unchecked Sendable {
             guard let self, ms > 0, ms < 1000 else { return }
             os_unfair_lock_lock(&self.lock); self.gpuSum += ms; self.gpuCount += 1; self.gpuMax = max(self.gpuMax, ms); os_unfair_lock_unlock(&self.lock)
         }
-        buffer.present(drawable)
+        os_unfair_lock_lock(&lock)
+        let minimum = given == nil ? Self.minimumPresentDuration(variableRefresh: presentsVariably, shortestRefresh: shortestRefresh) : nil
+        os_unfair_lock_unlock(&lock)
+        if let minimum { buffer.present(drawable, afterMinimumDuration: minimum) } else { buffer.present(drawable) }
         buffer.commit()
         onDrawn?(f)
     }

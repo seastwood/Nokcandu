@@ -26,7 +26,7 @@ struct LaunchDoctorSheet: View {
                     VStack(alignment: .leading, spacing: 3) {
                         ForEach(f.steps, id: \.self) { s in Label(s, systemImage: "checkmark").font(.callout).foregroundStyle(.secondary) }
                     }.frame(maxWidth: .infinity, alignment: .leading)
-                }
+                }.disclosureGroupStyle(WholeRowDisclosureStyle())
             } else {
                 HStack { ProgressView().controlSize(.small); Text(progress).foregroundStyle(.secondary) }
             }

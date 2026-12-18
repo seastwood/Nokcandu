@@ -301,7 +301,7 @@ struct PadHeadProfileSettings: View {
                     settleControls
                     Text("Show it with the controller overlay: Controls → 3D Overlay → Headphone motion picture.").font(.caption).foregroundStyle(.secondary)
                     ForEach(PadHeadDirections.inputs(settings.sectors), id: \.self) { i in
-                        DisclosureGroup(i.title(family)) { editInput(i) }
+                        DisclosureGroup(i.title(family)) { editInput(i) }.disclosureGroupStyle(WholeRowDisclosureStyle())
                     }
                 } else if settings.output != .mouse {
                     Text("Uses the selected stick’s settings and active layer: map its directions to WASD or other keys, macros and actions. For a held radial menu, choose the same stick in the menu, bind a controller button to open it while held, and turn your head to select. Physical stick input combines with head motion; the stronger deflection wins. This is input to Nokcandu’s mapping engine, not a new Windows gamepad.").font(.caption).foregroundStyle(.secondary)
