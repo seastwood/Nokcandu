@@ -205,7 +205,7 @@ regions in both views. To fix a position, edit the numbers and use **Replace…*
   because Delete dropped the cached image. A second, rarer cause: an older copy with the same id under another file
   name could win over the saved file, because duplicates were resolved by layout name. Both are fixed in the shared
   store and library, so Import, Replace… and dropping on the editor all benefit. `testAReplacedImageIsDecodedAgain`
-  and `testReplacingKeepsOnlyTheRevisedFile` cover them. Not yet confirmed by the reporter or by eye in the running app.
+  and `testReplacingKeepsOnlyTheRevisedFile` cover them. The fix ships in 0.17.1 beta 1. Not yet confirmed by the reporter or by eye in the running app.
 - Not yet checked: a layout made by an AI agent from a real photo, dragging a file onto the editor in a running app,
   the Settings section and menus by eye, and Dark Mode over a photo.
 
