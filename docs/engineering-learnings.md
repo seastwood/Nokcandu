@@ -1392,3 +1392,25 @@ read as layer colours (an orange layer looked like the trackpad zones' orange). 
 means "which layer this mapping comes from", so never give mapping text a fixed hue. Details: [controller mapping
 views](controller-mapping-views.md). Nothing saved changes. Undo: revert the change. Status: tests and checks pass; not
 yet checked by eye.
+
+## Custom controller layouts (December 22, 2026)
+
+Scope: the profile editor's controller picture (compact and schematic) for any controller; Settings › Controllers.
+Shared drawing and layout code. Profiles gain an optional `controllerLayout`, which is not inherited. Existing
+profiles decode unchanged and show the same pictures, because no layout exists until one is imported. GitHub issue 23
+requested this. A layout is declarative JSON (an image and normalised control boxes, groups, panel offsets, button
+style and labels), so it never runs third-party code. ControllerKeys files are read by converting their input names.
+Decisions: a layout attaches to a controller by vendor:product ID, and a profile can override it in the Labels menu.
+Panel offsets choose the column (`dx`) and the preferred height (`dy`, `MappingSchematic.Callout.preferredY`). Labels
+keep their lines' order, so the schematic's guarantees still hold. Over a photo, regions are outlines in the mapping's
+colour with a dark rim, and compact captions sit on a plate so they read on any image.
+Lesson: arbitrary user geometry can box a control in. The first test variant (Share between Back, Start and the
+touchpad) failed the schematic rules at 564 and 640 pt. The fix merges a control with no clear way out into the
+nearest group's panel. That decision is made from the structure pass, never from a layer's mappings, so the
+controller stays put across layers. Details, format and the AI prompt are in [custom controller layouts](custom-controller-layouts.md).
+The ControllerKeys file attached to the request imports with no warnings and passes the mapping check;
+`NOKCANDU_CHECK_LAYOUTS` adds any layout file to `--mapping-check`, so a new layout can be checked before import.
+Undo: delete the layouts (Settings › Controllers › Layouts) or the `Layouts` folder; profiles fall back to the
+built-in picture. Status: unit tests and the mapping check pass; not yet checked by eye in the running app or with a
+layout made from a real photo.
+

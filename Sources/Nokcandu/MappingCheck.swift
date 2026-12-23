@@ -29,7 +29,8 @@ enum MappingCheck {
     /// touch zone set too.
     enum Layer: CaseIterable { case long, short, empty, everyZone }
 
-    @MainActor static func picture(_ family: Controllers.Family?, selection: Binding<ControllerProfileEditor.Part>, captions: Bool, tint: Color = .accentColor, short: Bool = false, layer: Layer? = nil) -> ControllerPicture {
+    @MainActor static func picture(_ family: Controllers.Family?, selection: Binding<ControllerProfileEditor.Part>, captions: Bool, tint: Color = .accentColor, short: Bool = false, layer: Layer? = nil,
+                                   custom: LoadedControllerLayout? = nil) -> ControllerPicture {
         let inputs = PadProfiles.Input.allCases
         let layer = layer ?? (short ? .short : .long)
         let label: (PadProfiles.Input) -> String? = { i in
@@ -42,14 +43,14 @@ enum MappingCheck {
             case .long, .everyZone: return samples[n % samples.count]
             }
         }
-        return ControllerPicture(family: family, selection: selection, tester: PadTester(),
+        return ControllerPicture(family: custom.map { $0.layout.buttonStyle?.family } ?? family, selection: selection, tester: PadTester(),
                                  mapped: { label($0) != nil && label($0) != "—" }, label: label,
                                  stickLabel: { $0 == 0 ? "WASD" : "Mouse" }, stickDeadzone: { _ in 0.1 },
                                  tint: tint, targetTint: { $0 == .lb ? .orange : nil },
                                  // Inherited from Base (blue): everything this "layer" doesn't change, and the left stick.
                                  inheritedTint: { [.a, .rb, .lb].contains($0) ? nil : Color(.sRGB, red: 0.2, green: 0.47, blue: 0.96) },
                                  stickInheritedTint: { $0 == 0 ? Color(.sRGB, red: 0.2, green: 0.47, blue: 0.96) : nil },
-                                 changed: { [.a, .rb].contains($0) }, stickChanged: { $0 == 1 }, captions: captions)
+                                 changed: { [.a, .rb].contains($0) }, stickChanged: { $0 == 1 }, captions: captions, custom: custom)
     }
 
     @MainActor static func runAndExit(_ folder: String) -> Never {
@@ -95,6 +96,34 @@ enum MappingCheck {
                 save(AnyView(compact.frame(width: width, height: h)), to: "\(folder)/\(name)-compact-\(Int(width)).png")
             }
         }
+        // Custom layouts (GitHub issue 23): the shipped example, and the example with a touchpad, Share and back
+        // paddles added in PlayStation style. The same rules hold, whatever the layout's panel offsets.
+        for (name, custom) in customLayouts {
+            var selection = ControllerProfileEditor.Part.input(.a)
+            let binding = Binding(get: { selection }, set: { selection = $0 })
+            for width in schematicWidths {
+                let schematic = MappingSchematicView(picture: picture(nil, selection: binding, captions: false, custom: custom), selection: binding, width: width)
+                let problems = schematic.plan.problems
+                failures += problems.isEmpty ? 0 : 1
+                lines.append((problems.isEmpty ? "ok    " : "FAIL  ") + "\(name) schematic \(Int(width))" + (problems.isEmpty ? "" : ": " + problems.joined(separator: "; ")))
+                save(AnyView(schematic), to: "\(folder)/\(name)-schematic-\(Int(width)).png")
+                let first = schematic.plan
+                for layer in Layer.allCases.dropFirst() {
+                    let other = MappingSchematicView(picture: picture(nil, selection: binding, captions: false, layer: layer, custom: custom), selection: binding, width: width).plan
+                    if other.picture != first.picture || other.canvas != first.canvas {
+                        failures += 1
+                        lines.append("FAIL  \(name) schematic \(Int(width)) \(layer): the controller moves between layers")
+                    }
+                }
+            }
+            for width in compactWidths {
+                let compact = picture(nil, selection: binding, captions: true, custom: custom)
+                let size = CGSize(width: width, height: custom.height(for: width))
+                let crowded = compact.compactCaptionPlaces(compact.geometry(size), size: size).filter(\.value.crowded).map(\.key).sorted()
+                lines.append((crowded.isEmpty ? "ok    " : "note  ") + "\(name) compact \(Int(width))" + (crowded.isEmpty ? "" : ": no free place for " + crowded.joined(separator: ", ") + " (tooltip only)"))
+                save(AnyView(compact.frame(width: width, height: size.height)), to: "\(folder)/\(name)-compact-\(Int(width)).png")
+            }
+        }
         // The whole editor, as it opens in a window: the picture (in the view chosen with
         // `-controllerPictureStyle schematic|compact`, a launch argument that saves nothing) beside its settings.
         let pad = PadProfiles.Profile(id: "nokcandu-mapping-check", name: "Mapping check")
@@ -128,9 +157,40 @@ enum MappingCheck {
             save(AnyView(ControllerProfileEditor(profile: p, own: false, gameName: "", all: [p], embedded: true) { _ in }.frame(width: 1280, height: 820)),
                  to: "\(folder)/editor-layer-\(hex.dropFirst())-\(dark ? "dark" : "light").png", dark: dark)
         }
+        failures += unreadableCheckLayouts
         lines.append(failures == 0 ? "Mapping check passed." : "Mapping check FAILED: \(failures) pictures break the rules.")
         print(lines.joined(separator: "\n"))
         exit(failures == 0 ? 0 : 1)
+    }
+
+    @MainActor static var unreadableCheckLayouts = 0
+
+    /// The custom layouts the check draws.
+    @MainActor static var customLayouts: [(String, LoadedControllerLayout)] {
+        let base = ControllerLayout.example
+        var extra = base
+        extra.id = "mapping-check-extra"; extra.buttonStyle = .playstation
+        func at(_ input: String, _ x: Double, _ y: Double, _ w: Double, _ h: Double, panel: ControllerLayout.Panel? = nil) -> ControllerLayout.Control {
+            .init(input: input, x: x / 800, y: y / 520, width: w / 800, height: h / 520, panel: panel)
+        }
+        extra.controls += [at("touchpad", 330, 108, 140, 58, panel: .init(dy: -0.2)), at("misc", 388, 186, 24, 14),
+                           at("paddle2", 104, 428, 40, 40, panel: .init(dx: -0.2)), at("paddle1", 656, 428, 40, 40, panel: .init(dx: 0.2))]
+        func loaded(_ l: ControllerLayout) -> LoadedControllerLayout { .init(layout: l, image: l.imageData.flatMap(NSImage.init(data:))) }
+        var all = [("custom-example", loaded(base)), ("custom-extra", loaded(extra))]
+        // Layout files to check as well (`NOKCANDU_CHECK_LAYOUTS`, paths separated by ":"), such as a new layout
+        // made from a photo. A file that can't be read is reported and fails the check.
+        for path in (ProcessInfo.processInfo.environment["NOKCANDU_CHECK_LAYOUTS"] ?? "").split(separator: ":").map(String.init) {
+            let name = "file-" + URL(fileURLWithPath: path).deletingPathExtension().lastPathComponent.filter { $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" }
+            do {
+                let parsed = try ControllerLayout.parse(try Data(contentsOf: URL(fileURLWithPath: path)))
+                parsed.warnings.forEach { print("note  \(name): \($0)") }
+                all.append((name, loaded(parsed.layout)))
+            } catch {
+                print("FAIL  \(name): \(error.localizedDescription)")
+                unreadableCheckLayouts += 1
+            }
+        }
+        return all
     }
 
     /// Draws a view in a (never shown) window, at 2× in the light (or dark) appearance, and writes it as a PNG.

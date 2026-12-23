@@ -1,0 +1,60 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/seastwood/Nokcandu/blob/main/docs/controller-layout.schema.json",
+  "title": "Nokcandu controller layout",
+  "description": "A custom controller picture for Nokcandu's profile editor: an image and where each control is on it. See docs/custom-controller-layouts.md.",
+  "type": "object",
+  "required": ["version", "id", "name", "image", "controls"],
+  "properties": {
+    "version": { "const": 1, "description": "Format version." },
+    "id": { "type": "string", "minLength": 1, "description": "Stable identifier. A file with the same id replaces the layout when imported." },
+    "name": { "type": "string", "minLength": 1, "description": "Shown in Nokcandu's menus." },
+    "buttonStyle": { "enum": ["xbox", "playstation", "nintendo"], "description": "Button names used in the editor (A/B/X/Y, Cross/Circle/Square/Triangle, L/R/ZL/ZR)." },
+    "controllers": {
+      "type": "array",
+      "items": { "type": "string", "pattern": "^(0[xX])?[0-9A-Fa-f]{1,4}[:-](0[xX])?[0-9A-Fa-f]{1,4}$" },
+      "description": "USB vendor:product IDs (hex) of controllers that get this layout by default when it is imported, e.g. \"2DC8:6006\"."
+    },
+    "aspect": { "type": "number", "exclusiveMinimum": 0.1, "exclusiveMaximum": 10, "description": "Image width divided by height. Optional: read from the image." },
+    "image": { "type": "string", "description": "The controller's picture, Base64-encoded PNG, JPEG or SVG. A data: URL prefix is allowed." },
+    "controls": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/control" }
+    }
+  },
+  "$defs": {
+    "input": {
+      "enum": ["lt", "rt", "lb", "rb", "lstick", "rstick", "up", "down", "left", "right", "a", "b", "x", "y",
+               "back", "start", "guide", "misc", "touchpad", "paddle1", "paddle2", "paddle3", "paddle4"],
+      "description": "Nokcandu's control name. ControllerKeys names (leftBumper, dpadUp, view, menu, xbox, leftThumbstick...) are accepted and converted on import."
+    },
+    "fraction": { "type": "number", "minimum": 0, "maximum": 1 },
+    "control": {
+      "type": "object",
+      "required": ["input", "x", "y", "width", "height"],
+      "properties": {
+        "input": { "$ref": "#/$defs/input" },
+        "x": { "$ref": "#/$defs/fraction", "description": "Left edge of the control's box, as a fraction of the image width." },
+        "y": { "$ref": "#/$defs/fraction", "description": "Top edge of the control's box, as a fraction of the image height." },
+        "width": { "$ref": "#/$defs/fraction" },
+        "height": { "$ref": "#/$defs/fraction" },
+        "shape": { "enum": ["circle", "rounded", "pill", "arm"], "description": "Outline of the clickable region. Default: circle for sticks and face buttons, rounded for bumpers, triggers and the touchpad, pill for small centre buttons, arm for D-pad directions." },
+        "group": { "type": "string", "description": "Controls with the same group share one mapping panel in the schematic view." },
+        "label": { "type": "string", "maxLength": 12, "description": "Name shown for this control instead of the button style's." },
+        "panel": {
+          "type": "object",
+          "description": "Where the group's mapping panel goes in the schematic view (set on one control of the group).",
+          "properties": {
+            "dx": { "type": "number", "minimum": -1, "maximum": 1, "description": "Negative: left column. Positive: right column. 0 or absent: the side the control is on." },
+            "dy": { "type": "number", "minimum": -1, "maximum": 1, "description": "Vertical offset of the panel's middle from the controls' middle, as a fraction of the image height (negative is up)." },
+            "arrangement": { "enum": ["list", "cross"], "description": "cross: the four D-pad directions (or four face buttons) drawn as a cross." },
+            "order": { "type": "array", "items": { "$ref": "#/$defs/input" }, "description": "Order of the group's rows. Default: clockwise from the top for clusters, otherwise as listed." }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

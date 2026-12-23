@@ -1,0 +1,160 @@
+{
+  "aspect" : 1.5384615384615385,
+  "buttonStyle" : "xbox",
+  "controls" : [
+    {
+      "group" : "leftShoulder",
+      "height" : 0.0808,
+      "input" : "lt",
+      "label" : "L2",
+      "panel" : {
+        "dx" : -0.3,
+        "dy" : -0.04
+      },
+      "width" : 0.1375,
+      "x" : 0.1875,
+      "y" : 0.0346
+    },
+    {
+      "group" : "leftShoulder",
+      "height" : 0.0615,
+      "input" : "lb",
+      "width" : 0.1875,
+      "x" : 0.1625,
+      "y" : 0.1308
+    },
+    {
+      "group" : "rightShoulder",
+      "height" : 0.0808,
+      "input" : "rt",
+      "label" : "R2",
+      "panel" : {
+        "dx" : 0.3,
+        "dy" : -0.04
+      },
+      "width" : 0.1375,
+      "x" : 0.675,
+      "y" : 0.0346
+    },
+    {
+      "group" : "rightShoulder",
+      "height" : 0.0615,
+      "input" : "rb",
+      "width" : 0.1875,
+      "x" : 0.65,
+      "y" : 0.1308
+    },
+    {
+      "height" : 0.1846,
+      "input" : "lstick",
+      "width" : 0.12,
+      "x" : 0.2275,
+      "y" : 0.2923
+    },
+    {
+      "height" : 0.1846,
+      "input" : "rstick",
+      "width" : 0.12,
+      "x" : 0.5525,
+      "y" : 0.5423
+    },
+    {
+      "group" : "dpad",
+      "height" : 0.0769,
+      "input" : "up",
+      "panel" : {
+        "arrangement" : "cross",
+        "dx" : -0.3,
+        "dy" : 0.1
+      },
+      "width" : 0.0425,
+      "x" : 0.3663,
+      "y" : 0.5308
+    },
+    {
+      "group" : "dpad",
+      "height" : 0.0654,
+      "input" : "left",
+      "width" : 0.05,
+      "x" : 0.32,
+      "y" : 0.6019
+    },
+    {
+      "group" : "dpad",
+      "height" : 0.0654,
+      "input" : "right",
+      "width" : 0.05,
+      "x" : 0.405,
+      "y" : 0.6019
+    },
+    {
+      "group" : "dpad",
+      "height" : 0.0769,
+      "input" : "down",
+      "width" : 0.0425,
+      "x" : 0.3663,
+      "y" : 0.6615
+    },
+    {
+      "group" : "face",
+      "height" : 0.0846,
+      "input" : "y",
+      "panel" : {
+        "dx" : 0.3,
+        "dy" : -0.02
+      },
+      "width" : 0.055,
+      "x" : 0.685,
+      "y" : 0.25
+    },
+    {
+      "group" : "face",
+      "height" : 0.0846,
+      "input" : "x",
+      "width" : 0.055,
+      "x" : 0.625,
+      "y" : 0.3423
+    },
+    {
+      "group" : "face",
+      "height" : 0.0846,
+      "input" : "b",
+      "width" : 0.055,
+      "x" : 0.745,
+      "y" : 0.3423
+    },
+    {
+      "group" : "face",
+      "height" : 0.0846,
+      "input" : "a",
+      "width" : 0.055,
+      "x" : 0.685,
+      "y" : 0.4346
+    },
+    {
+      "height" : 0.0423,
+      "input" : "back",
+      "width" : 0.055,
+      "x" : 0.3975,
+      "y" : 0.3442
+    },
+    {
+      "height" : 0.0423,
+      "input" : "start",
+      "width" : 0.055,
+      "x" : 0.5475,
+      "y" : 0.3442
+    },
+    {
+      "height" : 0.0846,
+      "input" : "guide",
+      "width" : 0.055,
+      "x" : 0.4725,
+      "y" : 0.4385
+    }
+  ],
+  "id" : "nokcandu-example-controller",
+  "image" : "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA4MDAgNTIwIiB3aWR0aD0iODAwIiBoZWlnaHQ9IjUyMCI+CiAgPGRlZnM+CiAgICA8bGluZWFyR3JhZGllbnQgaWQ9ImJvZHkiIHgxPSIwIiB5MT0iMCIgeDI9IjAiIHkyPSIxIj4KICAgICAgPHN0b3Agb2Zmc2V0PSIwIiBzdG9wLWNvbG9yPSIjOGE4Zjk4Ii8+PHN0b3Agb2Zmc2V0PSIxIiBzdG9wLWNvbG9yPSIjNWQ2MjZiIi8+CiAgICA8L2xpbmVhckdyYWRpZW50PgogIDwvZGVmcz4KICA8cmVjdCB4PSIxNTAiIHk9IjE4IiB3aWR0aD0iMTEwIiBoZWlnaHQ9IjQyIiByeD0iMTYiIGZpbGw9IiM0YTRlNTUiLz4KICA8cmVjdCB4PSI1NDAiIHk9IjE4IiB3aWR0aD0iMTEwIiBoZWlnaHQ9IjQyIiByeD0iMTYiIGZpbGw9IiM0YTRlNTUiLz4KICA8cmVjdCB4PSIxMzAiIHk9IjY4IiB3aWR0aD0iMTUwIiBoZWlnaHQ9IjMyIiByeD0iMTYiIGZpbGw9IiM1NTVhNjIiLz4KICA8cmVjdCB4PSI1MjAiIHk9IjY4IiB3aWR0aD0iMTUwIiBoZWlnaHQ9IjMyIiByeD0iMTYiIGZpbGw9IiM1NTVhNjIiLz4KICA8cGF0aCBkPSJNMTYwIDEwMCBINjQwIEM3MjAgMTAwIDc3MCAxNjAgNzgwIDI2MCBDNzkyIDM4MCA3NzAgNDkwIDcwMCA1MDAgQzY1MCA1MDYgNjIwIDQ3MCA1OTAgNDIwIEgyMTAgQzE4MCA0NzAgMTUwIDUwNiAxMDAgNTAwIEMzMCA0OTAgOCAzODAgMjAgMjYwIEMzMCAxNjAgODAgMTAwIDE2MCAxMDAgWiIgZmlsbD0idXJsKCNib2R5KSIgc3Ryb2tlPSIjM2IzZjQ1IiBzdHJva2Utd2lkdGg9IjMiLz4KICA8Y2lyY2xlIGN4PSIyMzAiIGN5PSIyMDAiIHI9IjU2IiBmaWxsPSIjNDM0NzRlIi8+PGNpcmNsZSBjeD0iMjMwIiBjeT0iMjAwIiByPSI0MCIgZmlsbD0iIzJmMzIzNyIvPgogIDxjaXJjbGUgY3g9IjQ5MCIgY3k9IjMzMCIgcj0iNTYiIGZpbGw9IiM0MzQ3NGUiLz48Y2lyY2xlIGN4PSI0OTAiIGN5PSIzMzAiIHI9IjQwIiBmaWxsPSIjMmYzMjM3Ii8+CiAgPHBhdGggZD0iTTI5MyAyNzYgaDM0IHYzNyBoMzcgdjM0IGgtMzcgdjM3IGgtMzQgdi0zNyBoLTM3IHYtMzQgaDM3IFoiIGZpbGw9IiMyZjMyMzciLz4KICA8Y2lyY2xlIGN4PSI1NzAiIGN5PSIxNTIiIHI9IjIyIiBmaWxsPSIjMmYzMjM3Ii8+PGNpcmNsZSBjeD0iNTIyIiBjeT0iMjAwIiByPSIyMiIgZmlsbD0iIzJmMzIzNyIvPgogIDxjaXJjbGUgY3g9IjYxOCIgY3k9IjIwMCIgcj0iMjIiIGZpbGw9IiMyZjMyMzciLz48Y2lyY2xlIGN4PSI1NzAiIGN5PSIyNDgiIHI9IjIyIiBmaWxsPSIjMmYzMjM3Ii8+CiAgPHJlY3QgeD0iMzE4IiB5PSIxNzkiIHdpZHRoPSI0NCIgaGVpZ2h0PSIyMiIgcng9IjExIiBmaWxsPSIjMmYzMjM3Ii8+CiAgPHJlY3QgeD0iNDM4IiB5PSIxNzkiIHdpZHRoPSI0NCIgaGVpZ2h0PSIyMiIgcng9IjExIiBmaWxsPSIjMmYzMjM3Ii8+CiAgPGNpcmNsZSBjeD0iNDAwIiBjeT0iMjUwIiByPSIyMiIgZmlsbD0iIzJmMzIzNyIgc3Ryb2tlPSIjOWFhMGE4IiBzdHJva2Utd2lkdGg9IjIiLz4KPC9zdmc+",
+  "name" : "Example controller",
+  "version" : 1
+}
