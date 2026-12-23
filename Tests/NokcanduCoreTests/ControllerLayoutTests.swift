@@ -171,6 +171,53 @@ final class ControllerLayoutTests: XCTestCase {
         XCTAssertNil(ControllerLayout.resolve(profileChoice: p.controllerLayout, connected: ["2DC8:6006"], assignments: lib.assignments(), available: []))
     }
 
+    func testReplacingKeepsOnlyTheRevisedFile() throws {
+        let lib = tempLibrary()
+        try lib.save(ControllerLayout.example)
+        // An older copy of the same layout put in the folder by hand under another name, sorting before the new one.
+        var old = ControllerLayout.example; old.name = "A old copy"
+        try old.encoded().write(to: lib.folder.appendingPathComponent("aaa-copy.nokcandu-layout"))
+        var revised = ControllerLayout.example; revised.name = "Revised"; revised.aspect = 2
+        XCTAssertEqual(lib.all().map(\.name), [ControllerLayout.example.name], "the file save writes wins over a copy")
+        try lib.save(revised)
+        XCTAssertEqual(lib.all().map(\.name), ["Revised"])
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: lib.folder.path).filter { $0.hasSuffix(ControllerLayout.fileExtension) },
+                       [lib.url(for: revised.id).lastPathComponent], "older copies with the same id are removed")
+        // Files with other ids are left alone.
+        var other = ControllerLayout.example; other.id = "other"; other.name = "Other"
+        try other.encoded().write(to: lib.folder.appendingPathComponent("zzz.nokcandu-layout"))
+        try lib.save(revised)
+        XCTAssertEqual(Set(lib.all().map(\.id)), [revised.id, "other"])
+        // Delete removes every file with the id.
+        try old.encoded().write(to: lib.folder.appendingPathComponent("aaa-copy.nokcandu-layout"))
+        try lib.delete(revised.id)
+        XCTAssertEqual(lib.all().map(\.id), ["other"])
+    }
+
+    func testSavingAnIDThatDiffersOnlyInCaseKeepsTheFile() throws {
+        let lib = tempLibrary()
+        var lower = ControllerLayout.example; lower.id = "pad"; lower.name = "Lower"
+        try lib.save(lower)
+        var upper = lower; upper.id = "Pad"; upper.name = "Upper"
+        try lib.save(upper)
+        XCTAssertTrue(lib.all().contains { $0.id == "Pad" }, "the file just written is never removed as an old copy")
+    }
+
+    func testAReplacedImageIsDecodedAgain() {
+        var cache = ControllerLayoutImageCache<Int>()
+        var decodes = 0
+        let decode: (Data) -> Int? = { decodes += 1; return $0.count }
+        let l = ControllerLayout.example
+        let first = cache.image(for: l, decode: decode)
+        XCTAssertEqual(cache.image(for: l, decode: decode), first); XCTAssertEqual(decodes, 1, "the same image is decoded once")
+        var revised = l; revised.image = Data("<svg xmlns='http://www.w3.org/2000/svg' width='4' height='2'/>".utf8).base64EncodedString()
+        XCTAssertEqual(cache.image(for: revised, decode: decode), Data(base64Encoded: revised.image)!.count, "same id, new image: decoded again")
+        XCTAssertEqual(decodes, 2)
+        cache.keep(only: [l]); XCTAssertEqual(cache.count, 0, "an entry for a changed image is dropped")
+        _ = cache.image(for: l, decode: decode); cache.keep(only: [l]); XCTAssertEqual(cache.count, 1)
+        cache.keep(only: []); XCTAssertEqual(cache.count, 0, "a deleted layout's image is dropped")
+    }
+
     func testUnreadableFilesAreListedNotFatal() throws {
         let lib = tempLibrary()
         try lib.save(ControllerLayout.example)

@@ -501,14 +501,31 @@ public struct ControllerLayoutLibrary: Sendable {
     public func unreadable() -> [(file: String, problem: String)] { scan().unreadable }
     public func scan() -> (layouts: [ControllerLayout], unreadable: [(file: String, problem: String)]) {
         let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
-        var out: [ControllerLayout] = [], bad: [(String, String)] = []
+        var read: [(file: URL, layout: ControllerLayout)] = [], bad: [(String, String)] = []
         for f in files where f.pathExtension == ControllerLayout.fileExtension {
-            do { out.append(try ControllerLayout.parse(Data(contentsOf: f)).layout) }
+            do { read.append((f, try ControllerLayout.parse(Data(contentsOf: f)).layout)) }
             catch { bad.append((f.lastPathComponent, error.localizedDescription)) }
         }
-        var seen = Set<String>()
-        out = out.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }.filter { seen.insert($0.id).inserted }
-        return (out, bad)
+        // Two files with the same id (one copied in by hand under another name): the one `save` writes wins, so
+        // a replaced layout never comes back from an older copy.
+        var byID: [String: (file: URL, layout: ControllerLayout)] = [:]
+        for r in read {
+            if let kept = byID[r.layout.id], isCanonical(kept.file, for: r.layout.id) || (!isCanonical(r.file, for: r.layout.id) && kept.file.lastPathComponent < r.file.lastPathComponent) { continue }
+            byID[r.layout.id] = r
+        }
+        let out = byID.values.map(\.layout).sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        return (out, bad.sorted { $0.0 < $1.0 })
+    }
+    /// Case-insensitive, like the usual macOS volume: an atomic write keeps the existing file's case.
+    private func isCanonical(_ file: URL, for id: String) -> Bool {
+        file.lastPathComponent.caseInsensitiveCompare(url(for: id).lastPathComponent) == .orderedSame
+    }
+    /// The layout files other than `<id>.nokcandu-layout` that carry `id`.
+    private func otherFiles(with id: String) -> [URL] {
+        ((try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []).filter {
+            $0.pathExtension == ControllerLayout.fileExtension && !isCanonical($0, for: id)
+                && (try? ControllerLayout.parse(Data(contentsOf: $0)).layout.id) == id
+        }
     }
     public func layout(_ id: String) -> ControllerLayout? {
         if let d = try? Data(contentsOf: url(for: id)), let l = try? ControllerLayout.parse(d).layout, l.id == id { return l }
@@ -527,6 +544,9 @@ public struct ControllerLayoutLibrary: Sendable {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let previous = self.layout(layout.id)
         try layout.encoded().write(to: url(for: layout.id), options: .atomic)
+        // Older copies of the same id under other file names would otherwise linger beside the revised file.
+        // Best effort: the revised layout is saved even if an old copy can't be removed (it no longer wins in `scan`).
+        for f in otherFiles(with: layout.id) { try? FileManager.default.removeItem(at: f) }
         var a = assignments()
         var changed = false
         for c in layout.controllers ?? [] where a[c] == nil { a[c] = layout.id; changed = true }
@@ -539,10 +559,7 @@ public struct ControllerLayoutLibrary: Sendable {
     public func delete(_ id: String) throws {
         let f = url(for: id)
         if FileManager.default.fileExists(atPath: f.path) { try FileManager.default.removeItem(at: f) }
-        else if let other = ((try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []).first(where: {
-            $0.pathExtension == ControllerLayout.fileExtension && (try? ControllerLayout.parse(Data(contentsOf: $0)).layout.id) == id }) {
-            try FileManager.default.removeItem(at: other)
-        }
+        for other in otherFiles(with: id) { try FileManager.default.removeItem(at: other) }
         let a = assignments().filter { $0.value != id }
         try saveAssignments(a)
     }
@@ -566,5 +583,27 @@ public struct ControllerLayoutLibrary: Sendable {
     /// What uses a layout: the controllers chosen for it and the profiles that chose it.
     public func users(of id: String, profiles: [PadProfiles.Profile]) -> (controllers: [String], profiles: [String]) {
         (assignments().filter { $0.value == id }.map(\.key).sorted(), profiles.filter { $0.controllerLayout == id }.map(\.name).sorted())
+    }
+}
+
+// MARK: - Decoded images
+
+/// Decoded layout images by layout id. An entry is reused only while the layout still has the same image, so a
+/// layout replaced under the same id draws its new picture at once (not the old one until Nokcandu restarts).
+public struct ControllerLayoutImageCache<Image> {
+    private var entries: [String: (source: String, image: Image)] = [:]
+    public init() {}
+    public var count: Int { entries.count }
+    public mutating func image(for layout: ControllerLayout, decode: (Data) -> Image?) -> Image? {
+        if let e = entries[layout.id], e.source == layout.image { return e.image }
+        entries[layout.id] = nil
+        guard let d = layout.imageData, let i = decode(d) else { return nil }
+        entries[layout.id] = (layout.image, i)
+        return i
+    }
+    /// Forgets the images of layouts that are gone or whose image changed.
+    public mutating func keep(only layouts: [ControllerLayout]) {
+        let current = Dictionary(layouts.map { ($0.id, $0.image) }, uniquingKeysWith: { a, _ in a })
+        entries = entries.filter { id, e in current[id] == e.source }
     }
 }

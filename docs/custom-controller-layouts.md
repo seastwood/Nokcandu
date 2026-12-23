@@ -28,6 +28,10 @@ requested the feature.
 - Files that cannot be read are listed with the reason, and are otherwise ignored.
 - Files are kept in `~/Library/Application Support/Nokcandu/Layouts/`, one `<id>.nokcandu-layout` file each.
   `assignments.json` in the same folder records which controllers use which layout.
+- Replacing a layout (Import with the same id, **Replace…**, or dropping a file on the editor) shows the new picture
+  at once: decoded images are reused only while the layout's image is unchanged. Saving also removes older files in
+  the folder that carry the same id under another name (for example a copy added through **Open Folder**). When two
+  such files are present, the `<id>.nokcandu-layout` file is the one used. Files with other ids are never touched.
 
 **Which picture a profile shows:**
 
@@ -195,6 +199,13 @@ regions in both views. To fix a position, edit the numbers and use **Replace…*
 - December 22, 2026: both pass on a test Mac, and the example's pictures were reviewed. The schematic's fallback that
   merges a boxed-in control into its neighbour's panel was added after the variant failed at 564 and 640 pt (the Share
   button between Back, Start and the touchpad had no clear way out).
+- December 23, 2026 (issue 23 follow-up, "Replace isn't working"): before the fix, the app kept each layout's
+  decoded image by id, so after Replace the Settings thumbnail and the editor picture (and its proportions, when the
+  file gives no `aspect`) stayed on the old image until Nokcandu restarted; deleting and importing again worked
+  because Delete dropped the cached image. A second, rarer cause: an older copy with the same id under another file
+  name could win over the saved file, because duplicates were resolved by layout name. Both are fixed in the shared
+  store and library, so Import, Replace… and dropping on the editor all benefit. `testAReplacedImageIsDecodedAgain`
+  and `testReplacingKeepsOnlyTheRevisedFile` cover them. Not yet confirmed by the reporter or by eye in the running app.
 - Not yet checked: a layout made by an AI agent from a real photo, dragging a file onto the editor in a running app,
   the Settings section and menus by eye, and Dark Mode over a photo.
 

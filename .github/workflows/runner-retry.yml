@@ -1,0 +1,44 @@
+# Runner retry: GitHub drops a job when it can't find a free hosted runner for its label in about 15 minutes
+# ("The job was not acquired by Runner of type hosted even after multiple attempts"). That happens when the
+# xcode-27 pool is busy; nothing in the build has failed. This re-queues such a run's failed jobs, up to two more
+# attempts. Runs that failed for any other reason are left alone.
+# Background: docs/engineering-learnings.md, "Release cancelled before it started".
+name: Runner retry
+
+on:
+  workflow_run:
+    workflows: [CI, Release]
+    types: [completed]
+
+permissions:
+  actions: write
+  checks: read
+
+jobs:
+  retry:
+    if: >-
+      (github.event.workflow_run.conclusion == 'failure' || github.event.workflow_run.conclusion == 'cancelled') &&
+      github.event.workflow_run.run_attempt < 3
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Re-run jobs that never got a runner
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN: ${{ github.event.workflow_run.id }}
+          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+        run: |
+          set -euo pipefail
+          JOBS="$(gh api "repos/$REPO/actions/runs/$RUN/attempts/$ATTEMPT/jobs" --paginate \
+            --jq '.jobs[] | select(.conclusion == "failure" or .conclusion == "cancelled") | .id')"
+          [ -n "$JOBS" ] || { echo "No failed jobs."; exit 0; }
+          for J in $JOBS; do
+            if ! gh api "repos/$REPO/check-runs/$J/annotations" --jq '.[].message' \
+                 | grep -q 'was not acquired by Runner'; then
+              echo "Job $J failed in its steps; not retrying."
+              exit 0
+            fi
+          done
+          echo "Every failed job of run $RUN (attempt $ATTEMPT) waited for a runner and was dropped; re-running."
+          gh run rerun "$RUN" --failed --repo "$REPO"

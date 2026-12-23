@@ -50,7 +50,7 @@ final class ControllerLayoutStore: ObservableObject {
     @Published private(set) var assignments: [String: String] = [:]
     /// Connected gamepads' "VVVV:PPPP", in the order macOS lists them.
     @Published private(set) var connectedIDs: [String] = []
-    private var images: [String: NSImage] = [:]
+    private var images = ControllerLayoutImageCache<NSImage>()
     private var observers: [NSObjectProtocol] = []
     var library = ControllerLayoutLibrary()
 
@@ -67,7 +67,7 @@ final class ControllerLayoutStore: ObservableObject {
         layouts = AppModel.inert ? [] : scan.layouts
         unreadable = AppModel.inert ? [] : scan.unreadable
         assignments = AppModel.inert ? [:] : library.assignments()
-        images = images.filter { id, _ in layouts.contains { $0.id == id } }
+        images.keep(only: layouts)
         refreshConnected()
     }
     func refreshConnected() {
@@ -81,10 +81,7 @@ final class ControllerLayoutStore: ObservableObject {
     }
 
     func image(_ l: ControllerLayout) -> NSImage? {
-        if let i = images[l.id] { return i }
-        guard let d = l.imageData, let i = NSImage(data: d) else { return nil }
-        images[l.id] = i
-        return i
+        images.image(for: l) { NSImage(data: $0) }
     }
     func loaded(_ id: String?) -> LoadedControllerLayout? {
         guard let id, let l = layouts.first(where: { $0.id == id }) else { return nil }

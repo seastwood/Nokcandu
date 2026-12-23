@@ -1414,6 +1414,15 @@ Undo: delete the layouts (Settings › Controllers › Layouts) or the `Layouts`
 built-in picture. Status: unit tests and the mapping check pass; not yet checked by eye in the running app or with a
 layout made from a real photo.
 
+Follow-up (December 23, 2026): Replace left the old picture on screen until a restart. Cause: `ControllerLayoutStore`
+cached decoded images by layout id, and `reload()` kept entries whose id still existed. Fix: `ControllerLayoutImageCache`
+(NokcanduCore) reuses an image only while the layout's Base64 image is the same, and drops entries for changed or
+deleted layouts. The library also resolved two files with the same id by layout name, so a hand-copied older file
+could win; `scan()` now prefers `<id>.nokcandu-layout`, and `save`/`delete` remove other files carrying that id.
+Lesson: a cache keyed only by a stable identifier must also key on the content that a "replace" changes. Migration:
+none needed; existing duplicate files are cleaned up the next time that layout is saved, and nothing else on disk
+changes. Undo: install 0.17.0 beta 1. Status: unit tests pass; the reporter's confirmation is pending.
+
 
 ### Release gate refuses untracked source files
 
