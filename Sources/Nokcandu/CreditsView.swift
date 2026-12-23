@@ -25,56 +25,10 @@ struct CreditsSettings: View {
     static let mitPermission = "Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the \"Software\"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE."
 
     static let groups: [Group] = [
-        Group(title: "Running Windows games", projects: [
-            Project(name: "Wine", by: "The Wine project and its contributors",
-                    what: "Runs Windows programs on the Mac. Nokcandu's resizable window is built into its Mac driver.",
-                    license: "LGPL 2.1", site: "https://www.winehq.org",
-                    donate: [("Donate", "https://www.winehq.org/donate")]),
-            Project(name: "Sikarugir", by: "Gcenx and contributors",
-                    what: "The Wine engines and app wrapper every Nokcandu game runs in.",
-                    license: "LGPL 2.1 and others", site: "https://github.com/Sikarugir-App/Sikarugir",
-                    donate: [("Ko-fi", "https://ko-fi.com/gcenx"), ("PayPal", "https://paypal.me/gcenx")]),
-            Project(name: "Wine Mac driver work by CodeWeavers", by: "CodeWeavers, Inc. and Wine contributors",
-                    what: "Cross-process Metal surfaces and presentation notifications in Nokcandu's Wine 11 driver, from their LGPL Wine sources.",
-                    license: "LGPL 2.1", site: "https://gitlab.winehq.org/wine/wine"),
-            Project(name: "Cross-process child window layers", by: "The macgameport project",
-                    what: "The patch that lets a launcher's helper process draw into its window (Wine bug 60263).",
-                    license: "LGPL 2.1 or later", site: "https://github.com/macgameport/cities-skylines-2-macos"),
-            Project(name: "DXVK", by: "Philip Rebohle and contributors",
-                    what: "Direct3D 8–11 on Vulkan.", license: "zlib", site: "https://github.com/doitsujin/dxvk"),
-            Project(name: "DXMT", by: "Feifan He (3Shain)",
-                    what: "Direct3D 10 and 11 on Metal.", license: "LGPL 2.1", site: "https://github.com/3Shain/dxmt"),
-            Project(name: "MoltenVK", by: "The Khronos Group and contributors",
-                    what: "Vulkan on Metal, under DXVK.", license: "Apache 2.0", site: "https://github.com/KhronosGroup/MoltenVK"),
-            Project(name: "d3d8to9", by: "Patrick Mours (crosire)",
-                    what: "Runs Direct3D 8 games through Direct3D 9.", license: "BSD 2-Clause", site: "https://github.com/crosire/d3d8to9"),
-            Project(name: "GStreamer", by: "The GStreamer project",
-                    what: "Audio and video playback inside the Wine engine.", license: "LGPL 2.1",
-                    site: "https://gstreamer.freedesktop.org"),
-            Project(name: "SDL", by: "Sam Lantinga and contributors",
-                    what: "Game controllers inside the Wine engine.", license: "zlib", site: "https://www.libsdl.org"),
-            Project(name: "Libraries in the Wine engine", by: "Their many authors",
-                    what: "FreeType (fonts), GnuTLS and Nettle (secure connections), ICU (text), Brotli, bzip2, libffi, GMP, libiconv and others.",
-                    license: "Various open-source licenses", site: "https://github.com/Sikarugir-App/Engines"),
-        ]),
-        Group(title: "Fixes and game data", projects: [
-            Project(name: "LAV Filters", by: "Hendrik Leppkes (Nevcairiel)",
-                    what: "The video and music playback fix.", license: "GPL 2",
-                    site: "https://github.com/Nevcairiel/LAVFilters",
-                    donate: [("GitHub Sponsors", "https://github.com/sponsors/Nevcairiel")]),
-            Project(name: "FFmpeg", by: "The FFmpeg developers",
-                    what: "The decoders inside LAV Filters.", license: "LGPL 2.1",
-                    site: "https://ffmpeg.org", donate: [("Donate", "https://ffmpeg.org/donations.html")]),
-            Project(name: "Winetricks", by: "Austin English and contributors",
-                    what: "Recipes for installing Windows components.", license: "LGPL 2.1",
-                    site: "https://github.com/Winetricks/winetricks",
-                    donate: [("GitHub Sponsors", "https://github.com/sponsors/austin987"), ("Patreon", "https://www.patreon.com/austin987")]),
-            Project(name: "umu-protonfixes and umu-database", by: "Open Wine Components",
-                    what: "Known per-game fixes and game identifiers.", license: "BSD 2-Clause / GPL 3",
-                    site: "https://github.com/Open-Wine-Components"),
-            Project(name: "AreWeAntiCheatYet", by: "Its contributors",
-                    what: "Which games' anti-cheat works outside Windows.", license: "MIT",
-                    site: "https://areweanticheatyet.com"),
+        Group(title: "Controllers", projects: [
+            Project(name: "SDL_GameControllerDB", by: "Sam Lantinga and its contributors",
+                    what: "The community list of controller button layouts Nokcandu reads gamepads with.", license: "zlib",
+                    site: "https://github.com/mdqinc/SDL_GameControllerDB"),
             Project(name: "PadSight", by: "Talaria Software LLC; based on VSCView by John Klein (Nielk1)",
                     what: "The Steam Controller (2015) outline the controller overlay draws.", license: "MIT",
                     site: "https://github.com/80sFauxstalgia/padsight",
@@ -82,11 +36,6 @@ struct CreditsSettings: View {
             Project(name: "VSCView", by: "John Klein (Nielk1)",
                     what: "Controller layouts PadSight's outline is based on.", license: "MIT",
                     site: "https://github.com/Nielk1/VSCView"),
-            Project(name: "rpc-bridge", by: "EnderIce2 and contributors",
-                    what: "Discord Rich Presence for Windows games (optional).", license: "MIT",
-                    site: "https://github.com/EnderIce2/rpc-bridge"),
-            Project(name: "cabextract", by: "Stuart Caie",
-                    what: "Unpacks Microsoft cabinet files.", license: "GPL", site: "https://www.cabextract.org.uk"),
         ]),
         Group(title: "Streams", projects: [
             Project(name: "Moonlight", by: "Cameron Gutman and the Moonlight contributors",
@@ -107,29 +56,6 @@ struct CreditsSettings: View {
             Project(name: "Jerasure and GF-Complete", by: "James S. Plank and contributors", what: "Error correction for PlayStation streams.", license: "BSD 3-Clause",
                     site: "https://github.com/ceph/jerasure"),
         ]),
-        Group(title: "Game stores", projects: [
-            Project(name: "gogdl", by: "Heroic Games Launcher",
-                    what: "Downloads GOG games.", license: "GPL 3",
-                    site: "https://github.com/Heroic-Games-Launcher/heroic-gogdl",
-                    donate: [("Ko-fi", "https://ko-fi.com/heroicgames"), ("Patreon", "https://www.patreon.com/heroicgameslauncher")]),
-            Project(name: "Legendary", by: "derrod and contributors",
-                    what: "Downloads Epic Games Store games.", license: "GPL 3",
-                    site: "https://github.com/derrod/legendary", donate: [("Ko-fi", "https://ko-fi.com/derrod")]),
-            Project(name: "Nile", by: "imLinguin and contributors",
-                    what: "Downloads Amazon Games titles.", license: "GPL 3",
-                    site: "https://github.com/imLinguin/nile", donate: [("Ko-fi", "https://ko-fi.com/imlinguin")]),
-        ]),
-        Group(title: "Used to build Nokcandu", projects: [
-            Project(name: "llvm-mingw", by: "Martin Storsjö",
-                    what: "Compiles the Windows half of Nokcandu's Wine driver.", license: "ISC; LLVM: Apache 2.0",
-                    site: "https://github.com/mstorsjo/llvm-mingw"),
-            Project(name: "Zig", by: "Zig Software Foundation",
-                    what: "Builds the borderless-window helper.", license: "MIT",
-                    site: "https://ziglang.org", donate: [("Donate", "https://ziglang.org/zsf/")]),
-            Project(name: "GNU Bison", by: "The GNU Project",
-                    what: "Needed to build Wine.", license: "GPL 3",
-                    site: "https://www.gnu.org/software/bison/", donate: [("Donate to the FSF", "https://my.fsf.org/donate")]),
-        ]),
     ]
 
     var body: some View {
@@ -145,8 +71,6 @@ struct CreditsSettings: View {
                         }
                     }
                 }
-                Text("Nokcandu also downloads some components that aren't open source, from their makers, when a game needs them: Apple's D3DMetal (part of the Sikarugir engine), NVIDIA PhysX, and Microsoft's DirectX and Visual C++ runtimes.")
-                    .font(.caption).foregroundStyle(.secondary)
             }
             .padding(20)
         }

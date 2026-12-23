@@ -5,7 +5,7 @@ import NokcanduCore
 import NokcanduPadEngine
 
 /// Runs and records routines (Controls → Routines). A routine's keys, mouse and controller go out the same way as a
-/// controller profile's: to the stream in front, a Windows game's controller, or macOS. Escape always stops one, as
+/// controller profile's: to the stream in front, a connected launcher game's controller, or macOS. Escape always stops one, as
 /// do its own key, the menu bar, the Stop button on screen and its page. Everything held is let go when it stops.
 @MainActor
 final class Routines: ObservableObject {

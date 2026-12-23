@@ -34,7 +34,7 @@ struct ControllerOwnershipSettings: View {
                 takeover = on
                 ControllerTakeover.preference = on
             }))
-            Text("DualShock 4, DualSense, Xbox Wireless (Bluetooth) and Switch Pro: while a Mac app or CrossOver game is in front with a profile that sends only its own mappings (Routing: Only what this profile maps) or an emulated controller, Nokcandu opens the controller exclusively (kIOHIDOptionsTypeSeizeDevice) and reads it itself, so the game sees only the profile's output, not the controller as well. Given back to macOS as soon as the profile stops applying. Nokcandu's own Windows games and streams aren't affected.")
+            Text("DualShock 4, DualSense, Xbox Wireless (Bluetooth) and Switch Pro: while a Mac app or CrossOver game is in front with a profile that sends only its own mappings (Routing: Only what this profile maps) or an emulated controller, Nokcandu opens the controller exclusively (kIOHIDOptionsTypeSeizeDevice) and reads it itself, so the game sees only the profile's output, not the controller as well. Given back to macOS as soon as the profile stops applying. Streams and a connected game launcher's games aren't affected.")
                 .font(.caption).foregroundStyle(.secondary)
             TimelineView(.periodic(from: .now, by: 1)) { _ in
                 VStack(alignment: .leading, spacing: 4) {

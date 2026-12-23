@@ -40,15 +40,4 @@ final class SteamPadLayerTests: XCTestCase {
         XCTAssertEqual(Set(PadProfiles.ButtonRoute.allCases.map(\.title)).count, 4)
     }
 
-    func testCategoriesCanBeDraggedIntoPlace() throws {
-        LibraryOrganizer.save(LibraryOrganizer.Saved())
-        defer { LibraryOrganizer.save(LibraryOrganizer.Saved()) }
-        for n in ["A", "B", "C"] { try LibraryOrganizer.addCategory(n) }
-        LibraryOrganizer.moveCategory("C", before: "A")
-        XCTAssertEqual(LibraryOrganizer.categories, ["C", "A", "B"])
-        LibraryOrganizer.moveCategory("C", before: "B")
-        XCTAssertEqual(LibraryOrganizer.categories, ["A", "C", "B"])
-        LibraryOrganizer.moveCategory("A", before: "A"); LibraryOrganizer.moveCategory("X", before: "A")
-        XCTAssertEqual(LibraryOrganizer.categories, ["A", "C", "B"])
-    }
 }

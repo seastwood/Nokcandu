@@ -1,10 +1,8 @@
 import Foundation
 
-/// Per-game key remapping. While the game is in front,
-/// Nokcandu's helper inside it swaps the chosen keys with macOS's own keyboard remapping (hidutil), and puts the
-/// keyboard back when you switch away or the game quits. Kept per Windows environment ("key-remap" in its state
-/// folder, beside the helper), like raw mouse capture. Keys are stored as HID usages (page 7 keyboard keys, and
-/// Apple's fn key), the form macOS's remapping takes.
+/// Keyboard layouts: named sets of keys that act as other keys. A stream applies its layout with macOS's own
+/// keyboard remapping (hidutil) while its window is in front, and puts the keyboard back when it leaves. Keys are
+/// stored as HID usages (page 7 keyboard keys, and Apple's fn key), the form macOS's remapping takes.
 public enum KeyRemap {
     public struct Key: Hashable, Identifiable, Sendable {
         public var code: Int
@@ -58,8 +56,8 @@ public enum KeyRemap {
         return out
     }()
     /// fn (Globe): Apple's top-case page 0xFF, usage 3 — what Mac keyboards report (their FnModifierUsagePage).
-    /// 0xFF01 usage 3 is the vendor-keyboard form; it's accepted when reading older settings and the game helper
-    /// maps both when fn is a source.
+    /// 0xFF01 usage 3 is the vendor-keyboard form; it's accepted when reading older settings, and both are mapped
+    /// when fn is a source.
     static let fnUsage: UInt64 = 0xFF_0000_0003
     static let fnVendorUsage: UInt64 = 0xFF01_0000_0003
     /// A key that does nothing (keyboard usage 0: no event).
@@ -73,24 +71,6 @@ public enum KeyRemap {
         public init(from: Int, to: Int?) { self.from = from; self.to = to }
     }
 
-    static func folder(_ contents: URL) -> URL { contents.appendingPathComponent("SharedSupport/nokcandu", isDirectory: true) }
-    static func file(_ contents: URL) -> URL { folder(contents).appendingPathComponent("key-remap") }
-    /// Same scope as raw mouse capture: the game's own environment, or its launcher's.
-    public static func contents(for g: InstalledGame) -> URL? {
-        if let n = g.native { return macGameContents(n) }
-        return WineTools.hostContents(for: g)
-    }
-    /// A Mac game's keys live in Nokcandu's own folder (its app is left untouched); Nokcandu applies them while
-    /// the game is in front.
-    public static func macGameContents(_ n: NativeGame) -> URL {
-        let safe = n.id.map { $0.isLetter || $0.isNumber || $0 == "." || $0 == "-" ? $0 : "_" }
-        return NokPaths.support.appendingPathComponent("Mac Games/\(String(safe))/Contents", isDirectory: true)
-    }
-
-    public static func load(contents: URL) -> [Mapping] {
-        guard let text = try? String(contentsOf: file(contents), encoding: .utf8) else { return [] }
-        return parse(text)
-    }
     static func parse(_ text: String) -> [Mapping] {
         var seen = Set<Int>()
         var byUsage = Dictionary(hidUsages.map { ($0.value, $0.key) }, uniquingKeysWith: { a, _ in a })
@@ -111,11 +91,10 @@ public enum KeyRemap {
         }.joined(separator: "\n") + (m.isEmpty ? "" : "\n")
     }
 
-    // MARK: Layouts shared by games
+    // MARK: Layouts
 
-    /// A named set of remaps that any number of games can use ("Shooter keys"). Editing it changes every game
-    /// using it. Kept in Application Support/Nokcandu/key-layouts.json. One layout can be the default: every game
-    /// that hasn't been given keys of its own follows it.
+    /// A named set of remaps ("Shooter keys"). Kept in Application Support/Nokcandu/key-layouts.json. One layout
+    /// can be the default, which streams follow unless they choose another.
     public struct Layout: Codable, Hashable, Identifiable, Sendable {
         public var id: String
         public var name: String
@@ -123,28 +102,8 @@ public enum KeyRemap {
         public init(id: String = UUID().uuidString, name: String, mappings: [Mapping]) { self.id = id; self.name = name; self.mappings = mappings }
     }
 
-    /// What a Windows environment's keys follow ("key-layout" in its state folder; its keys are in "key-remap").
-    public enum Choice: Equatable, Sendable {
-        /// The default layout, whatever it is (and normal keys while there's none). Every game starts here.
-        case followDefault
-        /// Normal keys, even when there's a default layout.
-        case normal
-        /// Keys of its own, not shared.
-        case own
-        case layout(String)
-        /// A game inside a shared launcher (Steam, Battle.net…) that uses the launcher's keys.
-        case sameAsLauncher
-    }
-
-    /// Games inside a shared launcher keep their own choice in their own app; the launcher's is the fallback.
-    public static func isShared(_ g: InstalledGame) -> Bool { g.usesSharedSteam || g.battleNet != nil || g.hosted != nil }
-    /// Where this game's own keys live: its own app for games inside a launcher, else its Windows environment.
-    public static func gameContents(for g: InstalledGame) -> URL? { isShared(g) ? g.contents : contents(for: g) }
-
     public static var layoutsFile: URL { NokPaths.support.appendingPathComponent("key-layouts.json") }
     public static var defaultFile: URL { NokPaths.support.appendingPathComponent("key-layout-default") }
-    static func layoutFile(_ contents: URL) -> URL { folder(contents).appendingPathComponent("key-layout") }
-
     public static func layouts(file: URL = layoutsFile) -> [Layout] {
         (try? Data(contentsOf: file)).flatMap { try? JSONDecoder().decode([Layout].self, from: $0) } ?? []
     }
@@ -162,138 +121,34 @@ public enum KeyRemap {
         return (all ?? layouts(file: lf)).first { $0.id == id }
     }
 
-    public static func choice(contents: URL, shared: Bool = false) -> Choice {
-        guard let raw = (try? String(contentsOf: layoutFile(contents), encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else {
-            if shared { return .sameAsLauncher }
-            // Keys set before layouts existed are this game's own.
-            return FileManager.default.fileExists(atPath: file(contents).path) ? .own : .followDefault
-        }
-        switch raw {
-        case "launcher": return .sameAsLauncher
-        case "default": return .followDefault
-        case "none": return .normal
-        case "own": return .own
-        default: return .layout(raw)
-        }
-    }
-
-    /// Sets what this environment's keys follow and writes the keys the helper reads.
-    public static func set(_ c: Choice, contents: URL, own: [Mapping] = [], file lf: URL = layoutsFile, defaultFile df: URL = defaultFile) throws {
-        try NokPaths.ensure(folder(contents))
-        let tag: String, keys: [Mapping]
-        switch c {
-        case .followDefault: tag = "default"; keys = defaultLayout(file: df, layoutsFile: lf)?.mappings ?? []
-        case .normal: tag = "none"; keys = []
-        case .own: tag = "own"; keys = own
-        case .layout(let id): tag = id; keys = layouts(file: lf).first { $0.id == id }?.mappings ?? []
-        case .sameAsLauncher:
-            try? FileManager.default.removeItem(at: layoutFile(contents)); try save([], contents: contents); return
-        }
-        try Data((tag + "\n").utf8).write(to: layoutFile(contents), options: .atomic)
-        try save(keys, contents: contents)
-    }
-
-    /// The keys an environment has now.
-    public static func keys(contents: URL) -> [Mapping] { load(contents: contents) }
-
-    /// Writes each environment's keys again from its layout or the default (after a layout or the default changed,
-    /// and at start for games added since). Returns how many changed.
-    @discardableResult
-    public static func refresh(environments: [URL], shared: [URL] = [], file lf: URL = layoutsFile, defaultFile df: URL = defaultFile) -> Int {
-        let all = layouts(file: lf), fallback = defaultLayout(layouts: all, file: df, layoutsFile: lf)?.mappings ?? []
-        let sharedSet = Set(shared)
-        var n = 0
-        for c in Set(environments).union(sharedSet) {
-            let want: [Mapping]
-            switch choice(contents: c, shared: sharedSet.contains(c)) {
-            case .followDefault:
-                want = fallback
-                // Recorded, so keys written here aren't mistaken later for keys of its own.
-                if !FileManager.default.fileExists(atPath: layoutFile(c).path) {
-                    try? NokPaths.ensure(folder(c)); try? Data("default\n".utf8).write(to: layoutFile(c), options: .atomic)
-                }
-            case .layout(let id): want = all.first { $0.id == id }?.mappings ?? fallback
-            case .normal: want = []
-            case .own, .sameAsLauncher: continue
-            }
-            if load(contents: c) != want { try? save(want, contents: c); n += 1 }
-        }
-        return n
-    }
-
-    /// Saves a new or edited layout and updates every environment using it (directly or as the default).
-    @discardableResult
-    public static func store(_ layout: Layout, environments: [URL], shared: [URL] = [], file: URL = layoutsFile, defaultFile df: URL = defaultFile) throws -> Int {
+    /// Saves a new or edited layout.
+    public static func store(_ layout: Layout, file: URL = layoutsFile) throws {
         var all = layouts(file: file)
         if let i = all.firstIndex(where: { $0.id == layout.id }) { all[i] = layout } else { all.append(layout) }
         try saveLayouts(all, file: file)
-        return refresh(environments: environments, shared: shared, file: file, defaultFile: df)
     }
 
-    /// Makes a layout the default for every game that hasn't been given keys of its own (nil: no default).
-    public static func setDefault(_ layout: Layout?, environments: [URL], shared: [URL] = [], file df: URL = defaultFile, layoutsFile lf: URL = layoutsFile) throws {
+    /// Makes a layout the default (nil: no default).
+    public static func setDefault(_ layout: Layout?, file df: URL = defaultFile) throws {
         if let layout {
             try NokPaths.ensure(df.deletingLastPathComponent())
             try Data((layout.id + "\n").utf8).write(to: df, options: .atomic)
         } else {
             try? FileManager.default.removeItem(at: df)
         }
-        refresh(environments: environments, shared: shared, file: lf, defaultFile: df)
     }
 
-    /// Removes a layout. Games that used it keep its keys as their own; if it was the default, there's none.
-    public static func delete(_ layout: Layout, environments: [URL], shared: [URL] = [], file: URL = layoutsFile, defaultFile df: URL = defaultFile) throws {
+    /// Removes a layout; if it was the default, there's none.
+    public static func delete(_ layout: Layout, file: URL = layoutsFile, defaultFile df: URL = defaultFile) throws {
         try saveLayouts(layouts(file: file).filter { $0.id != layout.id }, file: file)
-        for c in Set(environments).union(shared) where choice(contents: c, shared: shared.contains(c)) == .layout(layout.id) {
-            try set(.own, contents: c, own: layout.mappings, file: file, defaultFile: df)
-        }
-        if defaultLayoutID(file: df) == layout.id { try setDefault(nil, environments: environments, shared: shared, file: df, layoutsFile: file) }
-    }
-
-    /// The Windows environments of these games (each once), and the own folders of games inside launchers.
-    public static func environments(_ games: [InstalledGame]) -> [URL] {
-        Array(Set(games.compactMap { contents(for: $0) }))
-    }
-    /// The own folders of games inside launchers (where their keys live when they don't use the launcher's).
-    public static func sharedFolders(_ games: [InstalledGame]) -> [URL] { games.filter(isShared).map(\.contents) }
-
-    // MARK: Games inside shared launchers
-
-    static func routesFile(_ host: URL) -> URL { folder(host).appendingPathComponent("key-remap.tsv") }
-
-    /// For each launcher, which of its programs use a game's own keys: "program.exe<TAB>/…/Game.app/…/key-remap",
-    /// from the launcher's list of each game's programs (app-names.tsv). The helper in each program reads it.
-    @discardableResult
-    public static func refreshRoutes(_ games: [InstalledGame]) -> Int {
-        func key(_ s: String) -> String { s.lowercased().filter { $0.isLetter || $0.isNumber } }
-        var changed = 0
-        var byHost: [URL: [InstalledGame]] = [:]
-        for g in games where isShared(g) { if let h = contents(for: g) { byHost[h, default: []].append(g) } }
-        for (host, members) in byHost {
-            let names = (try? String(contentsOf: folder(host).appendingPathComponent("app-names.tsv"), encoding: .utf8)) ?? ""
-            var lines: [String] = []
-            for line in names.split(separator: "\n") {
-                let parts = line.split(separator: "\t", maxSplits: 1).map(String.init)
-                guard parts.count == 2, let g = members.first(where: { key($0.name) == key(parts[1]) }),
-                      choice(contents: g.contents, shared: true) != .sameAsLauncher else { continue }
-                lines.append(parts[0] + "\t" + file(g.contents).path)
-            }
-            let text = lines.sorted().joined(separator: "\n") + (lines.isEmpty ? "" : "\n")
-            let f = routesFile(host)
-            if lines.isEmpty {
-                if FileManager.default.fileExists(atPath: f.path) { try? FileManager.default.removeItem(at: f); changed += 1 }
-            } else if (try? String(contentsOf: f, encoding: .utf8)) != text {
-                try? NokPaths.ensure(folder(host)); try? Data(text.utf8).write(to: f, options: .atomic); changed += 1
-            }
-        }
-        return changed
+        if defaultLayoutID(file: df) == layout.id { try setDefault(nil, file: df) }
     }
 
     // MARK: A keyboard left remapped
 
     static var activeMarker: URL { NokPaths.support.appendingPathComponent("key-remap-active") }
 
-    /// The game that remapped the keyboard is gone (it crashed or was force-quit) but its mapping is still on:
+    /// The process that remapped the keyboard is gone (it crashed or was force-quit) but its mapping is still on:
     /// put back the mapping that was there before. Cheap when nothing is remapped (one stat). Call off the main thread.
     @discardableResult
     public static func recoverIfStale() -> Bool {
@@ -306,9 +161,9 @@ public enum KeyRemap {
         try? FileManager.default.removeItem(at: activeMarker)
         return true
     }
-    // MARK: Mac games (applied by Nokcandu itself)
+    // MARK: Applying a layout
 
-    /// hidutil's JSON for a key-remap file: fn is mapped from both of its forms, and to the one Mac keyboards send.
+    /// hidutil's JSON for remaps in the key-remap text form: fn is mapped from both of its forms, and to the one Mac keyboards send.
     public static func hidutilJSON(_ text: String) -> String? {
         var pairs: [(UInt64, UInt64)] = []
         for line in text.split(separator: "\n") {
@@ -336,20 +191,8 @@ public enum KeyRemap {
         return "[" + pairs.joined(separator: ",") + "]"
     }
 
-    /// Applies a Mac game's keys (it came to the front). Returns false when it has none.
-    @discardableResult
-    public static func applyForMacGame(_ n: NativeGame) -> Bool {
-        guard let text = try? String(contentsOf: file(macGameContents(n)), encoding: .utf8), let json = hidutilJSON(text) else { return false }
-        if !FileManager.default.fileExists(atPath: activeMarker.path) {
-            let before = (try? Shell.run("/usr/bin/hidutil", ["property", "--get", "UserKeyMapping"], timeout: 10))?.combined ?? ""
-            try? Data("\(getpid())\n\(previousMapping(before))\n".utf8).write(to: activeMarker, options: .atomic)
-        }
-        _ = try? Shell.run("/usr/bin/hidutil", ["property", "--set", json], timeout: 10)
-        return true
-    }
-
     /// Applies a set of remaps to the keyboard now (a stream window came to the front), recording the mapping that
-    /// was there so restoreAfterMacGame (or recovery after a crash) puts it back. Returns false when there are none.
+    /// was there so restoreApplied (or recovery after a crash) puts it back. Returns false when there are none.
     @discardableResult
     public static func applyMappings(_ m: [Mapping]) -> Bool {
         let clean = m.filter { $0.to != $0.from }
@@ -362,21 +205,14 @@ public enum KeyRemap {
         return true
     }
 
-    /// Puts the keyboard back after a Mac game (only a mapping Nokcandu itself applied).
-    public static func restoreAfterMacGame() {
+    /// Puts the keyboard back (only a mapping Nokcandu itself applied).
+    public static func restoreApplied() {
         guard let text = try? String(contentsOf: activeMarker, encoding: .utf8) else { return }
         let lines = text.split(separator: "\n", omittingEmptySubsequences: false)
         guard lines.first.flatMap({ Int32($0) }) == getpid() else { return }
         let previous = lines.count > 1 && lines[1].hasPrefix("[") ? String(lines[1]) : "[]"
         _ = try? Shell.run("/usr/bin/hidutil", ["property", "--set", "{\"UserKeyMapping\":\(previous)}"], timeout: 10)
         try? FileManager.default.removeItem(at: activeMarker)
-    }
-
-    public static func save(_ m: [Mapping], contents: URL) throws {
-        let clean = m.filter { $0.to != $0.from }
-        if clean.isEmpty { try? FileManager.default.removeItem(at: file(contents)); return }
-        try NokPaths.ensure(folder(contents))
-        try Data(text(clean).utf8).write(to: file(contents), options: .atomic)
     }
 
     // MARK: Importing Karabiner-Elements

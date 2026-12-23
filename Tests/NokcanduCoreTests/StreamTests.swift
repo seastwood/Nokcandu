@@ -1063,33 +1063,6 @@ final class EverywhereProfileMapTests: XCTestCase {
     }
 }
 
-final class ControllerSummaryTests: XCTestCase {
-    func testTheReportedSetupReadsAsOneSentence() {
-        let p = ControllerSummary.Profile(name: "Steam Controller xbox", presentAs: .xbox, gyro: .rightStick, gyroByButton: true, changed: 1)
-        XCTAssertEqual(ControllerSummary.line(controllers: ["Steam Controller"], steamController: true, mode: .xbox, steam: true,
-                                              profile: p, everywhere: true, profilesOff: false),
-                       "Steam Controller → Xbox controller · profile “Steam Controller xbox” (used everywhere) · gyro as the right stick (a button turns it on) · rumble on the trackpads")
-    }
-
-    func testWhatGamesSeeFollowsTheSettingThatDecidesIt() {
-        let ds4 = ControllerSummary.Profile(name: "P", presentAs: .dualShock4)
-        XCTAssertEqual(ControllerSummary.seenAs(mode: .native, steam: false, profile: ds4), "DualShock 4", "the profile's emulated controller wins")
-        XCTAssertEqual(ControllerSummary.seenAs(mode: .hidden, steam: false, profile: ds4), "no controller (keys and mouse only)", "Not at all still wins")
-        XCTAssertEqual(ControllerSummary.seenAs(mode: .automatic, steam: false, profile: ControllerSummary.Profile(name: "P")), "Xbox controller", "a profile needs Wine's conversion")
-        XCTAssertEqual(ControllerSummary.seenAs(mode: .automatic, steam: true, profile: nil), "itself, for Steam Input")
-        XCTAssertTrue(ControllerSummary.line(controllers: [], steamController: false, mode: .xbox, steam: false, profile: ds4, everywhere: false, profilesOff: true)
-            .hasPrefix("No controller connected — games will see Xbox controller · controller profiles are off"))
-    }
-
-    func testGyroTurnedOnByAButtonIsNoticed() {
-        var p = PadProfiles.Profile(id: "a", name: "A")
-        var g = PadProfiles.Gyro(); g.output = .rightStick; g.startsOn = false; p.gyro = g
-        p.layers[0][.lt] = PadProfiles.Binding(press: [.trigger(right: true), .gyroOn])
-        let s = ControllerSummary.Profile(p, all: [p])
-        XCTAssertTrue(s.gyroByButton); XCTAssertEqual(s.gyro, .rightStick)
-    }
-}
-
 final class StreamSettingChangesTests: XCTestCase {
     func testWhatWaitsForTheNextStreamAndWhatAppliesNow() {
         let start = StreamProfile(hostID: "h", name: "Home")

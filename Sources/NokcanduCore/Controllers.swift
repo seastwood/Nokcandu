@@ -1,35 +1,12 @@
 import Foundation
 import IOKit.hid
 
-/// How game controllers reach Windows programs.
-///
-/// Wine's controller driver (winebus) can hand Windows a controller two ways: converted to an Xbox controller
-/// (every game understands it, but gyro, touchpads, paddles and extra buttons are lost), or passed through as the
-/// real device ("hidraw": Windows sees the actual Switch Pro Controller, DualSense…, with all its features, but
-/// only programs that know that controller can use it — Steam's own controller support does). Wine passes
-/// PlayStation controllers through by default and converts everything else.
-///
-/// The choice is per Windows environment (all games in a shared Steam or Battle.net share one) and is written to
-/// winebus's per-maker registry keys (HKLM\System\CurrentControlSet\Services\WineBus\Devices\<vid>, value
-/// Hidraw), only while that environment is closed; Wine reads them when it starts.
+/// Game controllers connected to the Mac: who made them and what kind of device each is.
 public enum Controllers {
-    public enum Mode: String, Codable, CaseIterable, Identifiable, Sendable {
-        case automatic, native, xbox, hidden
-        public var id: String { rawValue }
-        public var title: String {
-            switch self {
-            case .automatic: "Automatic"
-            case .native: "As itself"
-            case .xbox: "As an Xbox controller"
-            case .hidden: "Not at all (profiles only)"
-            }
-        }
-    }
-
-    /// Controller makers with their own Windows support worth passing through.
+    /// Controller makers whose controllers Nokcandu has pictures, labels and readers for.
     public enum Family: String, CaseIterable, Sendable {
-        /// `steam2026`: the Steam Controller (2026), for its labels and picture only. Valve's controllers reach
-        /// Windows as `valve`, so it isn't among `allCases` (which decides that).
+        /// `steam2026`: the Steam Controller (2026), for its labels and picture only. It reports Valve's vendor ID, so
+        /// it isn't among `allCases` (which matches vendor IDs).
         case nintendo, playstation, valve, steam2026
         public static var allCases: [Family] { [.nintendo, .playstation, .valve] }
         public var vendorID: Int { switch self { case .nintendo: 0x057E; case .playstation: 0x054C; case .valve, .steam2026: 0x28DE } }
@@ -37,122 +14,6 @@ public enum Controllers {
         /// Valve's layout (either Steam Controller): its trackpads and back grips.
         public var isSteam: Bool { self == .valve || self == .steam2026 }
         public static func of(vendorID: Int) -> Family? { allCases.first { $0.vendorID == vendorID } }
-    }
-
-    // MARK: The environment's choice
-
-    static func settingsURL(_ contents: URL) -> URL { contents.appendingPathComponent("SharedSupport/nokcandu/controllers.json") }
-    struct Saved: Codable { var mode: Mode }
-
-    public static func mode(contents: URL) -> Mode {
-        (try? Data(contentsOf: settingsURL(contents))).flatMap { try? JSONDecoder().decode(Saved.self, from: $0) }?.mode ?? .automatic
-    }
-
-    /// Steam's environment: Steam's own controller support handles controllers as themselves (gyro, trackpads…).
-    public static func isSteamEnvironment(_ contents: URL) -> Bool {
-        contents.standardizedFileURL == SharedSteam.contents.standardizedFileURL || SharedSteam.isHost(contents: contents)
-    }
-
-    /// Passed through (true), converted (false) or Wine's default (nil) for each maker, for a mode.
-    public static func plan(_ mode: Mode, steam: Bool) -> [Family: Bool?] {
-        switch mode {
-        case .native: return Dictionary(uniqueKeysWithValues: Family.allCases.map { ($0, true) })
-        case .xbox, .hidden: return Dictionary(uniqueKeysWithValues: Family.allCases.map { ($0, false) })
-        case .automatic:
-            return steam ? Dictionary(uniqueKeysWithValues: Family.allCases.map { ($0, true) })
-                         : Dictionary(uniqueKeysWithValues: Family.allCases.map { ($0, Optional<Bool>.none) })
-        }
-    }
-
-    /// How a controller of this maker reaches Windows in this environment.
-    public static func passesThrough(_ family: Family?, mode: Mode, steam: Bool) -> Bool {
-        guard let family else { return false }
-        if let decided = plan(mode, steam: steam)[family] ?? nil { return decided }
-        return family == .playstation      // Wine's default
-    }
-
-    static func registryKey(_ f: Family) -> String {
-        #"System\\CurrentControlSet\\Services\\WineBus\\Devices\\"# + String(format: "%04x", f.vendorID)
-    }
-
-    /// Saves and applies the choice. The environment must be closed (Wine rewrites its registry while running).
-    public static func set(_ mode: Mode, contents: URL) throws {
-        try set(mode, contents: contents, snapshot: GameLauncher.freshProcessStatus())
-    }
-    static func environmentClosed(contents: URL, snapshot: ProcessSnapshot) -> Bool {
-        snapshot.reliable && !snapshot.rows.contains { WineTools.owns(pid: $0.0, contents: contents) }
-    }
-    static func preserveBeforeRoutingRepair(_ system: URL) throws {
-        let backup = system.appendingPathExtension("pre-controller-routing-v2")
-        if !FileManager.default.fileExists(atPath: backup.path) {
-            try Data(contentsOf: system).write(to: backup, options: .withoutOverwriting)
-        }
-    }
-    static func set(_ mode: Mode, contents: URL, snapshot: ProcessSnapshot) throws {
-        guard environmentClosed(contents: contents, snapshot: snapshot) else {
-            throw NokError("Quit the games and launcher using this Windows environment first; controllers are set up when it starts.")
-        }
-        let system = contents.appendingPathComponent("SharedSupport/prefix/system.reg")
-        guard FileManager.default.fileExists(atPath: system.path) else { throw NokError("This Windows environment hasn't been set up yet.") }
-        try preserveBeforeRoutingRepair(system)
-        try apply(plan(effective(mode, contents: contents), steam: isSteamEnvironment(contents)), system: system)
-        try applyHidden(mode == .hidden, system: system)
-        try NokPaths.ensure(settingsURL(contents).deletingLastPathComponent())
-        try JSONEncoder().encode(Saved(mode: mode)).write(to: settingsURL(contents), options: .atomic)
-        try Data("v2:\(effective(mode, contents: contents).rawValue)".utf8).write(to: settingsURL(contents).deletingLastPathComponent().appendingPathComponent("controllers-applied"), options: .atomic)
-    }
-
-    /// "Not at all": Wine's controller driver offers no controllers or joysticks to Windows programs, so a game
-    /// played with a profile (keys and mouse) doesn't also react to the controller itself.
-    static func applyHidden(_ hidden: Bool, system: URL) throws {
-        let key = #"System\\CurrentControlSet\\Services\\WineBus"#
-        for (name, on) in [("Enable SDL", 0), ("DisableHidraw", 1), ("DisableInput", 1)] {
-            if hidden { _ = try RegistryText.set(system, key: key, name: name, value: String(format: "dword:%08x", on)) { _ in true } }
-            else { _ = try RegistryText.remove(system, key: key, name: name) }
-        }
-    }
-
-    static func apply(_ plan: [Family: Bool?], system: URL) throws {
-        for f in Family.allCases {
-            let key = registryKey(f)
-            if let on = plan[f] ?? nil {
-                _ = try RegistryText.set(system, key: key, name: "Hidraw", value: String(format: "dword:%08x", on ? 1 : 0)) { _ in true }
-            } else {
-                _ = try RegistryText.remove(system, key: key, name: "Hidraw")
-            }
-        }
-    }
-
-    /// Automatic may choose the SDL/Xbox driver for profiles. An explicit native
-    /// policy must not be silently overridden by another game's shared profile.
-    public static func effective(_ mode: Mode, contents: URL) -> Mode {
-        // A profile that presents the controller as another one is the more specific choice: the imitation needs
-        // Wine's SDL route, even when the game's controllers are otherwise "as themselves". "Not at all" still wins.
-        if mode == .native && PadProfiles.presentsController(contents: contents) { return .xbox }
-        return mode == .automatic && PadProfiles.driverInUse(contents: contents) ? .xbox : mode
-    }
-
-    /// Re-applies a saved choice (and a controller profile's needs) when the registry is out of step — after Repair,
-    /// or a profile set while the game was open. Only while the environment is closed; cheap when nothing changes.
-    public static func refresh(contents: URL) {
-        ControllerHIDFix.refresh(contents: contents)
-        refresh(contents: contents, snapshot: GameLauncher.freshProcessStatus())
-    }
-    static func refresh(contents: URL, snapshot: ProcessSnapshot) {
-        let system = contents.appendingPathComponent("SharedSupport/prefix/system.reg")
-        let saved = FileManager.default.fileExists(atPath: settingsURL(contents).path)
-        let profile = PadProfiles.inUse(contents: contents)
-        let marker = contents.appendingPathComponent("SharedSupport/nokcandu/controllers-applied")
-        let want = "v2:\(effective(mode(contents: contents), contents: contents).rawValue)"
-        guard saved || profile || FileManager.default.fileExists(atPath: marker.path),
-              (try? String(contentsOf: marker, encoding: .utf8)) != want,
-              FileManager.default.fileExists(atPath: system.path),
-              environmentClosed(contents: contents, snapshot: snapshot) else { return }
-        guard (try? preserveBeforeRoutingRepair(system)) != nil else { return }
-        if (try? apply(plan(effective(mode(contents: contents), contents: contents), steam: isSteamEnvironment(contents)), system: system)) != nil,
-           (try? applyHidden(mode(contents: contents) == .hidden, system: system)) != nil {
-            try? Data(want.utf8).write(to: marker, options: .atomic)
-        }
     }
 
     // MARK: What's plugged in
@@ -164,8 +25,8 @@ public enum Controllers {
         public var productID: Int
         public var location: Int
         public var bluetooth: Bool
-        /// It reports itself as a joystick or gamepad. Wine's Mac controller driver only takes those
-        /// (the original Steam Controller presents keyboard, mouse and a Valve-specific interface instead).
+        /// It reports itself as a joystick or gamepad. The original Steam Controller presents keyboard,
+        /// mouse and a Valve-specific interface instead.
         public var isGamepad: Bool
         /// Its primary usage page (1 generic desktop, 2 simulation controls).
         public var usagePage: Int = 1
@@ -240,7 +101,6 @@ public enum Controllers {
         var byDevice: [String: Connected] = [:]
         for d in set {
             let page = int(d, kIOHIDPrimaryUsagePageKey), usage = int(d, kIOHIDPrimaryUsageKey)
-            // What Wine takes on the Mac: generic-desktop gamepads and joysticks (and multi-axis controllers, through SDL).
             let gamepad = page == kHIDPage_GenericDesktop && (usage == kHIDUsage_GD_GamePad || usage == kHIDUsage_GD_Joystick || usage == kHIDUsage_GD_MultiAxisController)
             let transport = str(d, kIOHIDTransportKey)?.lowercased() ?? ""
             let c = Connected(name: str(d, kIOHIDProductKey) ?? "Controller", vendorID: int(d, kIOHIDVendorIDKey), productID: int(d, kIOHIDProductIDKey),
@@ -252,38 +112,6 @@ public enum Controllers {
             byDevice[key] = c
         }
         return byDevice.values.sorted { $0.name < $1.name }
-    }
-
-    /// Requested policy from macOS inventory, not proof of Wine device enumeration.
-    /// What happens to a controller in Windows games, in plain words.
-    public static func describe(_ c: Connected, mode: Mode, steam: Bool, presentAs: PresentedController? = nil) -> String {
-        if c.isSteamControllerReceiver {
-            return "Steam Controller wireless receiver. Turn the controller on; games then see it like the cable version."
-        }
-        let valve = c.vendorID == 0x28de && c.productID == 0x1102 && !c.bluetooth
-        if mode == .hidden { return "Games don't see it. A controller profile can still turn its buttons into keys and mouse." }
-        if let presentAs, c.isGamepad || valve { return "Games see it as a \(presentAs.title), with your profile's mappings." }
-        if valve {
-            if passesThrough(.valve, mode: mode, steam: steam) {
-                return "Passed to Steam as itself, for Steam Input (check Steam → Settings → Controller). Games without Steam Input may not see it."
-            }
-            return "Games see it as an Xbox controller (sticks, buttons, triggers). Trackpads and gyro follow your controller profile; rumble plays on the trackpads."
-        }
-        guard c.isGamepad else { return "Windows games can't use this device yet: Wine on the Mac only takes gamepads and joysticks." }
-        if c.family == nil, c.kind != .gamepad {
-            return "Games see its own axes and buttons, for games with \(c.kind == .wheel ? "wheel" : "joystick") support."
-        }
-        if passesThrough(c.family, mode: mode, steam: steam) {
-            return steam ? "Passed to Steam as itself, so Steam Input can use it." : "Games see it as itself, if they support this controller."
-        }
-        return "Games see it as an Xbox controller" + (c.hasMotion ? ". Its gyro works through a controller profile (as a stick or the mouse), since Xbox controllers have none." : ".")
-    }
-
-    /// The original Steam Controller passed through as itself outside Steam Input rarely works in games; one button
-    /// sets the route that does.
-    public static func recommendsXbox(_ c: Connected, mode: Mode, steam: Bool, presentAs: PresentedController?) -> Bool {
-        presentAs == nil && mode != .hidden && c.vendorID == 0x28de && (c.productID == 0x1102 || c.productID == 0x1142)
-            && !c.bluetooth && passesThrough(.valve, mode: mode, steam: steam)
     }
 
 }

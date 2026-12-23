@@ -2,8 +2,8 @@ import UniformTypeIdentifiers
 import SwiftUI
 import NokcanduCore
 
-/// The sidebar's Profiles tab: controller profiles and keyboard layouts, organised like games. Selecting one
-/// shows it on the right. Works with no games at all, for using Nokcandu just for its remapping.
+/// The sidebar's Profiles tab: controller profiles, keyboard layouts and routines. Selecting one shows it on the
+/// right.
 struct ProfilesSidebar: View {
     @EnvironmentObject var model: AppModel
     @ObservedObject var pad = DesktopPad.shared
@@ -13,9 +13,7 @@ struct ProfilesSidebar: View {
     @ObservedObject var seats = MacControllerSeats.shared
     @State private var pads: [PadProfiles.Profile] = []
     @State private var layouts: [KeyRemap.Layout] = []
-    @State private var padDefault: String?
     @State private var keysDefault: String?
-    @State private var usage: [String: [String]] = [:]       // profile id → game names
     @State private var renaming: String?                      // "pad:<id>" or "keys:<id>"
     @State private var renameText = ""
     /// Folders for sorting controller profiles (only how the sidebar shows them).
@@ -26,7 +24,7 @@ struct ProfilesSidebar: View {
             Toggle(isOn: $pad.enabled) {
                 VStack(alignment: .leading, spacing: 1) {
                     Text("Controller profiles").font(.headline)
-                    Text(pad.enabled ? "On — games and apps use their profiles" : "Off — controllers work as they are everywhere").font(.caption).foregroundStyle(.secondary)
+                    Text(pad.enabled ? "On — apps and streams use their profiles" : "Off — controllers work as they are everywhere").font(.caption).foregroundStyle(.secondary)
                 }
             }
             .toggleStyle(.switch)
@@ -35,7 +33,7 @@ struct ProfilesSidebar: View {
             Section("Settings") {
                 row(title: "Controllers", subtitle: controllersSubtitle, symbol: "gamecontroller.fill")
                     .tag("controllers")
-                row(title: "Controller on the Mac", subtitle: pad.everywhereID != nil || pad.on ? pad.status : "Off — profiles apply only in games", symbol: "desktopcomputer")
+                row(title: "Controller on the Mac", subtitle: pad.everywhereID != nil || pad.on ? pad.status : "Off — profiles apply only to chosen apps and streams", symbol: "desktopcomputer")
                     .tag("mac")
                 row(title: "Controller Settings", subtitle: "Gyro, notes, capture, headphones", symbol: "slider.horizontal.3")
                     .tag("settings")
@@ -58,7 +56,7 @@ struct ProfilesSidebar: View {
                     Text("None yet").foregroundStyle(.secondary).selectionDisabled()
                 }
                 ForEach(layouts) { l in
-                    row(title: l.name, subtitle: l.id == keysDefault ? "Default for all games" : "\(l.mappings.count) key\(l.mappings.count == 1 ? "" : "s")", symbol: "keyboard")
+                    row(title: l.name, subtitle: l.id == keysDefault ? "Default for streams" : "\(l.mappings.count) key\(l.mappings.count == 1 ? "" : "s")", symbol: "keyboard")
                         .tag("keys:" + l.id)
                 }
             }
@@ -93,9 +91,9 @@ struct ProfilesSidebar: View {
             Button("Rename") { finishRename() }.disabled(renameText.trimmingCharacters(in: .whitespaces).isEmpty)
             Button("Cancel", role: .cancel) { renaming = nil }
         } message: { Text(renaming?.hasPrefix("newfolder:") == true || renaming?.hasPrefix("folder:") == true
-                          ? "Folders only sort profiles here; games and sharing aren't affected." : "Games using it keep using it.") }
+                          ? "Folders only sort profiles here; apps and sharing aren't affected." : "Apps and streams using it keep using it.") }
         .modifier(SidebarFooter {
-            // Plain buttons, as at the bottom of Games and Streams (same look), each opening its menu.
+            // Plain buttons, as at the bottom of Streams (same look), each opening its menu.
             VStack(alignment: .leading, spacing: 8) {
                 FooterMenuButton(title: "New Controller Profile", systemImage: "plus.circle") {
                     var items: [FooterMenuItem] = [.item("Blank Profile") { newPad(PadProfiles.Profile(name: "New Profile")) }, .divider]
@@ -137,7 +135,6 @@ struct ProfilesSidebar: View {
         })
         .onAppear(perform: load)
         .onReceive(NotificationCenter.default.publisher(for: .padProfilesChanged)) { _ in load() }
-        .onChange(of: model.libraryRevision) { _, _ in load() }
     }
 
     @discardableResult func newRoutine(_ r: Routine) -> String? {
@@ -201,13 +198,10 @@ struct ProfilesSidebar: View {
 
     func padSubtitle(_ p: PadProfiles.Profile) -> String {
         var parts: [String] = []
-        if p.id == padDefault { parts.append("Default") }
         if pad.profileID == p.id, pad.on { parts.append("Mac") }
         // Controllers with it as their own profile.
         let owners = devices.roster.controllers.filter { $0.fallbackProfileID == p.id }
         if owners.count == 1 { parts.append(owners[0].name) } else if owners.count > 1 { parts.append("\(owners.count) controllers") }
-        let n = usage[p.id]?.count ?? 0
-        if n > 0 { parts.append(n == 1 ? usage[p.id]![0] : "\(n) games") }
         // Mac apps set to use it.
         let apps = pad.rules.filter { $0.value == p.id }.keys.sorted()
         if apps.count == 1, let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: apps[0]) {
@@ -221,7 +215,6 @@ struct ProfilesSidebar: View {
             pad.everywhereID = pad.everywhereID == p.id ? nil : p.id; if pad.everywhereID != nil { pad.enabled = true }
         }
         Menu("Use on the Mac") { UseOnMacItems(profile: p) }
-        Button(p.id == padDefault ? "Stop Using as Default" : "Set as Default for All Games") { ProfileActions.setDefault(p.id == padDefault ? nil : p, model: model) }
         Divider()
         Button("Edit") { model.profileSelection = "pad:" + p.id }
         Button("Rename…") { renameText = p.name; renaming = "pad:" + p.id }
@@ -243,8 +236,8 @@ struct ProfilesSidebar: View {
     }
 
     @ViewBuilder func layoutMenu(_ l: KeyRemap.Layout) -> some View {
-        Button(l.id == keysDefault ? "Stop Using as Default" : "Set as Default for All Games") {
-            try? KeyRemap.setDefault(l.id == keysDefault ? nil : l, environments: KeyRemap.environments(model.games), shared: KeyRemap.sharedFolders(model.games))
+        Button(l.id == keysDefault ? "Stop Using as Default" : "Set as Default for Streams") {
+            try? KeyRemap.setDefault(l.id == keysDefault ? nil : l)
             load()
         }
         Divider()
@@ -255,12 +248,12 @@ struct ProfilesSidebar: View {
             var n = l.name + " copy", i = 2
             while names.contains(n) { n = "\(l.name) copy \(i)"; i += 1 }
             let c = KeyRemap.Layout(name: n, mappings: l.mappings)
-            _ = try? KeyRemap.store(c, environments: [])
+            _ = try? KeyRemap.store(c)
             load(); model.profileSelection = "keys:" + c.id
         }
         Divider()
         Button("Delete", role: .destructive) {
-            try? KeyRemap.delete(l, environments: KeyRemap.environments(model.games), shared: KeyRemap.sharedFolders(model.games))
+            try? KeyRemap.delete(l)
             load(); model.profileSelection = "mac"
         }
     }
@@ -282,11 +275,11 @@ struct ProfilesSidebar: View {
         if id.hasPrefix("folder:") { updateFolders { $0.rename(String(id.dropFirst(7)), to: n) }; renaming = nil; return }
         if id.hasPrefix("pad:"), var p = PadProfiles.profiles().first(where: { $0.id == String(id.dropFirst(4)) }) {
             p.name = n
-            do { try PadProfiles.store(p, environments: KeyRemap.environments(model.games), shared: KeyRemap.sharedFolders(model.games)) }
+            do { try PadProfiles.store(p) }
             catch { model.fail(error); return }
         } else if id.hasPrefix("keys:"), var l = layouts.first(where: { $0.id == String(id.dropFirst(5)) }) {
             l.name = n
-            _ = try? KeyRemap.store(l, environments: [])
+            _ = try? KeyRemap.store(l)
         }
         renaming = nil
         NotificationCenter.default.post(name: .padProfilesChanged, object: nil)
@@ -372,13 +365,7 @@ struct ProfilesSidebar: View {
         var f = PadProfileFolders.load(); f.prune(keeping: Set(pads.map(\.id)))
         if f != folders { folders = f }
         layouts = KeyRemap.layouts()
-        padDefault = PadProfiles.defaultID()
         keysDefault = KeyRemap.defaultLayoutID()
-        var u: [String: [String]] = [:]
-        for g in model.games where !LibraryOrganizer.isLauncher(g) {
-            if let p = DesktopPad.profile(for: g, all: pads) { u[p.id, default: []].append(g.name) }
-        }
-        usage = u
     }
 
     func newPad(_ starter: PadProfiles.Profile, keepName: Bool = false) {
@@ -388,7 +375,7 @@ struct ProfilesSidebar: View {
         var n = p.name, i = 2
         while pads.contains(where: { $0.name == n }) { n = "\(starter.name) \(i)"; i += 1 }
         p.name = n
-        do { try PadProfiles.store(p, environments: []) }
+        do { try PadProfiles.store(p) }
         catch { model.fail(error); return }
         NotificationCenter.default.post(name: .padProfilesChanged, object: nil)
         model.profileSelection = "pad:" + p.id
@@ -399,7 +386,7 @@ struct ProfilesSidebar: View {
         var n = base, i = 2
         while layouts.contains(where: { $0.name == n }) { n = "\(base) \(i)"; i += 1 }
         let l = KeyRemap.Layout(name: n, mappings: source?.mappings ?? [])
-        _ = try? KeyRemap.store(l, environments: [])
+        _ = try? KeyRemap.store(l)
         load()
         model.profileSelection = "keys:" + l.id
     }
@@ -415,11 +402,11 @@ enum ProfileActions {
         var n = p.name + " copy", i = 2
         while names.contains(n) { n = "\(p.name) copy \(i)"; i += 1 }
         c.name = n
-        do { try PadProfiles.store(c, environments: []) }
+        do { try PadProfiles.store(c) }
         catch { model.fail(error); return }
         NotificationCenter.default.post(name: .padProfilesChanged, object: nil)
         model.profileSelection = "pad:" + c.id
-        model.say("Made \(n). Change it, then choose it on the other game's Controls tab.")
+        model.say("Made \(n). Change it, then choose where it's used.")
     }
     @MainActor static func copy(_ p: PadProfiles.Profile, model: AppModel) {
         PadProfileEdits.shared.flushAll()
@@ -544,7 +531,7 @@ enum ProfileActions {
     @MainActor private static func finishImport(_ result: PadProfiles.Imported, model: AppModel, reviewed: Bool = false) {
         if !reviewed, !result.added.isEmpty, !confirmReview(result.added) { return }
         do {
-            for p in result.added { try PadProfiles.store(p, environments: []) }
+            for p in result.added { try PadProfiles.store(p) }
         } catch { model.fail(error); return }
         // A zip of all profiles brings back how they were sorted into folders.
         if let from = result.folders, !result.ids.isEmpty {
@@ -568,22 +555,14 @@ enum ProfileActions {
         if result.added.isEmpty && result.alreadyHere.isEmpty { model.fail(NokError("That isn't a Nokcandu controller profile.")) }
         else { model.say(parts.joined(separator: " ")) }
     }
-    @MainActor static func setDefault(_ p: PadProfiles.Profile?, model: AppModel) {
-        PadProfileEdits.shared.flushAll()
-        do {
-            try PadProfiles.setDefault(p, environments: KeyRemap.environments(model.games), shared: KeyRemap.sharedFolders(model.games))
-            NotificationCenter.default.post(name: .padProfilesChanged, object: nil)
-            model.say(p.map { "\($0.name) is the default controller profile: games you haven't given another one use it." } ?? "No default controller profile.")
-        } catch { model.fail(error) }
-    }
     @MainActor static func delete(_ p: PadProfiles.Profile, model: AppModel) {
         PadProfileEdits.shared.flushAll()
         let p = PadProfiles.profiles().first { $0.id == p.id } ?? p
         do {
-            try PadProfiles.delete(p, environments: KeyRemap.environments(model.games), shared: KeyRemap.sharedFolders(model.games))
+            try PadProfiles.delete(p)
             if DesktopPad.shared.profileID == p.id { DesktopPad.shared.profileID = nil }
             NotificationCenter.default.post(name: .padProfilesChanged, object: nil)
-            model.say("Deleted \(p.name). Games that chose it keep a copy as their own.")
+            model.say("Deleted \(p.name).")
         } catch { model.fail(error) }
     }
 }
@@ -628,13 +607,19 @@ struct PadProfilePage: View {
     @ObservedObject var pad = DesktopPad.shared
     let profile: PadProfiles.Profile
 
-    var users: [String] {
-        let all = PadProfiles.profiles()
-        return model.games.filter { !LibraryOrganizer.isLauncher($0) && DesktopPad.profile(for: $0, all: all)?.id == profile.id }.map(\.name).sorted()
-    }
+    @ObservedObject var devices = ControllerDevices.shared
 
-    var isDefault: Bool { PadProfiles.defaultID() == profile.id }
-    func toggleDefault() { ProfileActions.setDefault(isDefault ? nil : profile, model: model) }
+    /// Where it's chosen: everywhere, the Mac, apps, controllers of their own.
+    var users: [String] {
+        var out: [String] = []
+        if pad.everywhereID == profile.id { out.append("everywhere") }
+        if pad.on, pad.profileID == profile.id { out.append("the Mac") }
+        out += pad.rules.filter { $0.value == profile.id }.keys.sorted().map { id in
+            NSWorkspace.shared.urlForApplication(withBundleIdentifier: id).map { FileManager.default.displayName(atPath: $0.path).replacingOccurrences(of: ".app", with: "") } ?? id
+        }
+        out += devices.roster.controllers.filter { $0.fallbackProfileID == profile.id }.map(\.name)
+        return out
+    }
     func remove() { ProfileActions.delete(profile, model: model); model.profileSelection = "mac" }
 
     var everywhereButton: some View {
@@ -658,21 +643,20 @@ struct PadProfilePage: View {
         Menu {
             Button("Duplicate") { ProfileActions.duplicate(profile, model: model) }
             Menu("Share") { shareItems }
-            Button(isDefault ? "Stop Using as Default" : "Set as Default") { toggleDefault() }
             Divider()
             Button("Delete Profile", role: .destructive) { remove() }
         } label: { Image(systemName: "ellipsis.circle") }
         .menuIndicator(.hidden).fixedSize()
-        .help("Duplicate, share, set as the default or delete this profile")
+        .help("Duplicate, share or delete this profile")
         .accessibilityLabel("More profile actions")
     }
 
     /// Where the profile is used, short enough for one line under its name; the full sentence is its tooltip.
     var usageLine: String {
-        users.isEmpty ? "Not used by any game yet" : "Used by " + ListFormatter.localizedString(byJoining: users)
+        users.isEmpty ? "Not in use yet" : "Used by " + ListFormatter.localizedString(byJoining: users)
     }
     var usageHelp: String {
-        users.isEmpty ? "Not used by any game yet. Choose it on a game's Controls tab, set it as the default, or use it on the Mac."
+        users.isEmpty ? "Not in use yet. Use it on the Mac, for an app (Controller on the Mac), for a controller, for a stream, or everywhere."
                       : "Used by " + ListFormatter.localizedString(byJoining: users) + "."
     }
     /// Use Everywhere and Use on the Mac in one menu, for a narrow window.
@@ -691,30 +675,29 @@ struct PadProfilePage: View {
     var body: some View {
         // The page's usage line and actions share the editor's header (title, actions, then the editor's controls),
         // so a narrow window doesn't stack a separate actions row above it.
-        ControllerProfileEditor(profile: profile, own: false, gameName: "", all: PadProfiles.profiles(), embedded: true,
+        ControllerProfileEditor(profile: profile, all: PadProfiles.profiles(), embedded: true,
                                 page: .init(subtitle: usageLine, subtitleHelp: usageHelp,
                                             full: AnyView(HStack(spacing: 10) {
                                                 everywhereButton; macButton
                                                 Button("Duplicate") { ProfileActions.duplicate(profile, model: model) }
-                                                    .fixedSize().help("A copy to change for another game, leaving this one as it is.")
+                                                    .fixedSize().help("A copy to change for another app or game, leaving this one as it is.")
                                                 Menu("Share") { shareItems }
                                                     .fixedSize()
                                                     .help("Send this profile to someone: they add it with New Controller Profile → Import.")
-                                                Button(isDefault ? "Stop Using as Default" : "Set as Default") { toggleDefault() }.fixedSize()
                                                 Button(role: .destructive) { remove() } label: { Image(systemName: "trash") }
                                                     .help("Delete this profile")
                                             }),
                                             medium: AnyView(HStack(spacing: 10) { everywhereButton; macButton; moreMenu }),
                                             compact: AnyView(HStack(spacing: 8) { useMenu; moreMenu }))) { p in
             do {
-                try PadProfiles.store(p, environments: KeyRemap.environments(model.games), shared: KeyRemap.sharedFolders(model.games))
+                try PadProfiles.store(p)
                 NotificationCenter.default.post(name: .padProfilesChanged, object: nil)
             } catch { model.fail(error) }
         }
     }
 }
 
-/// A keyboard layout: keys that act as other keys while a game using it is in front.
+/// A keyboard layout: keys that act as other keys while a stream using it is in front.
 struct KeyLayoutPage: View {
     @EnvironmentObject var model: AppModel
     @State var layout: KeyRemap.Layout
@@ -723,14 +706,14 @@ struct KeyLayoutPage: View {
         Form {
             Section {
                 TextField("Name", text: $layout.name)
-                Toggle("Default for all games", isOn: Binding(get: { KeyRemap.defaultLayoutID() == layout.id }, set: { on in
-                    try? KeyRemap.setDefault(on ? layout : nil, environments: KeyRemap.environments(model.games), shared: KeyRemap.sharedFolders(model.games))
+                Toggle("Default for streams", isOn: Binding(get: { KeyRemap.defaultLayoutID() == layout.id }, set: { on in
+                    try? KeyRemap.setDefault(on ? layout : nil)
                     model.objectWillChange.send()
                 }))
             } header: {
                 InspectorTitle(title: layout.name, subtitle: "Keyboard layout", symbol: "keyboard")
             } footer: {
-                Text("Games following the default use it unless you choose something else on their Controls tab. Switching to another app puts your keyboard back.").font(.caption).foregroundStyle(.secondary)
+                Text("Streams following the default use it unless you choose another layout in the stream profile. Switching to another app puts your keyboard back.").font(.caption).foregroundStyle(.secondary)
             }
             Section("Keys") {
                 ForEach(layout.mappings) { m in
@@ -759,7 +742,7 @@ struct KeyLayoutPage: View {
             }
             Section {
                 Button("Delete Layout", role: .destructive) {
-                    try? KeyRemap.delete(layout, environments: KeyRemap.environments(model.games), shared: KeyRemap.sharedFolders(model.games))
+                    try? KeyRemap.delete(layout)
                     model.profileSelection = "mac"
                     NotificationCenter.default.post(name: .padProfilesChanged, object: nil)
                 }
@@ -767,7 +750,7 @@ struct KeyLayoutPage: View {
         }
         .formStyle(.grouped)
         .onChange(of: layout) { _, l in
-            _ = try? KeyRemap.store(l, environments: KeyRemap.environments(model.games), shared: KeyRemap.sharedFolders(model.games))
+            _ = try? KeyRemap.store(l)
             NotificationCenter.default.post(name: .padProfilesChanged, object: nil)
         }
     }

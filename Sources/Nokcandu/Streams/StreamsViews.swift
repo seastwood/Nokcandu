@@ -595,7 +595,7 @@ struct StreamProfileEditor: View {
                 Picker("Mouse", selection: $profile.input.mouse) { ForEach(StreamProfile.Input.Mouse.allCases, id: \.self) { Text($0.title).tag($0) } }
                     .labelsHidden().frame(maxWidth: 220)
             }
-            SettingRow(title: "Keyboard layout", info: "The keyboard layout (from Controls → Keyboard Layouts) used while the stream is in front, with macOS's own key remapping, so every key works, Caps Lock and modifiers included. The default layout is the one your games follow. The keyboard goes back when you switch away or the stream ends.") {
+            SettingRow(title: "Keyboard layout", info: "The keyboard layout (from Controls → Keyboard Layouts) used while the stream is in front, with macOS's own key remapping, so every key works, Caps Lock and modifiers included. The default is the layout set as Default for streams. The keyboard goes back when you switch away or the stream ends.") {
                 Picker("Keyboard layout", selection: $profile.input.keyboardLayout) {
                     let layouts = KeyRemap.layouts()
                     Text(KeyRemap.defaultLayout(layouts: layouts).map { "The default layout (\($0.name))" } ?? "The default layout (none set)").tag(String?.none)

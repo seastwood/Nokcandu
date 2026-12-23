@@ -50,27 +50,25 @@ final class ControllerRosterTests: XCTestCase {
     }
 
     func testProfilesAreChosenInOneFixedOrder() {
-        func pick(everywhere: String? = nil, game: String? = nil, forController: String? = nil, gameProfile: String? = nil,
-                  rule: String? = nil, own: String? = nil, mac: String? = nil) -> (String?, ControllerRoster.Reason) {
-            let r = ControllerRoster.resolve(everywhere: everywhere, game: game, gameForController: forController, gameProfile: gameProfile,
+        func pick(everywhere: String? = nil, launcherGame: String? = nil, rule: String? = nil, own: String? = nil,
+                  mac: String? = nil) -> (String?, ControllerRoster.Reason) {
+            let r = ControllerRoster.resolve(everywhere: everywhere, launcherGameWithOwnProfile: launcherGame,
                                              appName: "Blender", appRule: rule, controllerFallback: own, macDefault: mac)
             return (r.id, r.reason)
         }
-        XCTAssertEqual(pick(everywhere: "e", game: "Noita", forController: "c", gameProfile: "g").0, "e")
-        XCTAssertEqual(pick(game: "Noita", forController: "c", gameProfile: "g", own: "o").1, .gameForController("Noita"))
-        XCTAssertEqual(pick(game: "Noita", gameProfile: "g", own: "o").0, "g")
-        let none = pick(game: "Noita", own: "o", mac: "m")
-        XCTAssertNil(none.0, "a game without a profile keeps controllers as they are; the controller's own profile is for other apps")
-        XCTAssertEqual(none.1, .gameNone("Noita"))
+        XCTAssertEqual(pick(everywhere: "e", launcherGame: "Noita").0, "e")
+        let game = pick(launcherGame: "Noita", rule: "r", own: "o", mac: "m")
+        XCTAssertNil(game.0, "a launcher's game running its own profile: Nokcandu stands aside")
+        XCTAssertEqual(game.1, .launcherGame("Noita"))
         XCTAssertEqual(pick(rule: "r", own: "o", mac: "m").0, "r")
         XCTAssertEqual(pick(rule: "off", own: "o").0, nil)
         XCTAssertEqual(pick(own: "o", mac: "m").1, .controllerFallback)
         XCTAssertEqual(pick(mac: "m").1, .macDefault)
         XCTAssertEqual(pick().1, .none)
-        XCTAssertEqual(ControllerRoster.Reason.gameForController("Noita").words, "Noita's choice for this controller")
+        XCTAssertEqual(ControllerRoster.Reason.launcherGame("Noita").words, "Noita runs its launcher's profile")
     }
 
-    func testPlayersFileForWindowsGames() {
+    func testPlayersFileForALaunchersGames() {
         var r = ControllerRoster()
         let a = r.saw(vendorID: 0x057E, productID: 0x2009, serial: "98-B6-E9-01-02-03", nth: 0, name: "Pro Controller")
         let b = r.saw(vendorID: 0x045E, productID: 0x0B13, serial: nil, nth: 0, name: "Xbox")
@@ -116,20 +114,5 @@ final class ControllerRosterTests: XCTestCase {
         XCTAssertEqual(PadProfiles.compile(nil, controllers: ["k": "p"], all: all)?.hasPrefix("nokpad 1\ncontroller k begin\n"), true)
         XCTAssertNil(PadProfiles.compile(nil, controllers: [:], all: all))
         XCTAssertEqual(PadProfiles.compile(game, controllers: [:], all: all), PadProfiles.compile(game, all: all), "nothing changes without choices")
-    }
-
-    func testPerControllerChoicesAreStoredWithTheGame() throws {
-        let contents = FileManager.default.temporaryDirectory.appendingPathComponent("contents-\(UUID().uuidString)")
-        let profilesFile = contents.appendingPathComponent("profiles.json"), defaultFile = contents.appendingPathComponent("default")
-        defer { try? FileManager.default.removeItem(at: contents) }
-        try FileManager.default.createDirectory(at: contents, withIntermediateDirectories: true)
-        try PadProfiles.setControllerChoice("p1", controller: "057e:2009:n:0", contents: contents, file: profilesFile, defaultFile: defaultFile)
-        try PadProfiles.setControllerChoice("p2", controller: "045e:0b13:s:abcdef123456", contents: contents, file: profilesFile, defaultFile: defaultFile)
-        XCTAssertEqual(PadProfiles.controllerChoices(contents: contents), ["057e:2009:n:0": "p1", "045e:0b13:s:abcdef123456": "p2"])
-        try PadProfiles.setControllerChoice(nil, controller: "057e:2009:n:0", contents: contents, file: profilesFile, defaultFile: defaultFile)
-        XCTAssertEqual(PadProfiles.controllerChoices(contents: contents), ["045e:0b13:s:abcdef123456": "p2"])
-        try PadProfiles.setControllerChoice(nil, controller: "045e:0b13:s:abcdef123456", contents: contents, file: profilesFile, defaultFile: defaultFile)
-        XCTAssertFalse(FileManager.default.fileExists(atPath: PadProfiles.controllerChoicesFile(contents).path))
-        XCTAssertThrowsError(try PadProfiles.setControllerChoice("p", controller: "bad key", contents: contents, file: profilesFile, defaultFile: defaultFile))
     }
 }

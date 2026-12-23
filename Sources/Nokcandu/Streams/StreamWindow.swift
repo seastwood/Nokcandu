@@ -250,7 +250,7 @@ import Metal
         if let m = pttMonitor { NSEvent.removeMonitor(m); pttMonitor = nil }
         displayLink?.invalidate(); displayLink = nil
         gamepads.stop()
-        MacGameKeys.shared.streamFront(nil)
+        StreamKeyLayout.shared.streamFront(nil)
         StreamSystemShortcuts.capture(false)
         vban?.stop(); vban = nil
         releaseMouse()
@@ -588,7 +588,7 @@ import Metal
     /// The stream's keyboard layout, on while its window is in front.
     private func applyKeyboardLayout() {
         let front = state.connected && !ended && window?.isKeyWindow == true && NSApp.isActive
-        MacGameKeys.shared.streamFront(front ? profile.input.keyMappings() : nil)
+        StreamKeyLayout.shared.streamFront(front ? profile.input.keyMappings() : nil)
         // With ⌘ kept on the Mac its shortcuts must keep working, so the Mac's shortcuts stay on too.
         StreamSystemShortcuts.capture(front && profile.input.captureSystemShortcuts && profile.input.commandAsWindowsKey)
     }
@@ -742,7 +742,7 @@ import Metal
         DesktopPad.shared.evaluate(force: true)
     }
     func windowDidResignKey(_ notification: Notification) {
-        MacGameKeys.shared.streamFront(nil)
+        StreamKeyLayout.shared.streamFront(nil)
         StreamSystemShortcuts.capture(false)
         if state.connected, profile.input.clipboard { fetchClipboard(auto: true) }
         releaseMouse()

@@ -16,7 +16,7 @@ struct AppRollbackSection: View {
         VStack(alignment: .leading, spacing: 8) {
             Divider()
             Text("Return to Another Nokcandu Version").font(.body.bold())
-            Text("Only Nokcandu is replaced. Games, saves, installed Wine versions and saved settings stay in place. Nokcandu restarts; running games can stay open. Older app versions may not understand newer settings.")
+            Text("Only Nokcandu is replaced. Profiles, routines and saved settings stay in place. Nokcandu restarts. Older app versions may not understand newer settings.")
                 .font(.caption).foregroundStyle(.secondary)
             if !saved.isEmpty || !releases.isEmpty {
                 Picker("App version", selection: $selected) {

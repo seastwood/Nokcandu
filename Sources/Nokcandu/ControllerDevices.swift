@@ -429,13 +429,13 @@ final class ControllerDevices: ObservableObject {
             guard b.level <= 0.15, !warnedLow.contains(key) else { continue }
             warnedLow.insert(key)
             let name = roster.controller(key)?.name ?? connected.first { $0.key == key }?.name ?? "A controller"
-            Notifier.post(title: "\(name) is low on battery", body: "\(b.percent)% left. Charge it soon so it doesn't switch off mid-game.", gameID: nil)
+            Notifier.post(title: "\(name) is low on battery", body: "\(b.percent)% left. Charge it soon so it doesn't switch off mid-game.")
         }
     }
 
-    // MARK: Windows games
+    // MARK: A launcher's games (LauncherConnection)
 
-    /// The players file Windows games' controller driver reads (controller-players).
+    /// The players file a launcher's helpers read (controller-players).
     private var lastPlayersText = ""
     private func writePlayers() {
         let list = connected.compactMap { c -> ControllerRoster.Connected? in
@@ -448,19 +448,14 @@ final class ControllerDevices: ObservableObject {
         try? NokPaths.ensure(ControllerRoster.playersFile.deletingLastPathComponent())
         try? Data(text.utf8).write(to: ControllerRoster.playersFile, options: .atomic)
     }
-    /// What the Windows games running now report: the player each controller became.
+    /// What the launcher game in front reports: the player each controller became.
     private func readWindowsPlayers() {
         var seen: [String: Int] = [:]
-        let hosts = Set(DesktopPad.shared.games.compactMap { WineTools.hostContents(for: $0)?.standardizedFileURL })
-        for host in hosts {
-            let f = host.appendingPathComponent("SharedSupport/nokcandu/pad-players-seen")
-            guard let t = try? String(contentsOf: f, encoding: .utf8), let pid = ControllerRoster.seenProcess(t), kill(pid_t(pid), 0) == 0 else { continue }
-            seen.merge(ControllerRoster.parseSeen(t)) { a, _ in a }
-        }
+        if let game = DesktopPad.shared.launcherGame { seen = LauncherConnection.playersSeen(game) }
         if seen != windowsPlayers { windowsPlayers = seen; invalidate() }
     }
 
-    /// The player a controller is in Windows games: what a running game reported, or else what it would be (the
+    /// The player a controller is in a launcher's games: what the game in front reported, or else what it would be (the
     /// Steam Controller a profile reads first under Auto, as the game's driver does).
     func windowsPlayer(_ key: String) -> (player: Int, reported: Bool) {
         if let n = windowsPlayers[key] { return (n, true) }

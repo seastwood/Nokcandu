@@ -125,7 +125,7 @@ struct SettingNote: View {
     }
 }
 
-/// A titled group of settings on a game's page.
+/// A titled group of settings.
 struct SettingsSection<Content: View>: View {
     let title: String
     var info: String? = nil

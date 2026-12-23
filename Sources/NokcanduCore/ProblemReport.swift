@@ -1,7 +1,7 @@
 import Foundation
 
 /// "Report a Problem": a plain-text report of what's needed to fix a bug (Nokcandu and macOS versions,
-/// the Mac's chip, the game's setup, diagnostics and the end of its logs), with personal details taken
+/// the Mac's chip), with personal details taken
 /// out. The person reads it before anything leaves the Mac; nothing is sent automatically.
 public enum ProblemReport {
     public static let issuesURL = URL(string: "https://github.com/seastwood/Nokcandu/issues/new")!
@@ -18,17 +18,10 @@ public enum ProblemReport {
         return "\(sysctl("hw.model")) · \(sysctl("machdep.cpu.brand_string")) · \(mem) GB"
     }
 
-    public static func build(game: InstalledGame?, description: String, nokcanduVersion: String) -> String {
+    public static func build(description: String, nokcanduVersion: String) -> String {
         var out = "### What happened\n\(description.isEmpty ? "(describe the problem)" : description)\n\n"
         out += "### Setup\n"
         out += "- Nokcandu \(nokcanduVersion)\n- macOS \(ProcessInfo.processInfo.operatingSystemVersionString)\n- \(machine())\n"
-        if let g = game {
-            out += "- Game: \(g.name)\n- Engine: \(g.wineVersion ?? "none")\n"
-            if g.native == nil { out += "- " + GameNotes.currentSetup(g).replacingOccurrences(of: "\n", with: "\n- ") + "\n" }
-            let fixes = CompatibilityFixes.installedIDs(for: g)
-            if !fixes.isEmpty { out += "- Fixes: \(fixes.joined(separator: ", "))\n" }
-            out += "\n### Diagnostics\n```\n" + Diagnostics.collect(g, includeHashes: false).text() + "\n```\n"
-        }
         return redact(out)
     }
 
@@ -41,8 +34,6 @@ public enum ProblemReport {
         }
         t = t.replacingOccurrences(of: #"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"#, with: "<email>", options: .regularExpression)
         t = t.replacingOccurrences(of: #"7656119[0-9]{10}"#, with: "<steam id>", options: .regularExpression)
-        // Wine's per-user folders under drive_c/users/<name>.
-        t = t.replacingOccurrences(of: #"(drive_c/users/|C:\\users\\)(?!Public|crossover|steamuser)[^/\\\s]+"#, with: "$1<user>", options: [.regularExpression, .caseInsensitive])
         return t
     }
 

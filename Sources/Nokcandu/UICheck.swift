@@ -2,12 +2,11 @@ import AppKit
 import SwiftUI
 import NokcanduCore
 
-/// `Nokcandu --ui-check <report file>`: lays out the main window at its smallest size in every sidebar tab, with
-/// worst-case content (many games with very long names, warnings showing, a game selected), and checks that
-/// nothing needs more room than the window has. A view that does pushes the whole window's layout past its edges:
-/// the sidebar tabs, search field and footer end up off screen (a long login-item warning did this once).
+/// `Nokcandu --ui-check <report file>`: lays out the main window at its smallest size in every sidebar tab, and the
+/// detail pages with the most settings, and checks that nothing needs more room than the window has. A view that
+/// does pushes the whole window's layout past its edges: the sidebar tabs and footer end up off screen.
 ///
-/// It runs with an inert model: no services start, no library is read, no setting is saved, and controllers
+/// It runs with an inert model: no services start, nothing is read, no setting is saved, and controllers
 /// aren't touched, so it can run while Nokcandu itself is open. build-app.sh --test runs it before installing.
 enum UICheck {
     static var reportPath: String? {
@@ -22,8 +21,6 @@ enum UICheck {
     struct Scenario {
         var name: String
         var tab: AppModel.SidebarTab
-        var conflicts: Bool
-        var selectGame: Bool
         var size: CGSize
     }
 
@@ -31,12 +28,7 @@ enum UICheck {
         var out: [Scenario] = []
         for size in [minimum, CGSize(width: 1400, height: 900)] {
             for tab in AppModel.SidebarTab.allCases {
-                for conflicts in [false, true] {
-                    for select in tab == .games ? [false, true] : [false] {
-                        out.append(Scenario(name: "\(tab.rawValue) \(Int(size.width))x\(Int(size.height))" + (conflicts ? " +warning" : "") + (select ? " +game" : ""),
-                                            tab: tab, conflicts: conflicts, selectGame: select, size: size))
-                    }
-                }
+                out.append(Scenario(name: "\(tab.rawValue) \(Int(size.width))x\(Int(size.height))", tab: tab, size: size))
             }
         }
         return out
@@ -46,22 +38,12 @@ enum UICheck {
         AppModel.inert = true
         let app = NSApplication.shared
         app.setActivationPolicy(.prohibited)
-        let long = "An Extremely Long Game Name That Keeps Going Far Past The Edge Of The Sidebar (Community Edition)"
-        let games = (0..<60).map { i in
-            InstalledGame.layoutSample(name: i % 3 == 0 ? "\(long) \(i)" : "Game \(i)",
-                                       at: URL(fileURLWithPath: "/nonexistent/nokcandu-ui-check/Game \(i).app"))
-        }
-        let warning = GamesVolumeConflict(label: "com.example.a-very-long-login-item-label-that-keeps-going.mount",
-                                          file: URL(fileURLWithPath: "/nonexistent/nokcandu-ui-check/item.plist"),
-                                          images: ["/Volumes/Drive/A Very Long Games Volume Name Used To Check Layout.sparsebundle"],
-                                          canTurnOff: true)
         var lines: [String] = []
         var failures = 0
         for s in scenarios {
             let model = AppModel()
-            model.fillForLayoutCheck(games: games, conflicts: s.conflicts ? [warning, warning] : [])
+            model.fillForLayoutCheck()
             model.sidebarTab = s.tab
-            if s.selectGame { model.selection = games.first?.id }
             let problems = check(model: model, size: s.size)
             lines.append((problems.isEmpty ? "ok    " : "FAIL  ") + s.name + (problems.isEmpty ? "" : ": " + problems.joined(separator: "; ")))
             failures += problems.isEmpty ? 0 : 1
@@ -69,7 +51,7 @@ enum UICheck {
         // The detail pages with the most settings, at the detail pane's narrowest (the window's smallest size less
         // the sidebar) and a roomy width: nothing may be wider than the page (cut off at the right).
         var pages = 0
-        for (name, view) in detailPages(games: games) {
+        for (name, view) in detailPages() {
             for width in [600.0, 1100.0] {
                 let problems = checkPage(view, width: width)
                 pages += 1
@@ -148,7 +130,7 @@ enum UICheck {
 
     /// The stream profile page (every setting, VRR included) and the controller profile editor (with a gyro, so its
     /// response graph shows), built from samples: nothing is read from or saved to the user's own.
-    @MainActor static func detailPages(games: [InstalledGame]) -> [(String, AnyView)] {
+    @MainActor static func detailPages() -> [(String, AnyView)] {
         var host = StreamHost(id: "nokcandu-ui-check", name: "A Host With A Rather Long Name For Checking Layout")
         host.apps = [StreamApp(id: 1, name: "Desktop")]
         var stream = StreamProfile(id: "nokcandu-ui-check", hostID: host.id, name: "A Stream Profile With A Long Name")
@@ -160,7 +142,7 @@ enum UICheck {
         pad.gyro = g
         return [
             ("stream profile page", AnyView(StreamProfileEditor(profile: stream, host: host))),
-            ("controller profile editor", AnyView(ControllerProfileEditor(profile: pad, own: false, gameName: "", all: [pad], embedded: true) { _ in })),
+            ("controller profile editor", AnyView(ControllerProfileEditor(profile: pad, all: [pad], embedded: true) { _ in })),
             ("PlayStation risk notice", AnyView(PlayStationRiskNotice(onCancel: {}))),
             ("PlayStation risk notice, read again", AnyView(PlayStationRiskNotice(onDone: {}).frame(width: 440))),
         ]

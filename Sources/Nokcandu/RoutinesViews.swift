@@ -88,7 +88,7 @@ struct RoutinePage: View {
         } header: {
             Text("Run")
         } footer: {
-            Text("Escape always stops a running routine, as do its key, the Stop button at the top of the screen and the menu bar. Everything it holds is let go. Choose a key the game doesn't use (F8, say): the game sees it too. Keys, mouse and controller go to the app or stream in front, and controller buttons to a Windows game or stream's controller.")
+            Text("Escape always stops a running routine, as do its key, the Stop button at the top of the screen and the menu bar. Everything it holds is let go. Choose a key the game doesn't use (F8, say): the game sees it too. Keys, mouse and controller go to the app or stream in front, and controller buttons to a stream's controller.")
                 .font(.caption).foregroundStyle(.secondary)
         }
     }
@@ -373,7 +373,7 @@ struct RoutineAppPicker: View {
         } label: {
             HStack(spacing: 4) {
                 Text("Works in")
-                InfoButton("Any app: it plays into whatever is in front, as a controller profile does. One app: it plays only while that app is in front; switch away and it pauses and lets go of everything, and when you come back it starts its current pass again. Its start and stop key then works only in that app. For a Windows game, choose the game's app in Nokcandu Games.")
+                InfoButton("Any app: it plays into whatever is in front, as a controller profile does. One app: it plays only while that app is in front; switch away and it pauses and lets go of everything, and when you come back it starts its current pass again. Its start and stop key then works only in that app. For a game from a game launcher, choose the game's app.")
             }
         }
     }

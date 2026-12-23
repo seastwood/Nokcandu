@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Plays rumble from Windows games on controllers SDL can't rumble (see NokcanduCore/ControllerRumble.swift):
+// Plays rumble from a game launcher's games on controllers SDL can't rumble (see NokcanduCore/ControllerRumble.swift):
 // the original Steam Controller through its trackpad haptics, others through macOS's controller haptics.
 import CoreHaptics
 import Darwin

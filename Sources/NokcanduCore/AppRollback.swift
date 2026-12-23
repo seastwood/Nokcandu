@@ -83,7 +83,7 @@ public enum AppRollback {
             do {
                 let tool = folder.appendingPathComponent("restore-helper")
                 try FileManager.default.copyItem(at: helper, to: tool)
-                let command = "#!/bin/bash\nset -e\n" + CustomGames.shellQuote(tool.path) + " --restore-app " + CustomGames.shellQuote(entry.app(in: archiveRoot).path) + " " + CustomGames.shellQuote(app.path) + " --archive-root " + CustomGames.shellQuote(archiveRoot.path) + "\necho 'Recovery finished.'\n"
+                let command = "#!/bin/bash\nset -e\n" + shellQuote(tool.path) + " --restore-app " + shellQuote(entry.app(in: archiveRoot).path) + " " + shellQuote(app.path) + " --archive-root " + shellQuote(archiveRoot.path) + "\necho 'Recovery finished.'\n"
                 let file = folder.appendingPathComponent("Restore Nokcandu.command")
                 try Data(command.utf8).write(to: file)
                 try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: file.path)
@@ -92,6 +92,8 @@ public enum AppRollback {
             return entry
         } catch { try? FileManager.default.removeItem(at: folder); throw error }
     }
+
+    static func shellQuote(_ s: String) -> String { "'" + s.replacingOccurrences(of: "'", with: "'\\''") + "'" }
 
     /// Earlier versions kept to go back to. Each is a whole copy of Nokcandu, so only the newest few are kept.
     public static let keepVersions = 3

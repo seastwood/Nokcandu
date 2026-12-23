@@ -80,62 +80,11 @@ jobs:
             echo "$DEVID_PROFILE" | base64 --decode > "$RUNNER_TEMP/nokcandu.provisionprofile"
             echo "NOKCANDU_PROVISIONING_PROFILE=$RUNNER_TEMP/nokcandu.provisionprofile" >> "$GITHUB_ENV"
           fi
-      - name: Nokcandu's Wine Mac driver, as built by the "Wine Mac driver" workflow
-        id: driver
-        uses: actions/cache@v6
-        with:
-          path: build/winemac-[0-9]*
-          key: winemac-v3-xcode27.2-27B52-${{ hashFiles('Engine/winemac/**') }}
-      - name: Wine source and tools for the driver (only when it must be built here)
-        if: steps.driver.outputs.cache-hit != 'true'
-        uses: actions/cache@v6
-        with:
-          path: build/winemac-work/*.tar.xz
-          key: winemac-downloads-${{ hashFiles('Engine/winemac/checksums/*') }}
-      - name: Build the driver (only when no kept build matches these patches)
-        if: steps.driver.outputs.cache-hit != 'true'
-        run: |
-          /usr/sbin/softwareupdate --install-rosetta --agree-to-license >/dev/null 2>&1 || true
-          for V in $(cat Engine/winemac/SUPPORTED_WINE); do WINE_VERSION=$V bash Engine/winemac/build.sh; done
-      - name: Check the driver
-        run: |
-          for V in $(cat Engine/winemac/SUPPORTED_WINE); do
-            strings build/winemac-$V/x86_64-unix/winemac.so | grep -q nokcandu-virtual-display
-          done
-      - name: Nokcandu's Wine Mac driver for Apple silicon engines (kept build)
-        id: armdriver
-        uses: actions/cache@v6
-        with:
-          path: build/winenokmac-metalsharp-*
-          key: winenokmac-v1-xcode27.2-27B52-${{ hashFiles('Engine/winemac/**') }}
-      - name: Build the Apple silicon driver (only when no kept build matches these patches)
-        if: steps.armdriver.outputs.cache-hit != 'true'
-        run: |
-          for R in $(cat Engine/winemac/SUPPORTED_METALSHARP); do bash Engine/winemac/build-metalsharp.sh "$R"; done
-      - name: Check the Apple silicon driver
-        run: |
-          for R in $(cat Engine/winemac/SUPPORTED_METALSHARP); do
-            test -f "build/winenokmac-metalsharp-$R/aarch64-unix/winenokmac.so"
-            test -f "build/winenokmac-metalsharp-$R/wine-version"
-          done
-      - name: Build native IPX packet module
-        run: |
-          # Source tools are prepared by the driver build; a restored driver cache may omit them.
-          WINE_VERSION=11.0 bash Engine/winemac/build.sh
-          WINE_VERSION=11.0 bash Engine/wpcap/build.sh
-          python3 Tools/native-ipx/check-patches.py 11.0
-          bash Engine/wpcap/package-source.sh
-      - name: Build full-SDL controller driver
-        run: |
-          sudo /usr/sbin/softwareupdate --install-rosetta --agree-to-license
-          bash Engine/controller-hid/ci-build.sh
       - name: Build, test and package
         env:
           NOTARY_APPLE_ID: ${{ secrets.NOTARY_APPLE_ID }}
           NOTARY_TEAM_ID: ${{ secrets.NOTARY_TEAM_ID }}
           NOTARY_PASSWORD: ${{ secrets.NOTARY_PASSWORD }}
-          NOKCANDU_REQUIRE_WINEMAC: '1'
-          NOKCANDU_REQUIRE_NATIVE_IPX: '1'
         run: ./make-dmg.sh
       - name: Upload test DMG
         if: github.event_name == 'workflow_dispatch'
@@ -145,8 +94,6 @@ jobs:
           path: |
             build/*.dmg
             build/*.dmg.sha256
-            build/Nokcandu-native-ipx-source-*.tar.gz
-            build/Nokcandu-native-ipx-source-*.tar.gz.sha256
           if-no-files-found: error
       - name: Publish release
         if: github.event_name == 'push'
@@ -160,5 +107,5 @@ jobs:
           # by the app's updater (it asks for the latest release, which excludes pre-releases).
           PRE=""
           case "$V" in *-*) PRE="--prerelease";; esac
-          gh release create "${GITHUB_REF_NAME}" "build/Nokcandu-$V.dmg" "build/Nokcandu-$V.dmg.sha256" "build/Nokcandu-native-ipx-source-$V.tar.gz" "build/Nokcandu-native-ipx-source-$V.tar.gz.sha256" \
+          gh release create "${GITHUB_REF_NAME}" "build/Nokcandu-$V.dmg" "build/Nokcandu-$V.dmg.sha256" \
             --title "Nokcandu $V" --notes-file "$NOTES" --verify-tag $PRE

@@ -40,16 +40,12 @@ fi
 
 RAN_TESTS=""
 if [ "${1:-}" = --test ]; then swift test ${SWIFT_OPTIONS[@]+"${SWIFT_OPTIONS[@]}"}; RAN_TESTS=1; shift || true; fi
-# Development only: `touch .e2e` to also run the end-to-end install test (creates and removes a test app).
-if [ -e .e2e-engine ]; then rm -f .e2e-engine; NOKCANDU_E2E=1 /usr/bin/perl -e "alarm 900; exec @ARGV" swift test --filter "$(cat .e2e-filter 2>/dev/null || echo EngineUpdateE2ETests)" 2>&1 | tee e2e-engine.log || true; /usr/bin/pkill -f "xctest.*E2ETests" || true; fi
-if [ -e .e2e ]; then rm -f .e2e; NOKCANDU_E2E=1 /usr/bin/perl -e "alarm 900; exec @ARGV" swift test --filter E2ETests 2>&1 | tee e2e.log || true; /usr/bin/pkill -f "xctest.*E2ETests" || true; fi
 
 # Resolve signing before spending time on compilation. Never silently discard a configured identity.
 source scripts/select-signing-identity.sh
 nokcandu_select_signing_identity
 
 swift build ${SWIFT_OPTIONS[@]+"${SWIFT_OPTIONS[@]}"} -c release --product Nokcandu
-swift build ${SWIFT_OPTIONS[@]+"${SWIFT_OPTIONS[@]}"} -c release --product nokcandu-screen-size
 swift build ${SWIFT_OPTIONS[@]+"${SWIFT_OPTIONS[@]}"} -c release --product nokcandu-settings
 BIN="$(swift build ${SWIFT_OPTIONS[@]+"${SWIFT_OPTIONS[@]}"} -c release --show-bin-path)"
 
@@ -77,113 +73,12 @@ APP="build/Nokcandu.app"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN/Nokcandu" "$APP/Contents/MacOS/Nokcandu"
-cp "$BIN/nokcandu-screen-size" "$APP/Contents/Resources/screen-size"
 cp "$BIN/nokcandu-settings" "$APP/Contents/Resources/nokcandu-settings"
-cp Resources/refresh-generals-launcher.py Resources/build-icu-adapter.py Resources/generals-launcher "$APP/Contents/Resources/"
 cp Resources/MenuBarIcon.png "$APP/Contents/Resources/"   # menu-bar icon (in colour, from the app icon)
-chmod 755 "$APP/Contents/Resources/generals-launcher" "$APP/Contents/Resources/screen-size"
-xcrun clang -arch arm64 -arch x86_64 -mmacosx-version-min=11.0 -O2 -Wall -Wextra -Werror -framework CoreFoundation Resources/launcher-entry/main.c -o "$APP/Contents/Resources/nokcandu-launcher"
-./Resources/borderless/build.sh "$(pwd)/$APP/Contents/Resources"
-./Resources/cabextract/build.sh "$(pwd)/$APP/Contents/Resources"
-# Nokcandu's helper library loaded into Wine: raw mouse, hot corners, game names, sound that follows the Mac's
-# devices and Bonjour from the Mac (the resizable window lives in Nokcandu's Wine Mac driver, Engine/winemac).
-# Built for both x86_64 (today's Wine runs under Rosetta) and arm64 (a native Wine later) — nothing in it is
-# specific to one architecture.
-HELPER_BUILD="$( { cat Resources/rawmouse/*.[cmh] Sources/NokcanduPadEngine/padengine.c Sources/NokcanduPadEngine/include/padengine.h; printf '%s' 'macos11-universal-O2-v1'; } | shasum -a 256 | cut -d' ' -f1)"
-printf '%s\n' "$HELPER_BUILD" > "$APP/Contents/Resources/helper-build.txt"
-xcrun clang -arch x86_64 -arch arm64 -mmacosx-version-min=11.0 -dynamiclib -fobjc-arc -O2 -Wall -DGL_SILENCE_DEPRECATION \
-  -framework AppKit -framework GameController -framework CoreGraphics -framework IOKit -framework OpenGL \
-  -framework AudioToolbox -framework CoreAudio \
-  -ISources/NokcanduPadEngine/include \
-  -install_name @rpath/nokcandu-rawmouse.dylib "-DNOKCANDU_HELPER_BUILD=\"$HELPER_BUILD\"" \
-  -o "$APP/Contents/Resources/nokcandu-rawmouse.dylib" Resources/rawmouse/rawmouse.m Resources/rawmouse/audiofollow.m Resources/rawmouse/bonjourbridge.m Resources/rawmouse/micguard.m Resources/rawmouse/socket-events.c Resources/rawmouse/helper-state.c Resources/rawmouse/commit-memory.c Sources/NokcanduPadEngine/padengine.c
-# Nokcandu's Wine Mac drivers (resizable game windows), one per Wine version in Engine/winemac/SUPPORTED_WINE,
-# built by Engine/winemac/build.sh into build/winemac-<version> (Wine 10.0's may also be in build/winemac).
-# Bundled as Resources/winemac/<version>/; Nokcandu puts each into engines of that Wine version.
-rm -rf "$APP/Contents/Resources/winemac"
-for V in $(cat Engine/winemac/SUPPORTED_WINE); do
-  D="build/winemac-$V"; [ -f "$D/x86_64-unix/winemac.so" ] || { [ "$V" = 10.0 ] && D=build/winemac; }
-  if [ -f "$D/x86_64-unix/winemac.so" ]; then
-    mkdir -p "$APP/Contents/Resources/winemac/$V"
-    cp -R "$D/x86_64-unix" "$D/x86_64-windows" "$D/i386-windows" "$APP/Contents/Resources/winemac/$V/"
-    echo "$V" > "$APP/Contents/Resources/winemac/$V/wine-version"
-    [ -f "$D/server-requests" ] && cp "$D/server-requests" "$APP/Contents/Resources/winemac/$V/"
-  elif [ "${NOKCANDU_REQUIRE_WINEMAC:-0}" = 1 ]; then
-    echo "Nokcandu's Wine Mac driver for Wine $V isn't built (Engine/winemac/build.sh): a release needs it."; exit 1
-  else
-    echo "Note: no Wine Mac driver for Wine $V here (the resizable window won't be offered on those engines)."
-  fi
-done
-# Nokcandu's Wine Mac driver for Apple silicon engines (winenokmac, Engine/winemac/build-metalsharp.sh), one per
-# supported MetalSharp release in Engine/winemac/SUPPORTED_METALSHARP, bundled as Resources/winenokmac/<Wine version>/.
-rm -rf "$APP/Contents/Resources/winenokmac"
-for R in $(cat Engine/winemac/SUPPORTED_METALSHARP 2>/dev/null); do
-  D="build/winenokmac-metalsharp-$R"
-  if [ -f "$D/aarch64-unix/winenokmac.so" ] && [ -f "$D/wine-version" ]; then
-    W="$(cat "$D/wine-version")"
-    mkdir -p "$APP/Contents/Resources/winenokmac/$W"
-    cp -R "$D/aarch64-unix" "$D/aarch64-windows" "$D/i386-windows" "$D/server-requests" "$D/engine" "$D/wine-version" "$APP/Contents/Resources/winenokmac/$W/"
-  elif [ "${NOKCANDU_REQUIRE_WINEMAC:-0}" = 1 ]; then
-    echo "Nokcandu's Wine Mac driver for MetalSharp $R isn't built (Engine/winemac/build-metalsharp.sh): a release needs it."; exit 1
-  else
-    echo "Note: no Wine Mac driver for MetalSharp $R here (no resizable window on that Apple silicon engine)."
-  fi
-done
-# Exact-fingerprint USB Pro descriptor correction, built separately with SDL enabled.
-HID_BUILD=build/controller-hid-11.0
-[ -f "$HID_BUILD/winebus.so" ] || { echo "Build Engine/controller-hid/build.sh before packaging."; exit 1; }
-python3 - "$HID_BUILD" <<'PYHID'
-import hashlib,json,pathlib,sys
-p=pathlib.Path(sys.argv[1]); m=json.loads((p/'manifest.json').read_text())
-assert m['version']=='11.0' and m['sourceSHA256']==hashlib.sha256((p/'winebus.so').read_bytes()).hexdigest(), 'Controller module verification failed'
-PYHID
-mkdir -p "$APP/Contents/Resources/controller-hid/11.0"
-cp "$HID_BUILD/winebus.so" "$HID_BUILD/manifest.json" "$HID_BUILD/wine-source.sha256" "$HID_BUILD/nokcandu-patch.sha256" "$APP/Contents/Resources/controller-hid/11.0/"
-cp Engine/controller-hid/README.md Engine/controller-hid/build.sh Engine/controller-hid/sdl-runtime.sh Engine/controller-hid/000*.patch Engine/controller-hid/*.h "$APP/Contents/Resources/controller-hid/"
-# The shared core the emulated controllers are built from (corresponding source for the module).
-cp Sources/NokcanduPadEngine/virtualpad.c Sources/NokcanduPadEngine/include/virtualpad.h "$APP/Contents/Resources/controller-hid/"
-cp "$HID_BUILD/COPYING.LIB" "$APP/Contents/Resources/controller-hid/"
-# Native IPX is opt-in. Bundle only the engine version verified at runtime.
-mkdir -p "$APP/Contents/Resources/native-ipx"
-cp Resources/native-ipx/COPYING.LIB Resources/native-ipx/SOURCE.txt "$APP/Contents/Resources/native-ipx/"
-xcrun clang -arch arm64 -arch x86_64 -mmacosx-version-min=11.0 -O2 -Wall -Wextra -Werror Resources/native-ipx/access.c -o "$APP/Contents/Resources/native-ipx/native-ipx-access"
-if [ -f build/wpcap-11.0/SHA256SUMS ]; then
-  (cd build/wpcap-11.0 && shasum -a 256 -c SHA256SUMS)
-  mkdir -p "$APP/Contents/Resources/native-ipx/11.0"
-  cp -R build/wpcap-11.0/i386-windows build/wpcap-11.0/x86_64-windows build/wpcap-11.0/x86_64-unix "$APP/Contents/Resources/native-ipx/11.0/"
-  cp build/wpcap-11.0/adapter-info.exe "$APP/Contents/Resources/native-ipx/11.0/"
-  cp build/wpcap-11.0/wine-version build/wpcap-11.0/wine-source.sha256 build/wpcap-11.0/nokcandu-patch.sha256 "$APP/Contents/Resources/native-ipx/11.0/"
-  cp Engine/wpcap/README.md Engine/wpcap/native-capture-11.0.patch Engine/wpcap/build.sh "$APP/Contents/Resources/native-ipx/"
-elif [ "${NOKCANDU_REQUIRE_NATIVE_IPX:-0}" = 1 ]; then
-  echo 'Native IPX module is missing. Build Engine/wpcap/build.sh for Wine 11 first.'; exit 1
-else
-  echo 'Note: native IPX will be unavailable without its Wine 11 module.'
-fi
 # Developer ID builds need hardened runtime and a secure timestamp for notarization.
 HARDEN=()
 if [ "${NOKCANDU_HARDENED:-0}" = 1 ]; then HARDEN=(--options runtime --timestamp); fi
 [ "$SIGN_ID" = "-" ] && echo "Signing: ad-hoc (macOS will re-ask for permissions after each build)" || echo "Signing: $SIGN_ID"
-codesign --force ${HARDEN[@]+"${HARDEN[@]}"} ${SIGN_KC[@]+"${SIGN_KC[@]}"} --sign "$SIGN_ID" "$APP/Contents/Resources/nokcandu-rawmouse.dylib"
-codesign --force ${HARDEN[@]+"${HARDEN[@]}"} ${SIGN_KC[@]+"${SIGN_KC[@]}"} --sign "$SIGN_ID" "$APP/Contents/Resources/controller-hid/11.0/winebus.so"
-python3 - "$APP/Contents/Resources/controller-hid/11.0" <<'PYHIDSIGNED'
-import hashlib,json,pathlib,sys
-p=pathlib.Path(sys.argv[1]); m=json.loads((p/'manifest.json').read_text())
-m['sourceSHA256']=hashlib.sha256((p/'winebus.so').read_bytes()).hexdigest()
-(p/'manifest.json').write_text(json.dumps(m)+'\n')
-PYHIDSIGNED
-for SO in "$APP"/Contents/Resources/winemac/*/x86_64-unix/winemac.so "$APP"/Contents/Resources/winenokmac/*/aarch64-unix/winenokmac.so; do
-  [ -f "$SO" ] && codesign --force ${HARDEN[@]+"${HARDEN[@]}"} ${SIGN_KC[@]+"${SIGN_KC[@]}"} --sign "$SIGN_ID" "$SO"
-done
-
-if [ -f "$APP/Contents/Resources/native-ipx/11.0/x86_64-unix/wpcap.so" ]; then
-  codesign --force ${HARDEN[@]+"${HARDEN[@]}"} ${SIGN_KC[@]+"${SIGN_KC[@]}"} --sign "$SIGN_ID" "$APP/Contents/Resources/native-ipx/11.0/x86_64-unix/wpcap.so"
-  (cd "$APP/Contents/Resources/native-ipx/11.0" && shasum -a 256 i386-windows/wpcap.dll x86_64-windows/wpcap.dll x86_64-unix/wpcap.so adapter-info.exe > SHA256SUMS)
-fi
-
-codesign --force ${HARDEN[@]+"${HARDEN[@]}"} ${SIGN_KC[@]+"${SIGN_KC[@]}"} --sign "$SIGN_ID" "$APP/Contents/Resources/nokcandu-launcher"
-codesign --force ${HARDEN[@]+"${HARDEN[@]}"} ${SIGN_KC[@]+"${SIGN_KC[@]}"} --sign "$SIGN_ID" "$APP/Contents/Resources/cabextract"
-codesign --force ${HARDEN[@]+"${HARDEN[@]}"} ${SIGN_KC[@]+"${SIGN_KC[@]}"} --sign "$SIGN_ID" "$APP/Contents/Resources/native-ipx/native-ipx-access"
-
 # App icon (original artwork: Resources/AppIcon.svg, rendered to Resources/AppIcon.png)
 ICONSET="$(mktemp -d)/AppIcon.iconset"
 mkdir -p "$ICONSET"
@@ -220,30 +115,22 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>NSHighResolutionCapable</key><true/>
   <key>CFBundleURLTypes</key>
   <array><dict>
-    <key>CFBundleURLName</key><string>Battle.net sign-in return (forwarded to Battle.net in Wine)</string>
-    <key>CFBundleURLSchemes</key><array><string>battlenet</string><string>blizzard</string></array>
-  </dict><dict>
-    <key>CFBundleURLName</key><string>Nokcandu game profiles</string>
+    <key>CFBundleURLName</key><string>Nokcandu controller profiles</string>
     <key>CFBundleURLSchemes</key><array><string>nokcandu</string></array>
   </dict></array>
   <key>NSMotionUsageDescription</key><string>Use compatible headphone head motion as an optional controller input.</string>
-  <key>NSMicrophoneUsageDescription</key><string>Games started from Nokcandu, and streams you choose to send it to, can use your microphone for voice chat.</string>
+  <key>NSMicrophoneUsageDescription</key><string>Streams you choose to send it to can use your microphone for voice chat.</string>
   <key>NSLocalNetworkUsageDescription</key><string>Streams finds and connects to computers and consoles on your network that stream games to this Mac, and head motion can come from a head-tracking app on a phone on your network.</string>
   <key>NSBonjourServices</key><array><string>_nvstream._tcp</string></array>
-  <key>NSDocumentsFolderUsageDescription</key><string>Nokcandu reads and adjusts some games' settings in your Documents folder.</string>
-  <key>NSDownloadsFolderUsageDescription</key><string>Nokcandu installs games from installers and disc images you choose in Downloads.</string>
-  <key>NSRemovableVolumesUsageDescription</key><string>Nokcandu keeps games and game files on drives you choose, like an external SSD.</string>
-  <key>NSNetworkVolumesUsageDescription</key><string>Nokcandu can install games from a network drive you choose.</string>
 ${NOKCANDU_TEAM_ID:+  <key>NokcanduTrustedTeamID</key><string>${NOKCANDU_TEAM_ID}</string>}
 </dict>
 </plist>
 PLIST
 
 # Signed with the identity chosen above (not notarized).
-codesign --force ${HARDEN[@]+"${HARDEN[@]}"} ${SIGN_KC[@]+"${SIGN_KC[@]}"} --sign "$SIGN_ID" "$APP/Contents/Resources/screen-size"
 codesign --force ${HARDEN[@]+"${HARDEN[@]}"} ${SIGN_KC[@]+"${SIGN_KC[@]}"} --sign "$SIGN_ID" "$APP/Contents/Resources/nokcandu-settings"
 # The app's entitlements. With the hardened runtime (Developer ID, needed for notarization), macOS denies the
-# microphone unless the app declares it: games started from Nokcandu and streams use it for voice chat.
+# microphone unless the app declares it: streams use it for voice chat.
 # Virtual controllers on the Mac (CoreHID) need Apple's com.apple.developer.hid.virtual.device entitlement, which only
 # works with an Apple-issued provisioning profile that grants it. Without one macOS kills an app that claims it, so
 # it's added only when NOKCANDU_PROVISIONING_PROFILE points at such a profile (Developer ID signing). A restricted

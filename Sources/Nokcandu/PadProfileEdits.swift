@@ -9,16 +9,13 @@ final class PadProfileEdits {
         DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: job)
         return { job.cancel() }
     }, didChange: { DesktopPad.shared.evaluate(force: true) })
-    static func scope(profileID: String, contents: URL?) -> String {
-        contents.map { "own:" + $0.resolvingSymlinksInPath().standardizedFileURL.path } ?? "profile:" + profileID
-    }
-    func submit(_ profile: PadProfiles.Profile, contents: URL?, persist: @escaping (PadProfiles.Profile) -> Void) {
-        queue.submit(profile, scope: Self.scope(profileID: profile.id, contents: contents), persist: persist)
+    static func scope(profileID: String) -> String { "profile:" + profileID }
+    func submit(_ profile: PadProfiles.Profile, persist: @escaping (PadProfiles.Profile) -> Void) {
+        queue.submit(profile, scope: Self.scope(profileID: profile.id), persist: persist)
     }
     func profiles(_ saved: [PadProfiles.Profile]) -> [PadProfiles.Profile] {
-        saved.map { queue.value(scope: Self.scope(profileID: $0.id, contents: nil)) ?? $0 }
+        saved.map { queue.value(scope: Self.scope(profileID: $0.id)) ?? $0 }
     }
-    func own(contents: URL) -> PadProfiles.Profile? { queue.value(scope: Self.scope(profileID: "", contents: contents)) }
     func flush(_ key: String) { queue.flush(key) }
     func flushAll() { queue.flushAll() }
 }

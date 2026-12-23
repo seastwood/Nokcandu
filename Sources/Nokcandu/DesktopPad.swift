@@ -4,12 +4,11 @@ import ApplicationServices
 import NokcanduCore
 import NokcanduPadEngine
 
-/// Nokcandu's controller remapping. Whatever app is in front gets its profile: a Nokcandu game uses the profile
-/// chosen on its page ("Controller as it is" leaves the controller alone), any other app uses its own choice
-/// (Settings), and everything else the Mac profile when that's on. Keys and clicks go to macOS like a real
-/// keyboard and mouse (Accessibility permission); a Nokcandu game's mouse movement goes straight into the game,
-/// the same way raw mouse capture works, so aiming stays exact. Controller-button outputs don't apply here (the
-/// game sees the real controller, unless it's hidden from the game's Windows environment).
+/// Nokcandu's controller remapping. Whatever app is in front gets its profile: an app with a choice of its own
+/// (Settings) uses that, everything else the Mac profile when that's on. Keys and clicks go to macOS like a real
+/// keyboard and mouse (Accessibility permission). A game launcher's Windows game in front (LauncherConnection) is
+/// an app like any other, except that its mouse movement goes straight into the game through the launcher's helper,
+/// so aiming stays exact, and a game running a profile of its own inside it is left to that profile.
 @MainActor
 final class DesktopPad: ObservableObject {
     static let shared = DesktopPad()
@@ -18,7 +17,7 @@ final class DesktopPad: ObservableObject {
     /// outputs (controller, keys, mouse, scrolling, typed text) goes to the host instead of this Mac.
     weak var stream: StreamPadRoute? { didSet { evaluate(force: true) } }
     private var streaming: Bool { stream?.isFront == true }
-    /// A Nokcandu game or a stream is in front.
+    /// A launcher's game or a stream is in front.
     var playing: Bool { streaming || gameInFront }
     private var gameInFront = false
 
@@ -32,8 +31,8 @@ final class DesktopPad: ObservableObject {
     @Published var calibrateShortcut: [Int]? = UserDefaults.standard.array(forKey: calibrateKeyKey) as? [Int] {
         didSet { UserDefaults.standard.set(calibrateShortcut, forKey: Self.calibrateKeyKey); if started { watchShortcut() } }
     }
-    /// Windows games' controller drivers watch this file: touching it calibrates there too.
-    static var calibrateFile: URL { NokPaths.support.appendingPathComponent("controller-calibrate") }
+    /// A launcher's helpers watch this file: touching it calibrates inside its games too.
+    static var calibrateFile: URL { LauncherConnection.calibrateFile }
     @Published var on: Bool = UserDefaults.standard.bool(forKey: onKey) { didSet { UserDefaults.standard.set(on, forKey: Self.onKey); evaluate() } }
     @Published var profileID: String? = UserDefaults.standard.string(forKey: profileKey) { didSet { UserDefaults.standard.set(profileID, forKey: Self.profileKey); evaluate(force: true) } }
     /// App bundle id → profile id, or "off".
@@ -43,18 +42,18 @@ final class DesktopPad: ObservableObject {
     /// Every profile on or off (the quick switch in the menu bar, for playing something Nokcandu doesn't know).
     @Published var enabled: Bool = !FileManager.default.fileExists(atPath: DesktopPad.offFile.path) {
         didSet {
-            // A file too, so the part inside each game (Wine's controller driver) stops as well.
+            // A file too, so a launcher's helpers inside its games stop as well.
             if enabled { try? FileManager.default.removeItem(at: Self.offFile) }
             else { try? NokPaths.ensure(NokPaths.support); FileManager.default.createFile(atPath: Self.offFile.path, contents: Data()) }
             evaluate(force: true)
         }
     }
-    static var offFile: URL { NokPaths.support.appendingPathComponent("controller-profiles-off") }
-    /// One profile for everything until it's switched off (streaming, say), whatever is in front — games included.
+    static var offFile: URL { LauncherConnection.profilesOffFile }
+    /// One profile for everything until it's switched off (streaming, say), whatever is in front.
     @Published var everywhereID: String? = (try? String(contentsOf: DesktopPad.everywhereFile, encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmptyPad {
         didSet {
-            // A file too, with the profile compiled next to it: games then run it in Wine's controller driver instead of
-            // their own.
+            // A file too, with the profile compiled next to it: a launcher's helpers then run it inside its games
+            // instead of the games' own.
             PadProfiles.writeEverywhereMap(id: everywhereID, all: PadProfiles.profiles())
             if let id = everywhereID {
                 try? NokPaths.ensure(NokPaths.support); try? Data(id.utf8).write(to: Self.everywhereFile, options: .atomic)
@@ -64,16 +63,13 @@ final class DesktopPad: ObservableObject {
                 if oldValue != nil { PadHUD.shared.show("Profiles back to normal", symbol: "gamecontroller") }
             }
             evaluate(force: true)
-            // The everywhere profile's emulated controller decides Wine's route too (applied while each game is closed).
-            let envs = KeyRemap.environments(games)
-            Task.detached(priority: .utility) { envs.forEach { Controllers.refresh(contents: $0) } }
             NotificationCenter.default.post(name: .padProfilesChanged, object: nil)
         }
     }
     static var everywhereFile: URL { PadProfiles.everywhereFile }
-    /// The library, to recognise Nokcandu games in front.
-    var games: [InstalledGame] = [] { didSet { evaluate() } }
-    /// The front app's Wine process when it's a Nokcandu game (its movement goes into the game).
+    /// The launcher game in front (nil: none).
+    private(set) var launcherGame: LauncherConnection.Game?
+    /// The front app's process when it's a launcher's game (its movement goes into the game).
     private var gamePID: pid_t = 0
     private var sock: Int32 = -1
     /// What's happening now, for the menu and Settings.
@@ -81,12 +77,12 @@ final class DesktopPad: ObservableObject {
     /// The profile applying right now (nil: none), and where it applies.
     @Published private(set) var activeID: String?
     @Published private(set) var activeWhere = ""
-    /// The profile applying to what's being played (a game, an app, a stream, Everywhere), kept while Nokcandu's own
+    /// The profile applying to what's being played (an app, a stream, Everywhere), kept while Nokcandu's own
     /// window is in front, so the toolbar can show it and open it with one click. nil: none.
     @Published private(set) var played: (id: String, name: String, where: String, icon: Controllers.Family??, kind: PlayedKind)?
     /// Where the profile in use comes from, so the toolbar can switch it there.
     enum PlayedKind: Equatable {
-        case stream(hostID: String, profileID: String), everywhere, game(String), app(String), mac
+        case stream(hostID: String, profileID: String), everywhere, app(String), mac
         /// Chosen for one particular controller (its own setting decides): the toolbar only opens it.
         case other
     }
@@ -131,18 +127,6 @@ final class DesktopPad: ObservableObject {
     private var runtimePID: pid_t = 0
     private var lifecycleObservers: [NSObjectProtocol] = []
     private var started = false
-    /// A Nokcandu game in front whose own profile is running inside it (its process wrote pad-active).
-    static func gameUsesOwnProfile(_ app: NSRunningApplication?) -> Bool {
-        guard let app, let url = app.bundleURL?.resolvingSymlinksInPath() else { return false }
-        let path = url.path
-        let host: String
-        if let r = path.range(of: "/Contents/SharedSupport/GameApp/") { host = String(path[..<r.lowerBound]) + "/Contents" }
-        else { host = path + "/Contents" }
-        guard let text = try? String(contentsOfFile: host + "/SharedSupport/nokcandu/pad-active", encoding: .utf8),
-              let pid = Int32(text.split(separator: "\n").first ?? "") else { return false }
-        return pid > 0 && pid == app.processIdentifier
-    }
-
     func start() {
         guard !started else { return }
         started = true
@@ -180,30 +164,6 @@ final class DesktopPad: ObservableObject {
     func askForAccess() {
         let opts = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
         trusted = AXIsProcessTrustedWithOptions(opts)
-    }
-
-    /// The Nokcandu game a running app belongs to: the game's app itself, its program inside a launcher
-    /// (…/SharedSupport/GameApp/<Game>.app), or a Mac game.
-    func game(for app: NSRunningApplication?) -> InstalledGame? {
-        guard let url = app?.bundleURL?.resolvingSymlinksInPath() else { return nil }
-        if let wrapper = PadApplicationTarget.helperHost(url) {
-            let host = wrapper.appendingPathComponent("Contents").standardizedFileURL
-            let name = url.deletingPathExtension().lastPathComponent
-            return games.first { $0.name == name && WineTools.hostContents(for: $0)?.resolvingSymlinksInPath().standardizedFileURL == host }
-        }
-        return games.first { NokPaths.sameApp($0.appURL.path, url) || ($0.native.map { NokPaths.sameApp($0.appPath, url) } ?? false) }
-    }
-
-    /// The profile a game uses (nil: the controller as it is).
-    static func profile(for g: InstalledGame, all: [PadProfiles.Profile]) -> PadProfiles.Profile? {
-        guard let c = KeyRemap.gameContents(for: g) else { return nil }
-        let shared = KeyRemap.isShared(g)
-        if let owner = PadProfiles.ownSource(contents: c, shared: shared, inheritedHost: KeyRemap.contents(for: g)),
-           let pending = PadProfileEdits.shared.own(contents: owner) { return pending }
-        if shared, PadProfiles.choice(contents: c, shared: true) == .sameAsLauncher {
-            return KeyRemap.contents(for: g).flatMap { PadProfiles.effective(contents: $0, all: all) }
-        }
-        return PadProfiles.effective(contents: c, shared: shared, all: all)
     }
 
     /// Picks the profile for the app in front (or none) and (re)builds the engine when it changes.
@@ -391,32 +351,33 @@ final class DesktopPad: ObservableObject {
         let id = front?.bundleIdentifier ?? ""
         var chosen: PadProfiles.Profile?
         var kind = PlayedKind.other
-        // Profiles particular controllers get here (the game's choices, or elsewhere the controllers' own); the
+        // Profiles particular controllers get here (the controllers' own); the
         // controller in use decides which, and pressing another switches (controllerUsed).
         var nextControllerProfiles: [String: String] = [:]
 
         let all = PadProfileEdits.shared.profiles(PadProfiles.profiles())
         let routingChanged = stream?.refreshControllerProfile(profiles: all) ?? false
         let force = force || routingChanged
-        let g = game(for: front)
+        let g = front?.processIdentifier == getpid() ? nil : LauncherConnection.game(appURL: front?.bundleURL)
+        if launcherGame != g { launcherGame = g }
         if front?.processIdentifier != getpid() {
-            lastOutside = (g, id, front?.localizedName); lastWasStream = false
-            lastContext = PadContext(game: g.map { ($0.name, KeyRemap.gameContents(for: $0), Self.profile(for: $0, all: all)?.id) }, appName: front?.localizedName,
+            lastOutside = (g, nextPID, id, front?.localizedName); lastWasStream = false
+            lastContext = PadContext(game: g.map { ($0.name, LauncherConnection.runsOwnProfile($0, pid: nextPID)) }, appName: front?.localizedName,
                                      appRule: rules[id], everywhere: everywhereID, macDefault: on ? profileID : nil, macOn: on, enabled: enabled)
         }
         if gameInFront != (g != nil) { gameInFront = g != nil }
         if !playing { Notifier.shared.playingEnded() }
         FocusWhilePlaying.shared.playing(playing)
-        gamePID = g != nil && g?.native == nil ? (front?.processIdentifier ?? 0) : 0
+        gamePID = g != nil ? nextPID : 0
         let features = AppFeatures.current
-        if !features.allowsProfile(forGame: g != nil, inStream: streaming) {
+        if !features.allowsProfile(inStream: streaming) {
             status = "Remapping hidden"
         } else if let s = stream, s.isFront {
             chosen = s.profileID.flatMap { pid in all.first { $0.id == pid } }
             if let r = StreamsModel.shared.running { kind = .stream(hostID: r.hostID, profileID: r.profileID) }
             status = chosen.map { "Stream: \($0.name)" } ?? "Stream: controller as it is"
         } else {
-            let r = resolve(game: g, bundleID: id, appName: front?.localizedName, all: all)
+            let r = resolve(game: g, pid: nextPID, bundleID: id, appName: front?.localizedName, all: all)
             chosen = r.chosen; kind = r.kind; status = r.status; nextControllerProfiles = r.controllerProfiles
         }
         controllerProfiles = nextControllerProfiles
@@ -424,14 +385,14 @@ final class DesktopPad: ObservableObject {
         // applies (the Mac, no game, stream, Everywhere or app rule), the other controllers with one run theirs
         // beside this one. Their input is theirs from now on, so what they held here is let go.
         let macContext = on && enabled && trusted && g == nil && !streaming && everywhereID == nil && rules[id] == nil
-            && features.allowsProfile(forGame: false, inStream: false)
+            && features.allowsProfile(inStream: false)
         if MacControllerSeats.shared.update(active: macContext, mainKey: macContext ? controllerInUse(nextControllerProfiles) : nil,
                                             profiles: nextControllerProfiles, all: all, frontPID: nextPID, force: force) {
             if let e = engine { pe_release_all(e, Self.now()) }
             sourceState = PadSourceState(); lastButtons = [:]; lastAxes = [:]
         }
         if chosen != nil && !trusted && !streaming { status = "Needs Accessibility permission" }
-        let wherePlaying: String = everywhereID != nil && chosen?.id == everywhereID ? "Everywhere" : g?.name ?? (rules[id] != nil ? (front?.localizedName ?? "") : "On the Mac")
+        let wherePlaying: String = everywhereID != nil && chosen?.id == everywhereID ? "Everywhere" : (rules[id] != nil ? (front?.localizedName ?? "") : g?.name ?? "On the Mac")
         if activeID != chosen?.id { activeID = chosen?.id }
         let nokcanduInFront = front?.processIdentifier == getpid()
         // The toolbar's profile: what's in front, a stream included. While Nokcandu's own window is in front, the
@@ -445,25 +406,25 @@ final class DesktopPad: ObservableObject {
         } else if lastWasStream && stream != nil {
             next = played  // Back from the stream's window while it runs: the stream's profile stays.
         } else {
-            let last = lastOutside ?? (nil, "", nil)
-            let r = features.allowsProfile(forGame: last.game != nil, inStream: false)
-                ? resolve(game: last.game, bundleID: last.bundleID, appName: last.appName, all: all) : Resolution()
+            let last = lastOutside ?? (nil, 0, "", nil)
+            let r = features.allowsProfile(inStream: false)
+                ? resolve(game: last.game, pid: last.pid, bundleID: last.bundleID, appName: last.appName, all: all) : Resolution()
             next = r.chosen.map { (id: $0.id, name: $0.name, where: r.place, icon: ControllerIcon.chosen($0), kind: r.kind) }
         }
         if next?.id != played?.id || next?.name != played?.name || next?.where != played?.where || next?.icon != played?.icon || next?.kind != played?.kind { played = next }
         // A profile that presents its controller as another one to Mac apps too: a virtual controller, while a Mac app
-        // (not a Nokcandu Windows game, whose Wine driver presents it) is in front and no stream is.
+        // (not a launcher's Windows game, whose own controller driver presents controllers) is in front and no stream is.
         let macIdentity = chosen.flatMap { p -> PresentedController? in
             guard g == nil, !streaming else { return nil }
             return PadProfiles.top(p, all: all, \.presentAs)
         }
         MacVirtualControllers.shared.configure(macIdentity)
         // The real controller is taken from macOS (no double input) while a Mac app in front gets the profile's
-        // virtual controller, or a profile that sends only its own mappings. Never for Nokcandu's Windows games (their
-        // Wine driver reads the controller), streams, Nokcandu itself (the editor tests the controller) or a profile
+        // virtual controller, or a profile that sends only its own mappings. Never for a launcher's Windows games (their
+        // own driver reads the controller), streams, Nokcandu itself (the editor tests the controller) or a profile
         // reading the Steam Controller directly.
         takeoverRoutings = chosen.flatMap { p -> [PadProfiles.RoutingMode]? in
-            guard trusted, !streaming, g == nil || g?.native != nil, front?.processIdentifier != getpid(),
+            guard trusted, !streaming, g == nil, front?.processIdentifier != getpid(),
                   PadProfiles.top(p, all: all, \.controllerSource) != .steamUSB else { return nil }
             return PadProfiles.merged(p, all: all).layers.indices.map { PadProfiles.routing(p, all: all, layer: $0) }
         }
@@ -479,8 +440,8 @@ final class DesktopPad: ObservableObject {
         steamPads = nextPads.isEmpty ? [[PadSteamTrackpadSettings(), PadSteamTrackpadSettings()]] : nextPads
         steamSource = nextSteamSource
         steamLabels = chosen.flatMap { PadProfiles.controllerLabelFamily($0, all: all, connected: SteamControllerUSB.shared.model == .steam2026 ? .steam2026 : .valve) }
-        // A profile reading the controller itself feeds the Windows game in front (its Wine driver drops the raw one).
-        PadFeed.shared.target(nextSteamSource && !streaming && g != nil && g?.native == nil ? g.flatMap { WineTools.hostContents(for: $0) } : nil)
+        // A profile reading the controller itself feeds a launcher's game in front (its helper drops the raw one).
+        PadFeed.shared.target(nextSteamSource && !streaming ? g?.contents : nil)
         if !steamSource { SteamControllerUSB.shared.remove(steamReaderID) }
         let text = (chosen != nil && (trusted || streaming)) ? PadProfiles.compile(chosen!, all: all) : ""
         if text == compiled && !force && !sourceChanged {
@@ -736,7 +697,7 @@ final class DesktopPad: ObservableObject {
     private func padOut(button b: Int, _ down: Bool) {
         if Routines.capturingOutputs, let i = PadProfiles.Input(rawValue: String(cString: pe_input_name(Int32(b)))) { Routines.shared.recordOutput(.pad(i, down)) }
         if streaming { stream?.padButton(b, down) }
-        else if PadFeed.shared.button(b, down) { }     // a Windows game in front: its Wine driver presents it
+        else if PadFeed.shared.button(b, down) { }     // a launcher's game in front: its helper presents it
         else { MacVirtualControllers.shared.button(b, down) }
     }
     private func padOut(axis a: Int, _ v: Int) {
@@ -794,7 +755,7 @@ final class DesktopPad: ObservableObject {
         else if slice == -1 { RadialHUD.shared.open(menus[m]) }
         else { RadialHUD.shared.update(slice) }
     }
-    /// Calibrates the gyro now: here, and inside running Windows games.
+    /// Calibrates the gyro now: here, and inside running launcher games.
     func calibrate() {
         if let e = engine { pe_calibrate(e, Self.now()) } else { PadHUD.shared.show("No gyro profile running", symbol: "gyroscope", force: true) }
         try? NokPaths.ensure(NokPaths.support)
@@ -833,10 +794,9 @@ final class DesktopPad: ObservableObject {
     /// The controller last pressed (a remembered controller's key).
     private var currentController: String?
     /// Where the controllers were last used (not Nokcandu itself): the Controllers panel says what each gets there.
-    /// Uses another profile where the one in use comes from (`played`): the stream, Everywhere, the game, the app
-    /// or the Mac. Returns false where it can't (a profile chosen for one controller).
+    /// Uses another profile where the one in use comes from (`played`): the stream, Everywhere, the app or the Mac. Returns false where it can't (a profile chosen for one controller).
     @discardableResult
-    func switchPlayed(to profileID: String, games: [InstalledGame]) -> Bool {
+    func switchPlayed(to profileID: String) -> Bool {
         guard let played else { return false }
         switch played.kind {
         case .stream(_, let sid):
@@ -846,25 +806,19 @@ final class DesktopPad: ObservableObject {
         case .everywhere: everywhereID = profileID
         case .mac: self.profileID = profileID
         case .app(let bundle): rules[bundle] = profileID
-        case .game(let gid):
-            guard let g = games.first(where: { $0.id == gid }), let c = KeyRemap.gameContents(for: g) else { return false }
-            do { try PadProfiles.set(.profile(profileID), contents: c) } catch { return false }
-            ChangeHistory.note(g, "Controller profile: \(PadProfiles.profiles().first { $0.id == profileID }?.name ?? "a profile")", undo: .setting(GameDetailView.Tab.controls.rawValue))
-            NotificationCenter.default.post(name: .padProfilesChanged, object: nil)
-            Task.detached(priority: .utility) { PadProfiles.refreshRoutes(games) }
         case .other: return false
         }
         evaluate(force: true)
         return true
     }
 
-    /// The last game or app in front that wasn't Nokcandu (nil: none since Nokcandu started, so the Mac's settings).
-    private var lastOutside: (game: InstalledGame?, bundleID: String, appName: String?)?
+    /// The last app in front that wasn't Nokcandu (nil: none since Nokcandu started, so the Mac's settings).
+    private var lastOutside: (game: LauncherConnection.Game?, pid: pid_t, bundleID: String, appName: String?)?
     /// The stream's window was the last thing played in front.
     private var lastWasStream = false
 
-    /// The profile one game or app gets with the settings as they are now (streams aside): Everywhere, the game's
-    /// choice for the controller in use, the game's profile, the app's rule, the controller's own profile, the Mac's.
+    /// The profile one app gets with the settings as they are now (streams aside): Everywhere, nothing for a launcher's
+    /// game running a profile of its own, the app's rule, the controller's own profile, the Mac's.
     struct Resolution {
         var chosen: PadProfiles.Profile?
         var kind = PlayedKind.other
@@ -872,22 +826,13 @@ final class DesktopPad: ObservableObject {
         var place = "On the Mac"
         var controllerProfiles: [String: String] = [:]
     }
-    func resolve(game g: InstalledGame?, bundleID id: String, appName: String?, all: [PadProfiles.Profile]) -> Resolution {
+    func resolve(game g: LauncherConnection.Game?, pid: pid_t, bundleID id: String, appName: String?, all: [PadProfiles.Profile]) -> Resolution {
         var r = Resolution()
         if !enabled { r.status = "All profiles off" }
         else if let id = everywhereID, let p = all.first(where: { $0.id == id }) {
             r.chosen = p; r.kind = .everywhere; r.status = "Everywhere: \(p.name)"; r.place = "Everywhere"
-        } else if let g {
-            r.place = g.name
-            // The game's choice for the controller in use comes first, then the game's profile.
-            let choices = KeyRemap.gameContents(for: g).map { PadProfiles.controllerChoices(contents: $0) } ?? [:]
-            r.controllerProfiles = choices
-            if let k = controllerInUse(choices), let pid = choices[k], let p = all.first(where: { $0.id == pid }) {
-                r.chosen = p; r.status = "\(g.name): \(p.name) (for \(ControllerDevices.shared.remembered(k)?.name ?? "this controller"))"
-            } else {
-                r.chosen = Self.profile(for: g, all: all); r.kind = .game(g.id)
-                r.status = r.chosen.map { "\(g.name): \($0.name)" } ?? "\(g.name): controller as it is"
-            }
+        } else if let g, LauncherConnection.runsOwnProfile(g, pid: pid) {
+            r.place = g.name; r.status = "\(g.name): its launcher's profile"
         } else if let rule = rules[id] {
             r.place = appName ?? ""
             if rule == "off" { r.status = "Off for \(appName ?? "this app")" }
@@ -896,12 +841,13 @@ final class DesktopPad: ObservableObject {
             r.chosen = linked.1; r.status = "\(linked.0): \(linked.1.name)"
         } else if on, let p = profileID.flatMap({ pid in all.first { $0.id == pid } }) {
             r.chosen = p; r.kind = .mac; r.status = "Mac: \(p.name)"
-        } else { r.status = on ? "Mac: no profile chosen" : "Waiting for a game" }
+        } else { r.status = on ? "Mac: no profile chosen" : "Off" }
         return r
     }
 
     struct PadContext {
-        var game: (name: String, contents: URL?, profileID: String?)?
+        /// A launcher's game, and whether it runs a profile of its own.
+        var game: (name: String, ownProfile: Bool)?
         var appName: String?, appRule: String?, everywhere: String?, macDefault: String?
         var macOn: Bool, enabled: Bool
     }
@@ -924,8 +870,8 @@ final class DesktopPad: ObservableObject {
         if controllerProfiles[key] != before { evaluate(force: true) }
     }
     /// Whether a source's input goes into the profile: player 1's controllers. On the Mac that's every controller
-    /// not set to another player; in a Windows game, the ones that are player 1 there (the others are players of
-    /// their own, whose Windows driver applies their profile, so their presses mustn't also type player 1's keys).
+    /// not set to another player; in a launcher's game, the ones that are player 1 there (the others are players of
+    /// their own, whose driver there applies their profile, so their presses mustn't also type player 1's keys).
     private func drivesProfile(_ source: String) -> Bool {
         if streaming { return true }
         let devices = ControllerDevices.shared
@@ -1405,13 +1351,13 @@ final class DesktopPad: ObservableObject {
         if Routines.capturingOutputs { Routines.shared.recordOutput(.mouse(b, down)) }
         if streaming { stream?.mouseButton(b, down); return }
         let target = absolutePointer == nil ? (PadCapture.shared.targetPID ?? 0) : 0
-        let wineTarget = target == 0 || target == gamePID ? gamePID : 0
-        let available = absolutePointer == nil && wineTarget > 0 && PadSocketFolder.candidates("nokcandu-pad-\(getuid())-\(wineTarget).sock.buttons")
+        let helperTarget = target == 0 || target == gamePID ? gamePID : 0
+        let available = absolutePointer == nil && helperTarget > 0 && PadSocketFolder.candidates("nokcandu-pad-\(getuid())-\(helperTarget).sock.buttons")
             .contains { (try? String(contentsOfFile: $0, encoding: .utf8)) == "1\n" }
         // Keep a CGEvent-delivered hold on its original route too.
-        if !mouseState.held.contains(b), socketMouseState.route(button: b, down: down, target: wineTarget, available: available, send: { pid, button, pressed in
+        if !mouseState.held.contains(b), socketMouseState.route(button: b, down: down, target: helperTarget, available: available, send: { pid, button, pressed in
             sendToGame(kind: 2, code: Int16(button), dx: 0, dy: 0, down: pressed, target: pid)
-        }) { diagnostic(down ? "Wine mouse button down" : "Wine mouse button up"); return }
+        }) { diagnostic(down ? "Launcher game mouse button down" : "Launcher game mouse button up"); return }
         let point = absolutePointer ?? (target > 0 ? PadCapture.shared.point(for: target) : cursor)
         if down && point == nil { return }
         guard let output = mouseState.event(button: b, down: down, target: target,
@@ -1473,12 +1419,12 @@ final class DesktopPad: ObservableObject {
         let whole = dx != 0 || dy != 0
         if streaming { PadTrace.shared.add("move stream \(dx),\(dy)"); if whole { stream?.mouseMove(dx, dy) }; return }
         if let pid = PadCapture.shared.targetPID {
-            // Wine's own helper can deliver explicit relative motion directly.
+            // The launcher's helper can deliver explicit relative motion directly.
             // Posting a CGEvent instead can be swallowed by its raw-mouse hook.
             // code=1 requests capture; older helpers ignore it and retain their ordinary path.
             guard whole else { return }
             if pid == gamePID, sendToGame(kind: 3, code: 1, dx: dx, dy: dy) {
-                traceMovement("captured-wine-socket", dx: dx, dy: dy); return
+                traceMovement("captured-helper-socket", dx: dx, dy: dy); return
             }
             guard let point = PadCapture.shared.point(for: pid),
                   let event = PadMouseEvent.movement(at: point, dx: dx, dy: dy, heldButtons: buttonsDown, flags: flags) else { return }
@@ -1489,7 +1435,7 @@ final class DesktopPad: ObservableObject {
         if ProcessInfo.processInfo.systemUptime - lastRealMouse < 0.3 { traceMovement("hardware-priority", dx: dx, dy: dy); return }      // the real mouse is aiming
         if gamePID > 0 {
             if !whole { return }
-            if sendToGame(kind: 3, code: 0, dx: dx, dy: dy) { traceMovement("wine-socket", dx: dx, dy: dy); return }
+            if sendToGame(kind: 3, code: 0, dx: dx, dy: dy) { traceMovement("helper-socket", dx: dx, dy: dy); return }
         }
         traceMovement("desktop-pointer", dx: dx, dy: dy)
         let now = Self.now(), actual = cursor
@@ -1523,7 +1469,7 @@ final class DesktopPad: ObservableObject {
             .max { $0.width * $0.height < $1.width * $1.height }
     }
 
-    /// Movement straight into the front Nokcandu game (its helper listens while it's in front).
+    /// Movement straight into the launcher game in front (its helper listens while it is in front).
     private func sendToGame(kind: UInt8, code: Int16, dx: Int, dy: Int, down: Bool = false, target: pid_t? = nil) -> Bool {
         if sock < 0 { sock = socket(AF_UNIX, SOCK_DGRAM, 0) }
         guard sock >= 0 else { return false }
@@ -1596,7 +1542,7 @@ final class DesktopPad: ObservableObject {
     // MARK: Routines
 
     /// Routines send their keys, mouse and controller through the same paths as profiles: to the front stream, a
-    /// Windows game's controller, or macOS.
+    /// launcher game's controller, or macOS.
     func routineKey(_ k: Int, _ down: Bool) { key(k, down) }
     func routineMouse(_ b: Int, _ down: Bool) { mouse(b, down) }
     func routineMove(_ dx: Int, _ dy: Int) { move(dx, dy) }

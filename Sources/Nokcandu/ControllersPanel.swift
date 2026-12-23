@@ -202,8 +202,10 @@ private struct ControllerCard: View {
             }
             let mac = devices.macStatus(connected.key, profiles: profiles)
             LabeledContent("On the Mac") { StatusText(main: mac.main, detail: mac.detail) }
-            let win = devices.windowsStatus(connected.key)
-            LabeledContent("Windows games") { StatusText(main: win.main, detail: win.detail) }
+            if DesktopPad.shared.launcherGame != nil {
+                let win = devices.windowsStatus(connected.key)
+                LabeledContent("In the launcher's game") { StatusText(main: win.main, detail: win.detail) }
+            }
 
             TextField("Name", text: $name, prompt: Text(connected.name))
             Picker("Player", selection: Binding(get: { remembered?.seat ?? .auto }, set: { devices.setSeat(connected.key, $0) })) {
@@ -402,15 +404,14 @@ extension ControllerDevices {
         // Nothing used outside Nokcandu yet since it started: the Mac's settings.
         let ctx = pad.lastContext ?? DesktopPad.PadContext(game: nil, appName: nil, appRule: nil, everywhere: pad.everywhereID,
                                                            macDefault: pad.on ? pad.profileID : nil, macOn: pad.on, enabled: pad.enabled)
-        let choice = ctx.game?.contents.flatMap { PadProfiles.controllerChoices(contents: $0)[key] }
         let own = connected.first { $0.key == key }.flatMap { ownProfile($0) }
-        let r = ControllerRoster.resolve(everywhere: ctx.everywhere, game: ctx.game?.name, gameForController: choice, gameProfile: ctx.game?.profileID,
+        let r = ControllerRoster.resolve(everywhere: ctx.everywhere, launcherGameWithOwnProfile: ctx.game.flatMap { $0.ownProfile ? $0.name : nil },
                                          appName: ctx.appName, appRule: ctx.appRule, controllerFallback: ctx.macOn ? own : nil, macDefault: ctx.macDefault)
         let place = ctx.game?.name ?? ctx.appName ?? "the Mac"
         let name = r.id.flatMap { id in profiles.first { $0.id == id }?.name }
         return ("Player 1 · " + (name ?? "no profile"), "In \(place): \(r.reason.words)")
     }
-    /// The player a controller is in Windows games.
+    /// The player a controller is in a game launcher's games.
     func windowsStatus(_ key: String) -> (main: String, detail: String?) {
         guard connected.first(where: { $0.key == key })?.kind == .gamepad else { return ("As it is", "Not a gamepad") }
         let (n, reported) = windowsPlayer(key)

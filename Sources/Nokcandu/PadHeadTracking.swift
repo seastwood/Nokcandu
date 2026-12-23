@@ -304,7 +304,7 @@ struct PadHeadProfileSettings: View {
                         DisclosureGroup(i.title(family)) { editInput(i) }.disclosureGroupStyle(WholeRowDisclosureStyle())
                     }
                 } else if settings.output != .mouse {
-                    Text("Uses the selected stick’s settings and active layer: map its directions to WASD or other keys, macros and actions. For a held radial menu, choose the same stick in the menu, bind a controller button to open it while held, and turn your head to select. Physical stick input combines with head motion; the stronger deflection wins. This is input to Nokcandu’s mapping engine, not a new Windows gamepad.").font(.caption).foregroundStyle(.secondary)
+                    Text("Uses the selected stick’s settings and active layer: map its directions to WASD or other keys, macros and actions. For a held radial menu, choose the same stick in the menu, bind a controller button to open it while held, and turn your head to select. Physical stick input combines with head motion; the stronger deflection wins. This is input to Nokcandu’s mapping engine, not a new gamepad.").font(.caption).foregroundStyle(.secondary)
                     Button("Edit \(settings.output == .rightStick ? "right" : "left") stick mappings") { editStick(settings.output == .rightStick ? 1 : 0) }
                     SettledSlider(value:$settings.stickRange,in:0.05...1) { Text("Head turn for full stick") }
                     settleControls

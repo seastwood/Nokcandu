@@ -128,18 +128,18 @@ enum MappingCheck {
         // `-controllerPictureStyle schematic|compact`, a launch argument that saves nothing) beside its settings.
         let pad = PadProfiles.Profile(id: "nokcandu-mapping-check", name: "Mapping check")
         for (w, h) in [(1280.0, 820.0), (860.0, 900.0), (1600.0, 960.0)] {
-            save(AnyView(ControllerProfileEditor(profile: pad, own: false, gameName: "", all: [pad], embedded: true) { _ in }.frame(width: w, height: h)),
+            save(AnyView(ControllerProfileEditor(profile: pad, all: [pad], embedded: true) { _ in }.frame(width: w, height: h)),
                  to: "\(folder)/editor-\(Int(w)).png")
         }
         // Short, so the picture pane scrolls: its scroll bar (run with `-AppleShowScrollBars Always` to see the
         // always-shown kind) must show whole, between the header's edge and the test strip, clear of the settings.
-        save(AnyView(ControllerProfileEditor(profile: pad, own: false, gameName: "", all: [pad], embedded: true, settingsPanelOpen: true) { _ in }.frame(width: 1280, height: 560)),
+        save(AnyView(ControllerProfileEditor(profile: pad, all: [pad], embedded: true, settingsPanelOpen: true) { _ in }.frame(width: 1280, height: 560)),
              to: "\(folder)/editor-1280-scrolling.png")
         // Narrow, with the settings panel slid out over the picture, as after clicking a control.
-        save(AnyView(ControllerProfileEditor(profile: pad, own: false, gameName: "", all: [pad], embedded: true, settingsPanelOpen: true) { _ in }.frame(width: 760, height: 820)),
+        save(AnyView(ControllerProfileEditor(profile: pad, all: [pad], embedded: true, settingsPanelOpen: true) { _ in }.frame(width: 760, height: 820)),
              to: "\(folder)/editor-760-settings-panel.png")
         // As narrow as the sidebar leaves it: the header controls wrap instead of pushing the editor out of both sides.
-        save(AnyView(ControllerProfileEditor(profile: pad, own: false, gameName: "", all: [pad], embedded: true, settingsPanelOpen: true) { _ in }.frame(width: 520, height: 820)),
+        save(AnyView(ControllerProfileEditor(profile: pad, all: [pad], embedded: true, settingsPanelOpen: true) { _ in }.frame(width: 520, height: 820)),
              to: "\(folder)/editor-520-settings-panel.png")
         // Layer colours that would vanish against the background if drawn as set: black in Dark Mode, white in
         // Light Mode. Shapes stay in the chosen colour with a readable edge, text is drawn readable (LayerInk).
@@ -154,7 +154,7 @@ enum MappingCheck {
             save(AnyView(compact.frame(width: 560, height: 400)), to: "\(folder)/layer-\(hex.dropFirst())-\(dark ? "dark" : "light")-compact.png", dark: dark)
             save(AnyView(MappingSchematicView(picture: picture(nil, selection: binding, captions: false, tint: Color(.sRGB, red: c.r, green: c.g, blue: c.b)), selection: binding, width: 760)),
                  to: "\(folder)/layer-\(hex.dropFirst())-\(dark ? "dark" : "light")-schematic.png", dark: dark)
-            save(AnyView(ControllerProfileEditor(profile: p, own: false, gameName: "", all: [p], embedded: true) { _ in }.frame(width: 1280, height: 820)),
+            save(AnyView(ControllerProfileEditor(profile: p, all: [p], embedded: true) { _ in }.frame(width: 1280, height: 820)),
                  to: "\(folder)/editor-layer-\(hex.dropFirst())-\(dark ? "dark" : "light").png", dark: dark)
         }
         failures += unreadableCheckLayouts

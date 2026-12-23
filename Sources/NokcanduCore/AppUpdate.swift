@@ -34,9 +34,36 @@ public enum AppUpdate {
         return xp > yp
     }
 
+    struct GHAsset: Decodable { var name: String; var size: Int64; var browser_download_url: URL; var digest: String?; var updated_at: Date? }
+    static func asset(_ a: GHAsset) -> ReleaseAsset {
+        var sha: String?
+        if let d = a.digest, d.hasPrefix("sha256:") { sha = String(d.dropFirst(7)).lowercased() }
+        return ReleaseAsset(name: a.name, size: a.size, url: a.browser_download_url, sha256: sha, updated: a.updated_at)
+    }
+    static var downloads: URL { NokPaths.support.appendingPathComponent("Downloads", isDirectory: true) }
+
+    /// Downloads a release file and checks it against GitHub's published SHA-256 (none: refused).
+    static func download(_ a: ReleaseAsset, log: @escaping @Sendable (String) -> Void) async throws -> URL {
+        guard let want = a.sha256 else { throw NokError("\(a.name) has no published checksum; Nokcandu won't install it.") }
+        try NokPaths.ensure(downloads)
+        let dest = downloads.appendingPathComponent(a.name)
+        if FileManager.default.fileExists(atPath: dest.path), (try? Hashing.sha256(file: dest)) == want { return dest }
+        log("Downloading \(a.name) (\(ByteCountFormatter.string(fromByteCount: a.size, countStyle: .file)))…")
+        let (tmp, resp) = try await URLSession.shared.download(from: a.url)
+        guard (resp as? HTTPURLResponse)?.statusCode == 200 else { throw NokError("Download of \(a.name) failed (\((resp as? HTTPURLResponse)?.statusCode ?? 0)).") }
+        try? FileManager.default.removeItem(at: dest)
+        try FileManager.default.moveItem(at: tmp, to: dest)
+        guard (try? Hashing.sha256(file: dest)) == want else {
+            try? FileManager.default.removeItem(at: dest)
+            throw NokError("\(a.name) didn't match its published checksum; it was deleted and nothing changed.")
+        }
+        log("Verified \(a.name).")
+        return dest
+    }
+
     struct GHRelease: Decodable {
         var tag_name: String; var body: String?; var html_url: URL; var draft: Bool; var prerelease: Bool
-        var assets: [Updates.GHAsset]
+        var assets: [GHAsset]
     }
 
     /// The newest published release, or nil if this copy is current (or the repo has no releases yet).
@@ -54,7 +81,7 @@ public enum AppUpdate {
         let version = r.tag_name.hasPrefix("v") ? String(r.tag_name.dropFirst()) : r.tag_name
         guard !r.draft, isNewer(version, than: currentVersion),
               let a = r.assets.first(where: { $0.name.hasSuffix(".dmg") }) else { return nil }
-        return Release(version: version, tag: r.tag_name, notes: r.body ?? "", dmg: Updates.asset(a), page: r.html_url)
+        return Release(version: version, tag: r.tag_name, notes: r.body ?? "", dmg: asset(a), page: r.html_url)
     }
 
     /// Published stable app releases with verifiable DMG downloads, for explicit version selection.
@@ -68,9 +95,9 @@ public enum AppUpdate {
         let decoder = JSONDecoder(); decoder.dateDecodingStrategy = .iso8601
         return try decoder.decode([GHRelease].self, from: data).compactMap { r in
             guard !r.draft, !r.prerelease, let dmg = r.assets.first(where: { $0.name.hasSuffix(".dmg") }),
-                  Updates.asset(dmg).sha256 != nil else { return nil }
+                  asset(dmg).sha256 != nil else { return nil }
             return Release(version: r.tag_name.hasPrefix("v") ? String(r.tag_name.dropFirst()) : r.tag_name,
-                           tag: r.tag_name, notes: r.body ?? "", dmg: Updates.asset(dmg), page: r.html_url)
+                           tag: r.tag_name, notes: r.body ?? "", dmg: asset(dmg), page: r.html_url)
         }.sorted { isNewer($0.version, than: $1.version) }
     }
 
@@ -79,7 +106,7 @@ public enum AppUpdate {
         let fm = FileManager.default
         let current = Bundle.main.bundleURL
         guard current.pathExtension == "app" else { throw NokError("Nokcandu isn't running from an app bundle.") }
-        let dmg = try await Updates.download(r.dmg, log: log)
+        let dmg = try await download(r.dmg, log: log)
         let mount = NokPaths.support.appendingPathComponent("Work/update-mount-\(UUID().uuidString)")
         try NokPaths.ensure(mount)
         log("Opening the disk image…")
@@ -95,4 +122,14 @@ public enum AppUpdate {
         let plan = try await Task.detached { try AppRollback.prepare(source: source, current: current) }.value
         try AppRollback.launch(plan, quit: quit)
     }
+}
+
+/// A file attached to a GitHub release.
+public struct ReleaseAsset: Codable, Hashable, Sendable {
+    public var name: String
+    public var size: Int64
+    public var url: URL
+    /// SHA-256 published by GitHub for the asset. Assets without one are never installed.
+    public var sha256: String?
+    public var updated: Date?
 }

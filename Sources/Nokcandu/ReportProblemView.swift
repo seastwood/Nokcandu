@@ -6,7 +6,6 @@ import NokcanduCore
 struct ReportProblemView: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.dismiss) var dismiss
-    let game: InstalledGame?
     @State private var what = ""
     @State private var report = ""
     @State private var loading = true
@@ -15,7 +14,7 @@ struct ReportProblemView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(game.map { "Report a Problem with \($0.name)" } ?? "Report a Problem").font(.title2.bold())
+            Text("Report a Problem").font(.title2.bold())
             Text("What happened, and what did you expect?").font(.callout)
             TextEditor(text: $what).font(.body).frame(height: 80)
                 .overlay(RoundedRectangle(cornerRadius: 5).stroke(.quaternary))
@@ -41,17 +40,17 @@ struct ReportProblemView: View {
         .padding(20)
         .frame(width: 680)
         .task {
-            let g = game, v = version
-            report = await Task.detached { ProblemReport.build(game: g, description: "", nokcanduVersion: v) }.value
+            let v = version
+            report = await Task.detached { ProblemReport.build(description: "", nokcanduVersion: v) }.value
             loading = false
         }
     }
 
     func open() {
         let text = report.replacingOccurrences(of: "(describe the problem)", with: ProblemReport.redact(what))
-        let title = (game.map { "\($0.name): " } ?? "") + (what.split(separator: "\n").first.map { String($0.prefix(80)) } ?? "Problem")
+        let title = (what.split(separator: "\n").first.map { String($0.prefix(80)) } ?? "Problem")
         do {
-            let file = try ProblemReport.save(text, name: game?.name ?? "Nokcandu")
+            let file = try ProblemReport.save(text, name: "Nokcandu")
             NSPasteboard.general.clearContents(); NSPasteboard.general.setString(text, forType: .string)
             NSWorkspace.shared.open(ProblemReport.issueLink(title: title, body: text))
             NSWorkspace.shared.activateFileViewerSelecting([file])

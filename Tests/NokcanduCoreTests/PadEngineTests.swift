@@ -293,28 +293,25 @@ final class PadProfilesTests: XCTestCase {
         XCTAssertEqual(try JSONDecoder().decode([P.Profile].self, from: data), P.starters())
     }
 
-    func testChoicesDefaultAndOwn() throws {
+    func testStoreReplacesAndDeleteUnlinks() throws {
         let base = FileManager.default.temporaryDirectory.appendingPathComponent("padprof-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: base) }
-        let lf = base.appendingPathComponent("profiles.json"), df = base.appendingPathComponent("default")
-        let env1 = base.appendingPathComponent("One.app/Contents"), env2 = base.appendingPathComponent("Two.app/Contents")
+        let lf = base.appendingPathComponent("profiles.json")
         var p = P.Profile(id: "p", name: "Mine"); p.base[.a] = .as(.key(49))
-        try P.store(p, environments: [env1, env2], file: lf, defaultFile: df)
-        XCTAssertFalse(P.inUse(contents: env1))                     // no default yet
-        try P.setDefault(p, environments: [env1, env2], file: df, profilesFile: lf)
-        XCTAssertTrue(P.inUse(contents: env1)); XCTAssertTrue(P.inUse(contents: env2))
-        try P.set(.normal, contents: env2, file: lf, defaultFile: df)
-        XCTAssertFalse(P.inUse(contents: env2))
+        var child = P.Profile(id: "c", name: "Child"); child.buildsOn = ["p"]
+        try P.store(p, file: lf); try P.store(child, file: lf)
+        XCTAssertEqual(Set(P.profiles(file: lf).map(\.id)), ["p", "c"])
         p.base[.a] = .as(.key(36))
-        try P.store(p, environments: [env1, env2], file: lf, defaultFile: df)
-        XCTAssertTrue(try String(contentsOf: P.mapFile(env1), encoding: .utf8).contains("key:36"))
-        try P.delete(p, environments: [env1, env2], file: lf, defaultFile: df)
-        XCTAssertEqual(P.choice(contents: env1), .followDefault)     // followed the default, which is gone
-        XCTAssertFalse(P.inUse(contents: env1))
+        try P.store(p, file: lf)
+        XCTAssertEqual(P.profiles(file: lf).count, 2, "storing an edited profile replaces it")
+        XCTAssertEqual(P.profiles(file: lf).first { $0.id == "p" }?.base[.a], .as(.key(36)))
+        try P.delete(p, file: lf)
+        XCTAssertEqual(P.profiles(file: lf).map(\.id), ["c"])
+        XCTAssertEqual(P.profiles(file: lf).first?.buildsOn, [], "profiles built on it stop building on it")
     }
 }
 
-final class MacGameKeysTests: XCTestCase {
+final class KeyRemapHidutilTests: XCTestCase {
     func testHidutilJSONMapsFnBothWaysAndReadsPreviousMapping() {
         let json = KeyRemap.hidutilJSON("0xff0100000003 0x7000000e0\n0x7000000e0 0xff0100000003\n")!
         XCTAssertTrue(json.contains("\"HIDKeyboardModifierMappingSrc\":1095216660483,\"HIDKeyboardModifierMappingDst\":30064771296"))
@@ -347,28 +344,6 @@ final class NetworkSteadyTests: XCTestCase {
         try Data(NetworkSteady.plistText().utf8).write(to: p)
         XCTAssertTrue(try Shell.run("/bin/bash", ["-n", s.path]).ok)
         XCTAssertTrue(try Shell.run("/usr/bin/plutil", ["-lint", p.path]).ok)
-    }
-}
-
-final class PadDriverHelperTests: XCTestCase {
-    func testProfileEnvironmentsLoadTheHelperInWindowsBackgroundProcesses() throws {
-        let base = FileManager.default.temporaryDirectory.appendingPathComponent("padhelper-\(UUID().uuidString)")
-        defer { try? FileManager.default.removeItem(at: base) }
-        let c = base.appendingPathComponent("Game.app/Contents")
-        let nok = c.appendingPathComponent("SharedSupport/nokcandu"), prefix = c.appendingPathComponent("SharedSupport/prefix")
-        try FileManager.default.createDirectory(at: nok, withIntermediateDirectories: true)
-        try FileManager.default.createDirectory(at: prefix, withIntermediateDirectories: true)
-        try Data().write(to: nok.appendingPathComponent("nokcandu-rawmouse.dylib"))
-        let user = prefix.appendingPathComponent("user.reg")
-        try Data("WINE REGISTRY Version 2\n\n[Environment] 1792876383\n#time=1\n\"TEMP\"=\"C:\\\\temp\"\n".utf8).write(to: user)
-        XCTAssertFalse(PadProfiles.ensureDriverHelper(contents: c))          // no profile: nothing
-        try Data("nokpad 1\n".utf8).write(to: PadProfiles.mapFile(c))
-        XCTAssertTrue(PadProfiles.ensureDriverHelper(contents: c))
-        let text = try String(contentsOf: user, encoding: .utf8)
-        XCTAssertTrue(text.contains("\"DYLD_INSERT_LIBRARIES\"=\""))
-        XCTAssertTrue(text.contains("nokcandu-rawmouse.dylib\""))
-        XCTAssertTrue(text.contains("\"TEMP\""))
-        XCTAssertFalse(PadProfiles.ensureDriverHelper(contents: c))          // once
     }
 }
 

@@ -68,7 +68,7 @@ final class AppRollbackTests: XCTestCase {
         let command = a.folder(in: archives).appendingPathComponent("Restore Nokcandu.command")
         XCTAssertTrue(FileManager.default.fileExists(atPath: command.path))
         XCTAssertTrue(try Shell.run("/bin/bash", ["-n", command.path]).ok)
-        XCTAssertTrue(try String(contentsOf: command).contains(CustomGames.shellQuote(current.path)))
+        XCTAssertTrue(try String(contentsOf: command).contains(AppRollback.shellQuote(current.path)))
     }
     func testDisplacedDestinationCollisionAndBackupTamperPreserveCurrent() throws {
         let current = try app("Current", version: "2"), old = try app("Old", version: "1", code: 1)

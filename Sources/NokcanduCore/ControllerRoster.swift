@@ -121,9 +121,7 @@ public struct ControllerRoster: Codable, Equatable, Sendable {
     /// Why a controller gets the profile it gets.
     public enum Reason: Equatable, Sendable {
         case everywhere                 // "Use a profile everywhere" is on
-        case gameForController(String)  // the game's choice for this controller (game name)
-        case game(String)               // the game's profile
-        case gameNone(String)           // the game uses controllers as they are
+        case launcherGame(String)       // a game launcher's game in front runs its own profile (game name)
         case controllerFallback         // this controller's own fallback
         case app(String)                // the app's rule
         case macDefault                 // the Mac's profile
@@ -132,9 +130,7 @@ public struct ControllerRoster: Codable, Equatable, Sendable {
         public var words: String {
             switch self {
             case .everywhere: "used everywhere"
-            case .gameForController(let g): "\(g)'s choice for this controller"
-            case .game(let g): "\(g)'s profile"
-            case .gameNone(let g): "\(g) uses controllers as they are"
+            case .launcherGame(let g): "\(g) runs its launcher's profile"
             case .controllerFallback: "this controller's own profile"
             case .app(let a): "the rule for \(a)"
             case .macDefault: "the Mac's profile"
@@ -143,26 +139,22 @@ public struct ControllerRoster: Codable, Equatable, Sendable {
         }
     }
 
-    /// The profile a controller gets, in one fixed order: a profile used everywhere; then in a game, the game's choice
-    /// for this controller, then the game's profile (a game without one keeps controllers as they are); elsewhere,
-    /// the app's rule, then the controller's own profile, then the Mac's.
-    public static func resolve(everywhere: String?, game: String?, gameForController: String?, gameProfile: String?,
+    /// The profile a controller gets, in one fixed order: a profile used everywhere; then nothing for a game
+    /// launcher's game running a profile of its own (LauncherConnection); then the app's rule, the controller's own
+    /// profile, the Mac's.
+    public static func resolve(everywhere: String?, launcherGameWithOwnProfile game: String?,
                                appName: String?, appRule: String?, controllerFallback: String?, macDefault: String?) -> (id: String?, reason: Reason) {
         if let everywhere { return (everywhere, .everywhere) }
-        if let game {
-            if let c = gameForController { return (c, .gameForController(game)) }
-            if let p = gameProfile { return (p, .game(game)) }
-            return (nil, .gameNone(game))
-        }
+        if let game { return (nil, .launcherGame(game)) }
         if let appRule { return appRule == "off" ? (nil, .app(appName ?? "this app")) : (appRule, .app(appName ?? "this app")) }
         if let controllerFallback { return (controllerFallback, .controllerFallback) }
         if let macDefault { return (macDefault, .macDefault) }
         return (nil, .none)
     }
 
-    // MARK: Windows games
+    // MARK: A game launcher's games (LauncherConnection)
 
-    /// A connected controller as Windows games' controller driver finds it.
+    /// A connected controller as a game launcher's controller driver finds it.
     public struct Connected: Equatable, Sendable {
         public var key: String, registryID: UInt64, vendorID: Int, productID: Int, serial: String?, nth: Int
         public init(key: String, registryID: UInt64, vendorID: Int, productID: Int, serial: String?, nth: Int) {
@@ -170,7 +162,7 @@ public struct ControllerRoster: Codable, Equatable, Sendable {
         }
     }
 
-    /// The players file Windows games' controller driver reads: one line per controller set to a player,
+    /// The players file a game launcher's controller driver reads: one line per controller set to a player,
     /// "c <registry id> <vendor> <product> <serial or -> <nth> <player> <key>" (player 0: Auto). The driver matches a
     /// controller by its connection (registry id), then serial, then model and place.
     public func playersText(connected: [Connected]) -> String {
@@ -182,7 +174,7 @@ public struct ControllerRoster: Codable, Equatable, Sendable {
         return t
     }
 
-    /// What a Windows game's driver reported: the player each controller became ("<key> <player>" lines, after
+    /// What a launcher game's driver reported: the player each controller became ("<key> <player>" lines, after
     /// "pid <driver's process>").
     public static func parseSeen(_ text: String) -> [String: Int] {
         var r: [String: Int] = [:]

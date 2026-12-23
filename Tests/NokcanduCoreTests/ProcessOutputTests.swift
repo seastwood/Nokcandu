@@ -8,7 +8,7 @@ final class ProcessOutputTests: XCTestCase {
             if let text = try? String(contentsOf: marker, encoding: .utf8), let pid = Int32(text.trimmingCharacters(in: .whitespacesAndNewlines)) { kill(pid, SIGKILL) }
             try? FileManager.default.removeItem(at: marker)
         }
-        let script = "sleep 20 &\necho $! > " + CustomGames.shellQuote(marker.path) + "\necho finished\n"
+        let script = "sleep 20 &\necho $! > " + AppRollback.shellQuote(marker.path) + "\necho finished\n"
         let started = Date()
         let result = try await Shell.runAsync("/bin/sh", ["-c", script], timeout: 3)
         XCTAssertTrue(result.ok); XCTAssertTrue(result.stdout.contains("finished"))

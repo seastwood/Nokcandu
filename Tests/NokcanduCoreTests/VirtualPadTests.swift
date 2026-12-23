@@ -8,19 +8,9 @@ final class VirtualPadTests: XCTestCase {
         let p = vp_descriptor(kind, &n)!
         return Array(UnsafeBufferPointer(start: p, count: n))
     }
-    /// The C array named `name` in a Wine controller-driver header, as bytes.
-    private func wineArray(_ file: String, _ name: String) throws -> [UInt8] {
-        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-        let text = try String(contentsOf: root.appendingPathComponent("Engine/controller-hid/\(file)"), encoding: .utf8)
-        let start = text.range(of: name)!.upperBound
-        let body = text[start...].split(separator: "{", maxSplits: 1)[1].split(separator: "}", maxSplits: 1)[0]
-        return body.split(separator: ",").compactMap { UInt8($0.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "0x", with: ""), radix: 16) }
-    }
-
-    func testDescriptorsMatchTheWineDriver() throws {
-        // The emulation in Wine builds this same core in; the real-Pro correction (patch 0001) keeps its own copy.
-        XCTAssertEqual(descriptor(Int32(VP_SWITCH_PRO)), try wineArray("pro-hid-descriptor.h", "nok_pro_full_state[] ="))
-        XCTAssertEqual(descriptor(Int32(VP_DS4)).count, 203, "DualShock 4 descriptor (the one verified in Wine)")
+    func testDescriptorSizes() {
+        XCTAssertEqual(descriptor(Int32(VP_DS4)).count, 203, "DualShock 4 descriptor")
+        XCTAssertGreaterThan(descriptor(Int32(VP_SWITCH_PRO)).count, 100)
         XCTAssertGreaterThan(descriptor(Int32(VP_XBOX)).count, 100)
     }
 
@@ -107,21 +97,5 @@ final class VirtualPadTests: XCTestCase {
         var st = state()
         vp_output(&d, &st, rumble, rumble.count, nil, nil)
         XCTAssertEqual(d.rumble_strong, 65535); XCTAssertEqual(d.rumble_weak, 32767)
-    }
-}
-
-final class PresentedControllerRoutingTests: XCTestCase {
-    func testAPresentingProfileTakesTheSDLRouteEvenAsItself() throws {
-        let contents = FileManager.default.temporaryDirectory.appendingPathComponent("present-\(UUID().uuidString)/Contents")
-        let folder = contents.appendingPathComponent("SharedSupport/nokcandu")
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: contents.deletingLastPathComponent()) }
-        try "nokpad 1\n".write(to: folder.appendingPathComponent("pad-map"), atomically: true, encoding: .utf8)
-        XCTAssertEqual(Controllers.effective(.native, contents: contents), .native, "a profile without an identity leaves \"as itself\" alone")
-        try "nokpad 1\npresent switchpro\n".write(to: folder.appendingPathComponent("pad-map"), atomically: true, encoding: .utf8)
-        XCTAssertEqual(Controllers.effective(.native, contents: contents), .xbox)
-        XCTAssertEqual(Controllers.effective(.hidden, contents: contents), .hidden, "\"not at all\" still wins")
-        try "1\n".write(to: folder.appendingPathComponent("pad-driver-off"), atomically: true, encoding: .utf8)
-        XCTAssertEqual(Controllers.effective(.native, contents: contents), .native, "the profile isn't running in the driver")
     }
 }
