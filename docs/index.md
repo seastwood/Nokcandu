@@ -21,7 +21,7 @@ The [README](../README.md) introduces the app. This folder holds design notes, i
 | [DualSense effects](dualsense-effects.md) | Adaptive triggers in profiles and layers, the DSX bridge for game mods, and who controls the triggers when |
 | [Routines](routines.md) | Timed keyboard, mouse and controller playback: steps, running and stopping, recording, terms-of-service warning |
 | [Advanced controller remapping](advanced-controller-remapping.md) | Absolute pad regions, drawn gestures, trigger arbitration, alternate menus, local DSU motion, compatibility and acceptance limits |
-| [Controller mapping views](controller-mapping-views.md) | The profile editor's compact and schematic pictures: labels and modifier symbols, caption fitting, schematic routing rules and the mapping check |
+| [Controller mapping views](controller-mapping-views.md) | The profile editor's compact and schematic pictures: labels and modifier symbols, caption fitting, schematic routing rules, the mapping check and the live test's timeline |
 | [Custom controller layouts](custom-controller-layouts.md) | Pictures of your own for any controller (GitHub issue 23): the `.nokcandu-layout` format and [JSON Schema](controller-layout.schema.json), ControllerKeys import, which picture a profile shows, Settings › Controllers › Layouts, and instructions for AI coding agents |
 | [Controller capabilities](controller-capabilities.md) | Connection-specific evidence, unsupported outputs and hardware validation gates |
 | [More controllers](more-controllers.md) | Controllers read with Nokcandu's own drivers, following SDL's HIDAPI drivers |

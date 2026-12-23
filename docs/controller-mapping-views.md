@@ -223,6 +223,36 @@ axes, since they show the pad's shape rather than a mapping.
   zones, so its pictures do not show this; not yet checked by eye in the running app.
 - Nothing saved changes. Undo: revert the change.
 
+## Test timeline (GitHub issue 24, December 23, 2026)
+
+The live **Test** strip below the picture used to show only what the game was getting at that moment, so a quick
+press, tap or combo flashed past. Below the live readout, a two-lane timeline now keeps the last few seconds:
+**Pressed** (controller inputs: buttons, triggers, touch zones and taps, a stick pushed over, the gyro turned
+faster than 30 °/s, a touched touchpad or Steam Controller trackpad, and other devices' buttons and moving axes,
+named with the device) and **Game gets** (keys, mouse buttons, scrolling, controller outputs, typed text, radial menus, mouse
+movement). The newest entry is on the left; entries slide right and fade out over about four seconds.
+
+- `PadTestTimeline` (NokcanduCore) keeps the events: newest first, at most 40, each dropped 4 s after it was last
+  seen. Continuous inputs (mouse movement, a stick, a device axis) are recorded as *combined*: while they keep
+  arriving within 0.3 s they extend one entry instead of adding hundreds a second. `layout` places one lane's labels
+  at their time's position, pushing an older one right just enough not to overlap a newer one, and leaves out what
+  no longer fits.
+- An entry that is still going moves to the front each time it is extended, so the list stays ordered by when
+  each entry was last seen: a held movement stays at the left edge, and the limit never drops it first.
+- `PadTester` feeds it: inputs from new members of `pressed`, from every report's stick positions (not only
+  changes, so a stick held still at the rim stays), the gyro speed, touches and device inputs;
+  outputs from the first press of each output in `out()` (which `flash()` and stick/trigger outputs go through),
+  `move()` and radial menus opening. It is a separate `PadTestTimelineModel`, not a published property of the
+  tester, and it publishes at most 30 times a second, so the editor (which deliberately does not observe the
+  tester, because redraws close open menus) is not redrawn. The view animates only while events remain.
+- The engine does not report which input caused which output, so the lanes line up by time only; no arrows are
+  drawn. The folded summary (`PadTestSummary`) is unchanged.
+- The separate Controller Input Test window is unchanged.
+
+Verification: `swift test --filter PadTestTimelineTests` (order, ageing out, cap, combined movement, layout without
+overlap); the mapping check saves `test-timeline-*.png` (420 and 640 pt, light and dark) with a sample sequence,
+reviewed by eye. Not yet checked in the running app with a controller.
+
 ## Fresh install, migration and Undo
 
 Nothing saved changes. The view defaults to Compact; existing profiles, hints and the Labels/Show choices are
@@ -230,3 +260,4 @@ untouched. Undo: choose Compact again, or revert the change. Layer colour readab
 reverting the change restores the old drawing. The layout
 preferences (`mappingInspectorWidth`, `mappingInspectorHidden`, `mappingTestFolded`, `mappingProfileSettingsShown`) start
 at their defaults on a fresh install and an update: automatic width, settings shown, test open, Input & Routing folded.
+The test timeline saves nothing and has no setting; folding the test hides it with the rest. Undo: revert the change.

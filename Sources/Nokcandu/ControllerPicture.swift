@@ -465,12 +465,28 @@ struct SteamPadZoneLines: View {
 /// editor can show what the game would get: keys, mouse buttons, mouse movement, controller buttons.
 @MainActor
 final class PadTester: ObservableObject {
-    @Published var pressed: Set<PadProfiles.Input> = []
+    @Published var pressed: Set<PadProfiles.Input> = [] {
+        didSet { for i in pressed.subtracting(oldValue).sorted(by: { $0.rawValue < $1.rawValue }) { timeline.record(i.title(family), lane: .input) } }
+    }
     @Published var sticks: [CGPoint] = [.zero, .zero]
+    /// Sticks (or a Steam Controller's trackpad shown as one) pushed well over, on every report rather than only
+    /// when the position changes, so one held still stays on the timeline.
+    private func noteSticks(_ positions: [CGPoint], names: [String] = ["Left stick", "Right stick"]) {
+        for (side, p) in positions.enumerated() where side < names.count && hypot(p.x, p.y) > 0.5 {
+            timeline.record(names[side], lane: .input, combining: true)
+        }
+    }
+    /// The recent inputs and outputs, kept a few seconds (GitHub issue 24). An object of its own, not published
+    /// here, so its updates redraw only the timeline.
+    let timeline = PadTestTimelineModel()
     @Published var holding: [String] = []          // outputs held now
     @Published var dot = CGPoint(x: 0.5, y: 0.5)   // where the mouse would go (0…1, wraps)
     private var dotNow = CGPoint(x: 0.5, y: 0.5), dotShown = 0.0
-    @Published var gyroSpeed = 0.0                  // degrees per second
+    @Published var gyroSpeed = 0.0 {                // degrees per second
+        // Turned on purpose (beyond hand tremor): for the timeline, where gyro aiming would otherwise show only as
+        // mouse movement with nothing pressed. Updated about ten times a second while it moves.
+        didSet { if gyroSpeed > 30 { timeline.record("Gyro", lane: .input, combining: true) } }
+    }
     /// The latest gyro reading through this profile, for the gyro response graph (about 30 a second).
     @Published var gyroReading = GyroReading()
     struct GyroReading: Equatable { var speed = 0.0, sensitivity = 0.0, steadied = 0.0, at = 0.0 }
@@ -537,6 +553,7 @@ final class PadTester: ObservableObject {
     var touchpadSettings: PadSteamTrackpadSettings { steamPadSettings[0] }
     func touch(finger: Int, down: Bool, x: Float, y: Float) {
         guard let e = engine else { return }
+        if down && finger == 0 { timeline.record(PadProfiles.Input.touchpad.title(family), lane: .input, combining: true) }
         let s = steamPadSettings[0]
         guard PadTouchpadSurface.isUsed(s) else { pe_touch(e, Int32(finger), down, x, y, Self.now()); return }
         if s.mode == .existing { pe_touch(e, Int32(finger), down, x, y, Self.now()) }
@@ -676,6 +693,7 @@ final class PadTester: ObservableObject {
 
     nonisolated func out(_ token: String, _ down: Bool) {
         MainActor.assumeIsolated {
+            if down && held[token] == nil { timeline.record(title(token), lane: .output) }
             held[token, default: 0] += down ? 1 : -1
             if (held[token] ?? 0) <= 0 { held[token] = nil }
             holding = held.keys.sorted()
@@ -696,6 +714,7 @@ final class PadTester: ObservableObject {
             // Movement arrives hundreds of times a second; the picture only needs it thirty.
             let now = Self.now()
             if now - dotShown >= 1.0 / 30 { dot = d; dotShown = now }
+            timeline.record("Mouse movement", lane: .output, combining: true)
         }
     }
 
@@ -709,13 +728,27 @@ final class PadTester: ObservableObject {
     }
     private func deviceInput(_ id: String, _ k: String, _ down: Bool) {
         let key = id + "." + k
-        if down { if !deviceHeld.contains(key) { deviceHeld.insert(key) }; lastDeviceInput = DeviceInput(device: id, key: k, at: Self.now()) }
+        if down {
+            if !deviceHeld.contains(key) { deviceHeld.insert(key); timeline.record(deviceTitle(id, k), lane: .input) }
+            lastDeviceInput = DeviceInput(device: id, key: k, at: Self.now())
+        }
         else if deviceHeld.contains(key) { deviceHeld.remove(key) }
+    }
+    /// A device's input as the timeline shows it: the device's name and the input's.
+    private func deviceTitle(_ id: String, _ k: String) -> String {
+        guard let d = devices.first(where: { $0.id == id }) else { return k }
+        if k.hasPrefix("axis"), let n = Int(k.dropFirst(4)) {
+            let axis = d.axisNames.flatMap { n < $0.count && !$0[n].isEmpty ? $0[n] : nil } ?? "Axis \(n + 1)"
+            return d.name + " " + axis
+        }
+        return d.name + " " + d.inputTitle(k, family: family)
     }
     private func deviceAxis(_ id: String, _ n: Int, _ v: Double) {
         let key = id + "." + String(n), old = deviceAxes[key] ?? 0
         // Moved well away from where it was: that's the axis being picked (a resting pedal or throttle doesn't count).
         if abs(v - old) > 0.5 && abs(v) > 0.5 { lastDeviceInput = DeviceInput(device: id, key: "axis\(n)", at: Self.now()) }
+        // Moving while well over (not a resting pedal or a parked throttle, which sit at an end and only jitter).
+        if abs(v) > 0.5 && abs(v - old) >= 0.04 { timeline.record(deviceTitle(id, "axis\(n)"), lane: .input, combining: true) }
         axesPending[key] = (v * 50).rounded() / 50
         guard !axesFlush else { return }
         axesFlush = true
@@ -743,6 +776,7 @@ final class PadTester: ObservableObject {
             if (Int(PE_OVERLAY_RECENTER_MENU)...Int(PE_OVERLAY_SHOW_MENU)).contains(m) { if slice == 1 { flash("overlay") }; return }
             // A routine button: shown as pressed; a test never starts the routine.
             if m >= Int(PE_ROUTINE_MENU), m < Int(PE_ROUTINE_MENU) + Int(PE_ROUTINE_MAX) { flash("Routine"); return }
+            if slice != -2, openMenu == nil { timeline.record("Radial menu", lane: .output) }
             openMenu = slice == -2 ? nil : (m, slice)
         }
     }
@@ -906,6 +940,11 @@ final class PadTester: ObservableObject {
         func point(_ p: SteamControllerReport.Point) -> CGPoint { CGPoint(x:(Double(p.x)*20).rounded()/20,y:(Double(p.y)*20).rounded()/20) }
         let positions = [point(state.stick), state.kind == .steam2026 ? point(state.rightStick) : state.rightTouch ? point(state.rightPad) : .zero]
         if positions != sticks { sticks = positions }
+        noteSticks(positions, names: ["Left stick", state.kind == .steam2026 ? "Right stick" : "Right trackpad"])
+        // Trackpads used as a mouse or scroll wheel move nothing in `sticks`: they show while touched.
+        for side in 0..<2 where steamPadSettings[side].mode != .existing && (side == 0 ? state.leftTouch : state.rightTouch) {
+            timeline.record(side == 0 ? "Left trackpad" : "Right trackpad", lane: .input, combining: true)
+        }
         let left = state.leftTouch ? point(state.leftPad) : .zero
         if leftSteamPad != left { leftSteamPad = left }
         let right = state.kind == .steam2026 && state.rightTouch ? point(state.rightPad) : .zero
@@ -974,6 +1013,98 @@ final class PadTester: ObservableObject {
         let s = [CGPoint(x: (a(0) * 20).rounded() / 20, y: (-a(1) * 20).rounded() / 20),
                  CGPoint(x: (a(2) * 20).rounded() / 20, y: (-a(3) * 20).rounded() / 20)]
         if s != sticks { sticks = s }
+        noteSticks(s)
+    }
+}
+
+/// The live test's recent events, published at most about 30 times a second however fast they arrive, and once
+/// more when the oldest have aged out.
+@MainActor
+final class PadTestTimelineModel: ObservableObject {
+    @Published private(set) var timeline = PadTestTimeline()
+    private var working = PadTestTimeline()
+    private var publishPending = false, expiryPending = false
+
+    func record(_ label: String, lane: PadTestTimeline.Lane, combining: Bool = false) {
+        guard !label.isEmpty else { return }
+        working.record(label, lane: lane, at: PadTester.now(), combining: combining)
+        schedulePublish()
+    }
+    func clear() { working.clear(); schedulePublish() }
+    /// Shows these events at once (the mapping check's sample; a live test only records).
+    func show(_ events: PadTestTimeline) { working = events; timeline = events }
+
+    private func schedulePublish() {
+        guard !publishPending else { return }
+        publishPending = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0 / 30) { [weak self] in
+            guard let self else { return }
+            self.publishPending = false
+            let now = PadTester.now()
+            self.working.prune(now: now)
+            if self.working != self.timeline { self.timeline = self.working }
+            self.scheduleExpiry(now: now)
+        }
+    }
+    /// Publishes again once the oldest event is gone, so the timeline stops redrawing when nothing is left.
+    private func scheduleExpiry(now: Double) {
+        guard !expiryPending, let first = working.events.map(\.last).min() else { return }
+        expiryPending = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + max(0.05, first + working.lifetime - now + 0.05)) { [weak self] in
+            guard let self else { return }
+            self.expiryPending = false
+            self.schedulePublish()
+        }
+    }
+}
+
+/// The recent events as two lanes on one time axis, newest on the left, each fading as it ages: what was pressed
+/// on the controller above, what the game got below. They only line up by time: the engine doesn't say which
+/// input caused which output.
+struct PadTestTimelineView: View {
+    @ObservedObject var model: PadTestTimelineModel
+    private static let laneHeight: CGFloat = 20
+
+    var body: some View {
+        let timeline = model.timeline
+        HStack(alignment: .top, spacing: 8) {
+            VStack(alignment: .trailing, spacing: 2) {
+                Text("Pressed").frame(height: Self.laneHeight)
+                Text("Game gets").frame(height: Self.laneHeight)
+            }
+            .font(.caption).foregroundStyle(.secondary).fixedSize()
+            TimelineView(.animation(minimumInterval: 1.0 / 30, paused: timeline.events.isEmpty)) { _ in
+                Canvas { context, size in
+                    let now = PadTester.now()
+                    for (row, lane) in [PadTestTimeline.Lane.input, .output].enumerated() {
+                        let y = CGFloat(row) * (Self.laneHeight + 2)
+                        var guide = Path(); guide.move(to: CGPoint(x: 0, y: y + Self.laneHeight / 2)); guide.addLine(to: CGPoint(x: size.width, y: y + Self.laneHeight / 2))
+                        context.stroke(guide, with: .color(.secondary.opacity(0.2)), lineWidth: 1)
+                        let events = timeline.events.filter { $0.lane == lane && now - $0.last <= timeline.lifetime }
+                        let texts = events.map { context.resolve(Text($0.token).font(.caption.weight(.medium))) }
+                        let widths = texts.map { Double($0.measure(in: CGSize(width: 400, height: Self.laneHeight)).width) + 12 }
+                        let xs = PadTestTimeline.layout(positions: events.map { timeline.age($0, now: now) }, widths: widths, width: Double(size.width))
+                        for (i, event) in events.enumerated() {
+                            guard let x = xs[i] else { continue }
+                            let fade = 1 - timeline.age(event, now: now)
+                            let box = CGRect(x: x, y: Double(y), width: widths[i], height: Double(Self.laneHeight))
+                            let tint: Color = lane == .input ? .secondary : .accentColor
+                            context.fill(Capsule().path(in: box), with: .color(Color(nsColor: .windowBackgroundColor)))
+                            context.fill(Capsule().path(in: box), with: .color(tint.opacity(0.35 * fade)))
+                            var t = context
+                            t.opacity = 0.25 + 0.75 * fade
+                            t.draw(texts[i], at: CGPoint(x: box.midX, y: box.midY))
+                        }
+                    }
+                }
+            }
+            .frame(height: Self.laneHeight * 2 + 2)
+            .clipped()
+        }
+        .help("The last few seconds of presses and what the game got, newest on the left")
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Recent inputs and outputs")
+        .accessibilityValue(timeline.events.prefix(6).map { $0.token }.joined(separator: ", "))
     }
 }
 
@@ -1001,6 +1132,17 @@ struct PadTestView: View {
 
     var body: some View {
         // In the editor's test strip, which gives it its title (no box of its own).
+        VStack(alignment: .leading, spacing: 8) {
+            live
+            // Across the strip's whole width, so the last few seconds have room.
+            if tester.controllerName != nil { PadTestTimelineView(model: tester.timeline) }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .onAppear { tester.family = family }
+        .onChange(of: family) { _, f in tester.family = f }
+    }
+
+    private var live: some View {
         HStack(alignment: .top, spacing: 12) {
             VStack(alignment: .leading, spacing: 6) {
                 if let n = tester.controllerName {
@@ -1043,9 +1185,6 @@ struct PadTestView: View {
             .help("Mouse movement from the sticks or gyro")
             .accessibilityLabel("Mouse movement preview")
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .onAppear { tester.family = family }
-        .onChange(of: family) { _, f in tester.family = f }
     }
 }
 

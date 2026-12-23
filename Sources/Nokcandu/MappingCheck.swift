@@ -157,6 +157,25 @@ enum MappingCheck {
             save(AnyView(ControllerProfileEditor(profile: p, all: [p], embedded: true) { _ in }.frame(width: 1280, height: 820)),
                  to: "\(folder)/editor-layer-\(hex.dropFirst())-\(dark ? "dark" : "light").png", dark: dark)
         }
+        // The test's timeline (GitHub issue 24): presses and what the game got over the last seconds, with two
+        // presses at the same moment, a held movement and long names, in both appearances.
+        let timeline = PadTestTimelineModel()
+        // Recorded afresh for each picture: the timeline ages on the live clock while the pictures are saved.
+        func sample() -> PadTestTimeline {
+            var sample = PadTestTimeline()
+            let now = PadTester.now()
+            for (label, lane, ago, combining) in [("A", PadTestTimeline.Lane.input, 3.6, false), ("Space", .output, 3.58, false),
+                                                  ("Right stick", .input, 2.2, true), ("Mouse movement", .output, 2.2, true),
+                                                  ("LB", .input, 1.2, false), ("RB", .input, 1.2, false), ("L⌘+L⌥+E", .output, 1.19, false),
+                                                  ("Left click", .output, 1.18, false), ("X", .input, 0.1, false), ("Reload", .output, 0.08, false)] {
+                sample.record(label, lane: lane, at: now - ago, combining: combining)
+            }
+            return sample
+        }
+        for (width, dark) in [(420.0, false), (640.0, false), (640.0, true)] {
+            timeline.show(sample())
+            save(AnyView(PadTestTimelineView(model: timeline).frame(width: width)), to: "\(folder)/test-timeline-\(Int(width))-\(dark ? "dark" : "light").png", dark: dark)
+        }
         failures += unreadableCheckLayouts
         lines.append(failures == 0 ? "Mapping check passed." : "Mapping check FAILED: \(failures) pictures break the rules.")
         print(lines.joined(separator: "\n"))
