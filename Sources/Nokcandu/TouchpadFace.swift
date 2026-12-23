@@ -7,6 +7,8 @@ struct TouchpadFace: View {
     let settings: PadSteamTrackpadSettings
     let held: Set<PadProfiles.Input>
     var label: (PadProfiles.Input) -> String? = { _ in nil }
+    /// The colour each input's mapping is drawn in, as on the rest of the picture (the layer it comes from).
+    var color: (PadProfiles.Input) -> Color = { _ in .accentColor }
     let size: CGSize
 
     private var aspect: Double { PadTouchpadSurface.aspect }
@@ -30,8 +32,8 @@ struct TouchpadFace: View {
                 let lit = held.contains(.lpedge)
                 Rectangle().path(in: CGRect(origin: .zero, size: size))
                     .subtracting(Rectangle().path(in: box(1 - edge)))
-                    .fill(Color.accentColor.opacity(lit ? 0.55 : 0.2))
-                Rectangle().path(in: box(1 - edge)).stroke(Color.accentColor.opacity(0.6), style: StrokeStyle(lineWidth: 0.75, dash: [2, 2]))
+                    .fill(color(.lpedge).opacity(lit ? 0.55 : 0.2))
+                Rectangle().path(in: box(1 - edge)).stroke(Color.primary.opacity(0.3), style: StrokeStyle(lineWidth: 0.75, dash: [2, 2]))
             }
             if s.mode == .stick || s.mode == .directions {
                 let dead = s.mode == .stick ? PadSteamPadStick.deadzone(s) : PadSteamPadZones.deadzone(s)
@@ -41,14 +43,14 @@ struct TouchpadFace: View {
             }
             if s.mode == .dial {
                 Path { p in p.addEllipse(in: CGRect(x: at(-0.3, 0).x, y: at(0, 0.3).y, width: at(0.3, 0).x - at(-0.3, 0).x, height: at(0, -0.3).y - at(0, 0.3).y)) }
-                    .stroke(Color.accentColor.opacity(0.6), style: StrokeStyle(lineWidth: 1.2, dash: [4, 3]))
+                    .stroke(Color.primary.opacity(0.3), style: StrokeStyle(lineWidth: 1.2, dash: [4, 3]))
             }
             if let layout = s.zoneLayout, layout != .off { zoneLines(layout) }
             if s.mode == .directions {
                 let d = PadProfiles.Input.padDirections(0)
                 let places = [at(0, aspect * 0.62), at(0, -aspect * 0.62), at(-0.62, 0), at(0.62, 0)]
                 ForEach(0..<4, id: \.self) { n in
-                    tag(shown(d[n]) ?? ["▲", "▼", "◀", "▶"][n], lit: held.contains(d[n]), color: .accentColor).position(places[n])
+                    tag(shown(d[n]) ?? ["▲", "▼", "◀", "▶"][n], lit: held.contains(d[n]), color: color(d[n])).position(places[n])
                 }
             }
             Text(modeName(s.mode)).font(.system(size: max(6, size.height * 0.12))).foregroundStyle(.secondary)
@@ -69,7 +71,7 @@ struct TouchpadFace: View {
 
     private func tag(_ text: String, lit: Bool, color: Color) -> some View {
         Text(hint: text, size: fontSize).font(font).lineLimit(1).fixedSize()
-            .foregroundStyle(lit ? Color.white : color)
+            .foregroundStyle(lit ? color.inkOnFill : color.layerText)
             .padding(.horizontal, 2)
             .background(Capsule().fill(lit ? color : Color.black.opacity(0.4)))
     }
@@ -101,13 +103,14 @@ struct TouchpadFace: View {
                 }
             }
         }
-        .stroke(Color.orange.opacity(0.75), style: StrokeStyle(lineWidth: 1, dash: [3, 2]))
+        .stroke(Color.primary.opacity(0.35), style: StrokeStyle(lineWidth: 1, dash: [3, 2]))
         ForEach(Array(layout.names.indices), id: \.self) { n in
             let lit = held.contains(.padZoneTap(0, n)) || held.contains(.padZoneClick(0, n))
             let named = shown(.padZoneTap(0, n)) ?? shown(.padZoneClick(0, n))
+            let tint = color(shown(.padZoneTap(0, n)) != nil || shown(.padZoneClick(0, n)) == nil ? .padZoneTap(0, n) : .padZoneClick(0, n))
             Group {
-                if let named { tag(named, lit: lit, color: .orange) }
-                else { Circle().fill(lit ? Color.orange : Color.orange.opacity(0.4)).frame(width: lit ? 9 : 4, height: lit ? 9 : 4) }
+                if let named { tag(named, lit: lit, color: tint) }
+                else { Circle().fill(lit ? tint : tint.opacity(0.4)).frame(width: lit ? 9 : 4, height: lit ? 9 : 4) }
             }
             .position(zoneCentre(layout, n))
         }

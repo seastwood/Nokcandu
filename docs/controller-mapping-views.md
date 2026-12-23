@@ -204,6 +204,20 @@ layers and routing at a glance (see the readability section above).
 - Not yet checked by eye in the running app with a real multi-layer profile.
 - Undo: revert the change; it saves nothing and changes no profile.
 
+### Trackpad and touchpad faces follow the same colours (December 22)
+
+The zone labels and dots drawn on Steam Controller trackpads (`SteamPadFace`, `SteamPadZoneLines`) and on a
+PlayStation touchpad worked as a trackpad (`TouchpadFace`) were always orange, and their direction labels, edge band
+and dial were in the system accent colour. Orange could be mistaken for a layer colour. They now take a per-input
+`color` (the picture's `mappingTint`), so each zone, direction and edge is drawn like any other mapping: text in
+`.layerText`, a held zone filled with its colour with `inkOnFill` text, inherited zones in Base's colour. Zone
+dividers, the edge band's inner line and the dial ring are neutral (`Color.primary` at low opacity), like the pad's
+axes, since they show the pad's shape rather than a mapping.
+
+- `build-app.sh --test`: unit tests, UI check and mapping check pass. The mapping check does not set trackpad
+  zones, so its pictures do not show this; not yet checked by eye in the running app.
+- Nothing saved changes. Undo: revert the change.
+
 ## Fresh install, migration and Undo
 
 Nothing saved changes. The view defaults to Compact; existing profiles, hints and the Labels/Show choices are

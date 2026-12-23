@@ -1383,3 +1383,12 @@ Partly superseded December 18 (first entry): the header no longer wraps with `Fl
 - **Fix**: `GameControllerMatch` matches by name, kind, then elimination and recognises a taken controller's copy (ignored); `UnidentifiedInput.holdsBack` keeps unknown input out of player 1's profile while another controller is kept apart and the controller in use has identified input. "Use on the Mac" is now a menu: the Mac's profile, or only on one named controller (its own profile).
 - **Rule**: never route input Nokcandu can't identify into player 1's profile while another controller is meant to be separate. A profile action that only sets the Mac's profile must say which controllers keep their own.
 - **Scope**: every controller kind, Mac and games; streams unchanged. No migration. Not yet confirmed on the reporter's hardware. Details, Undo: [investigation](investigations/controller-profile-crossover-2026-12-18.md).
+
+## Trackpad zone labels use mapping colours, not a fixed orange (December 22)
+
+Scope: trackpad and touchpad faces on the controller picture, all controller families. Fixed colours on mapping labels
+read as layer colours (an orange layer looked like the trackpad zones' orange). Trackpad labels now take the picture's
+`mappingTint` like every other mapping; structural lines are neutral. Lesson: in the profile editor, colour on a label
+means "which layer this mapping comes from", so never give mapping text a fixed hue. Details: [controller mapping
+views](controller-mapping-views.md). Nothing saved changes. Undo: revert the change. Status: tests and checks pass; not
+yet checked by eye.

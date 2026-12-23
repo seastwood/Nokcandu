@@ -125,7 +125,7 @@ struct ControllerPicture: View {
         }, padPositions: [tester.leftSteamPad, tester.rightSteamPad], padClicks: [label(.touchpad), label(.rpclick)],
            padPressed: [pressed.contains(.touchpad), pressed.contains(.rpclick)], padChanged: [changed(.touchpad), changed(.rpclick)], tint: tint, padFace: { side, diameter in
             if let pad = steamPad(side) {
-                return AnyView(SteamPadFace(side: side, diameter: diameter, settings: pad, held: pressed, label: label, presentationRotation: Steam2026PictureGeometry.padAngle(side)))
+                return AnyView(SteamPadFace(side: side, diameter: diameter, settings: pad, held: pressed, label: label, color: mappingTint, presentationRotation: Steam2026PictureGeometry.padAngle(side)))
             }
             return AnyView(EmptyView())
         }, captions: captions, select: { part in
@@ -169,7 +169,7 @@ struct ControllerPicture: View {
                         ZStack {
                             Circle().fill(tint.opacity(0.18)).frame(width:Self.steamPadSize*k,height:Self.steamPadSize*k)
                             Circle().layerStroke(selection == .touchpad ? tint : Color.secondary.opacity(0.35), lineWidth: 1.5, edged: selection == .touchpad).frame(width:Self.steamPadSize*k,height:Self.steamPadSize*k)
-                            if let pad = steamPad(0) { SteamPadFace(side: 0, diameter: Self.steamPadSize*k, settings: pad, held: pressed, label: label) }
+                            if let pad = steamPad(0) { SteamPadFace(side: 0, diameter: Self.steamPadSize*k, settings: pad, held: pressed, label: label, color: mappingTint) }
                             Circle().fill(Color.primary.opacity(0.55)).frame(width:10,height:10)
                                 .offset(x:tester.leftSteamPad.x*Self.steamPadSize*0.42*k,y:-tester.leftSteamPad.y*Self.steamPadSize*0.42*k)
                         }
@@ -190,7 +190,7 @@ struct ControllerPicture: View {
                                 .overlay {
                                     // Worked as a trackpad: its zones, edge and directions, lit as they're used.
                                     if PadTouchpadSurface.isUsed(tester.touchpadSettings) {
-                                        TouchpadFace(settings: tester.touchpadSettings, held: pressed, label: label,
+                                        TouchpadFace(settings: tester.touchpadSettings, held: pressed, label: label, color: mappingTint,
                                                      size: CGSize(width: sw * pad.width, height: sh * pad.height))
                                     } else { Text("Touchpad").font(.caption2).foregroundStyle(.secondary) }
                                 }
@@ -262,7 +262,7 @@ struct ControllerPicture: View {
                     .shadow(color: .black.opacity(0.15), radius: 1.5, y: 0.5)
                 Circle().layerStroke(selected ? tint : Color.secondary.opacity(0.35), lineWidth: selected ? 2 : 0.5, edged: selected).frame(width: diameter, height: diameter)
                     .overlay(alignment: .topTrailing) { if stickChanged(s) || changed(click) { ChangeDot(color: tint) } }
-                if steamLayout && s == 1, let pad = steamPad(1) { SteamPadFace(side: 1, diameter: diameter, settings: pad, held: pressed, label: label) }
+                if steamLayout && s == 1, let pad = steamPad(1) { SteamPadFace(side: 1, diameter: diameter, settings: pad, held: pressed, label: label, color: mappingTint) }
                 // The dot reaches the rim at full tilt, so the dead zone below is drawn to the stick's own scale.
                 let travel = steamLayout && s == 1 ? Self.steamPadSize * 0.42 * k : diameter / 2 - 4 * k
                 let dz = steamLayout && s == 1 ? nil : stickDeadzone(s)
@@ -304,6 +304,8 @@ struct SteamPadFace: View {
     let settings: PadSteamTrackpadSettings
     let held: Set<PadProfiles.Input>
     let label: (PadProfiles.Input) -> String?
+    /// The colour each input's mapping is drawn in, as on the rest of the picture (the layer it comes from).
+    var color: (PadProfiles.Input) -> Color = { _ in .accentColor }
     var presentationRotation: Double = 0
 
     var body: some View {
@@ -312,15 +314,15 @@ struct SteamPadFace: View {
         let directions = PadProfiles.Input.padDirections(side)
         ZStack {
             if edge > 0 {
-                Circle().strokeBorder(held.contains(edgeInput) ? Color.accentColor.opacity(0.75) : Color.accentColor.opacity(0.28), lineWidth: diameter / 2 * edge)
-                Circle().stroke(Color.accentColor.opacity(0.6), style: StrokeStyle(lineWidth: 0.75, dash: [2, 2])).frame(width: diameter * (1 - edge), height: diameter * (1 - edge))
+                Circle().strokeBorder(color(edgeInput).opacity(held.contains(edgeInput) ? 0.75 : 0.28), lineWidth: diameter / 2 * edge)
+                Circle().stroke(Color.primary.opacity(0.3), style: StrokeStyle(lineWidth: 0.75, dash: [2, 2])).frame(width: diameter * (1 - edge), height: diameter * (1 - edge))
             }
             if settings.mode == .dial {
-                Circle().stroke(Color.accentColor.opacity(0.6), style: StrokeStyle(lineWidth: 1.5, dash: [4, 3])).frame(width: diameter * 0.66, height: diameter * 0.66)
-                Image(systemName: "arrow.clockwise").font(.system(size: max(8, diameter * 0.16), weight: .semibold)).foregroundStyle(Color.accentColor)
+                Circle().stroke(Color.primary.opacity(0.3), style: StrokeStyle(lineWidth: 1.5, dash: [4, 3])).frame(width: diameter * 0.66, height: diameter * 0.66)
+                Image(systemName: "arrow.clockwise").font(.system(size: max(8, diameter * 0.16), weight: .semibold)).foregroundStyle(Color.secondary)
             }
             if let layout = settings.zoneLayout, layout != .off {
-                SteamPadZoneLines(layout: layout, diameter: diameter, side: side, held: held, label: label, upright: (settings.rotation ?? 0) + presentationRotation)
+                SteamPadZoneLines(layout: layout, diameter: diameter, side: side, held: held, label: label, color: color, upright: (settings.rotation ?? 0) + presentationRotation)
                     .rotationEffect(.degrees(settings.rotation ?? 0))
             }
             if settings.mode == .existing {
@@ -331,9 +333,9 @@ struct SteamPadFace: View {
                         if let text = named[n] {
                             let reach = diameter * 0.43
                             Text(hint: text, size: max(6, diameter * 0.1)).font(.system(size: max(6, diameter * 0.1), weight: .semibold)).lineLimit(1).fixedSize()
-                                .foregroundStyle(held.contains(input) ? Color.white : Color.primary.opacity(0.75))
+                                .foregroundStyle(held.contains(input) ? color(input).inkOnFill : color(input).layerText)
                                 .padding(.horizontal, 2)
-                                .background(Capsule().fill(held.contains(input) ? Color.accentColor : Color.black.opacity(0.35)))
+                                .background(Capsule().fill(held.contains(input) ? color(input) : Color.black.opacity(0.35)))
                                 .rotationEffect(.degrees(-angle - presentationRotation))
                                 .offset(x: n == 2 ? -reach : n == 3 ? reach : 0, y: n == 0 ? -reach : n == 1 ? reach : 0)
                         }
@@ -357,9 +359,9 @@ struct SteamPadFace: View {
                             let reach = diameter * (0.5 - max(edge, 0.12) / 2 - 0.13)
                             Text(label(input).flatMap { $0 == "—" ? nil : $0 } ?? ["▲", "▼", "◀", "▶"][n])
                                 .font(.system(size: max(7, diameter * 0.13), weight: .bold)).lineLimit(1).fixedSize()
-                                .foregroundStyle(held.contains(input) ? Color.white : Color.accentColor)
+                                .foregroundStyle(held.contains(input) ? color(input).inkOnFill : color(input).layerText)
                                 .padding(.horizontal, 2)
-                                .background(Capsule().fill(held.contains(input) ? Color.accentColor : .clear))
+                                .background(Capsule().fill(held.contains(input) ? color(input) : .clear))
                                 .rotationEffect(.degrees(-angle - presentationRotation))          // text stays upright
                                 .offset(x: n == 2 ? -reach : n == 3 ? reach : 0, y: n == 0 ? -reach : n == 1 ? reach : 0)
                         }
@@ -382,6 +384,8 @@ struct SteamPadZoneLines: View {
     let held: Set<PadProfiles.Input>
     /// What each zone's tap (or else click) does, shown in the zone; zones with nothing set show a dot.
     var label: (PadProfiles.Input) -> String? = { _ in nil }
+    /// The colour each zone's mapping is drawn in, as on the rest of the picture. The dividers stay neutral.
+    var color: (PadProfiles.Input) -> Color = { _ in .accentColor }
     /// The pad's rotation, undone for the labels so they stay upright.
     var upright: Double = 0
     var body: some View {
@@ -413,20 +417,21 @@ struct SteamPadZoneLines: View {
                     }
                 }
             }
-            .stroke(Color.orange.opacity(0.7), style: StrokeStyle(lineWidth: 1, dash: [3, 2]))
+            .stroke(Color.primary.opacity(0.35), style: StrokeStyle(lineWidth: 1, dash: [3, 2]))
             ForEach(Array(layout.names.indices), id: \.self) { n in
                 let lit = held.contains(.padZoneTap(side, n)) || held.contains(.padZoneClick(side, n))
-                let named = [PadProfiles.Input.padZoneTap(side, n), .padZoneClick(side, n)].lazy
-                    .compactMap { self.label($0) }.first { $0 != "—" }
+                let inputs = [PadProfiles.Input.padZoneTap(side, n), .padZoneClick(side, n)]
+                let named = inputs.lazy.compactMap { self.label($0) }.first { $0 != "—" }
+                let tint = color(inputs.first { self.label($0).map { $0 != "—" } ?? false } ?? inputs[0])
                 Group {
                     if let named {
                         Text(hint: named, size: max(6, diameter * 0.1)).font(.system(size: max(6, diameter * 0.1), weight: .bold)).lineLimit(1).fixedSize()
-                            .foregroundStyle(lit ? Color.white : Color.orange)
+                            .foregroundStyle(lit ? tint.inkOnFill : tint.layerText)
                             .padding(.horizontal, 2)
-                            .background(Capsule().fill(lit ? Color.orange : Color.black.opacity(0.4)))
+                            .background(Capsule().fill(lit ? tint : Color.black.opacity(0.4)))
                             .rotationEffect(.degrees(-upright))
                     } else {
-                        Circle().fill(lit ? Color.orange : Color.orange.opacity(0.35)).frame(width: lit ? 9 : 4, height: lit ? 9 : 4)
+                        Circle().fill(lit ? tint : tint.opacity(0.35)).frame(width: lit ? 9 : 4, height: lit ? 9 : 4)
                     }
                 }
                 .offset(Self.centre(layout, n, r))
