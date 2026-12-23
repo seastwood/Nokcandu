@@ -48,9 +48,8 @@ integration point is the [launcher connection](../launcher-connection.md).
 
 - Not yet verified by hand in the running app on a Mac with existing game apps (notice, menu bar, profiles reaching
   a 0.16 game app).
-- The Nokcanlaunch repository is not yet published. Until it is, links to it in these docs do not resolve. The
-  initial local copy is a full-history clone of Nokcandu 0.16.12-beta.1 and still needs to be reduced to the
-  launcher and given its own name and bundle identifier so that both apps can be installed side by side.
+- Nokcanlaunch has no release yet. Its repository is published (see "Follow-up: Nokcanlaunch published" below),
+  but no signed Nokcanlaunch build has been produced by its release workflow or tried next to Nokcandu 0.17.
 
 ## Undo
 
@@ -65,3 +64,17 @@ workflow edits were not in it. CI run 51276933164 failed at the Test step as a r
 the follow-up commit, which was verified from an export of the index: `swift build`, 835 tests, the build-script tests,
 `build-app.sh` and the UI check all passed. The release gate now refuses untracked source files (see
 engineering-learnings.md).
+
+## Follow-up: Nokcanlaunch published
+
+- The launcher repository (github.com/seastwood/Nokcanlaunch) now holds the Nokcandu history up to 0.16.12-beta.1
+  plus one commit that reduces it to the launcher: app name Nokcanlaunch, bundle identifier
+  `io.github.seastwood.nokcanlaunch` (installs next to Nokcandu), remapping and streaming removed, the helper side of
+  [launcher-connection.md](../launcher-connection.md) unchanged.
+- Verified before publishing: `swift build` succeeds and 574 tests pass (22 skipped) in the launcher repository.
+  Every `github.com/seastwood/Nokcanlaunch/blob/main/…` link in Nokcandu's docs points at a file that exists there.
+- The first push was rejected by GitHub's email-privacy protection because the new commit carried a private author
+  address. Commits must use the account's `users.noreply.github.com` address; the launcher repository's local git
+  configuration now sets it, as Nokcandu's does.
+- The hourly "Profiles mirror" workflow was removed from the launcher repository. It serves the catalog for old
+  Nokcandu releases from Nokcandu's own Pages site and stays in Nokcandu only.
