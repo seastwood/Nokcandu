@@ -70,7 +70,7 @@ Final packaging/UI/physical acceptance status is recorded below. Do not claim ga
 6. Same-profile focus retains calibrated engine bias (automated). Different/no-profile transitions and physical drift/stall acceptance remain pending.
 7. Battle.net display controls and Overwatch full-screen scaled click offset remain pending. Fix shared generation/presentation paths, not a per-game workaround for a general coordinate bug.
 
-BF2 deployment menu: user confirmed Wake Island and Dalian Plant improved; final file-based transport and central save-preservation fixes are in source. Severe performance remains deferred at user's request (~1 FPS Wake online; 10–20 Dalian single-player). Keep normal BF2Hub→BF2 launch path. [BF2 notes](bf2-deployment-menu-2026-11-11.md).
+BF2 deployment menu: user confirmed Wake Island and Dalian Plant improved; final file-based transport and central save-preservation fixes are in source. Severe performance remains deferred at user's request (~1 FPS Wake online; 10–20 Dalian single-player). Keep normal BF2Hub→BF2 launch path. [BF2 notes](https://github.com/seastwood/Nokcanlaunch/blob/main/docs/investigations/bf2-deployment-menu-2026-11-11.md).
 
 ## Validation and installation discipline
 

@@ -4,8 +4,7 @@ import ServiceManagement
 import AppKit
 import NokcanduCore
 
-/// Nokcandu ▸ Settings… (⌘,) and the gear above the games list: everything about Nokcandu itself,
-/// as opposed to a single game.
+/// Nokcandu ▸ Settings… (⌘,) and the gear in the toolbar: everything about Nokcandu itself.
 struct SettingsView: View {
     @EnvironmentObject var model: AppModel
     @AppStorage("settingsTab") private var tab = "general"
@@ -13,38 +12,31 @@ struct SettingsView: View {
     var body: some View {
         TabView(selection: $tab) {
             GeneralSettings().tabItem { Label("General", systemImage: "gearshape") }.tag("general")
-            if model.gamesEnabled {
-                StorageView(embedded: true).tabItem { Label("Storage", systemImage: "internaldrive") }.tag("storage")
-                AccountsSettings().tabItem { Label("Accounts", systemImage: "person.crop.circle") }.tag("accounts")
-            }
             UpdatesView(embedded: true)
                 .tabItem { Label(model.updateCount > 0 ? "Updates (\(model.updateCount))" : "Updates", systemImage: "arrow.down.circle") }
                 .tag("updates")
-            if model.gamesEnabled { AdvancedSettings().tabItem { Label("Advanced", systemImage: "wrench.and.screwdriver") }.tag("advanced") }
             CreditsSettings().tabItem { Label("Credits", systemImage: "heart") }.tag("credits")
         }
         .frame(width: 780, height: 640)
         .onAppear { normalizeTab() }
-        .onChange(of: model.gamesEnabled) { _, _ in normalizeTab() }
     }
+    /// Tabs of earlier versions (Storage, Accounts, Advanced) were for Windows games, which moved to Nokcanlaunch.
     private func normalizeTab() {
-        if !model.gamesEnabled && ["storage", "accounts", "advanced"].contains(tab) { tab = "general" }
+        if !["general", "updates", "credits"].contains(tab) { tab = "general" }
     }
 }
 
 struct GeneralSettings: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.openWindow) private var openWindow
-    @State private var installTo = GameFolders.installFolder
-    @State private var discordTick = 0
 
     var body: some View {
         Form {
             Section("Features") {
                 FeatureChoices(selection: Binding(get: { model.features }, set: { model.setFeatures($0) }))
-                Text("Hide what you don't use. Games, saves, profiles, paired PCs and settings stay on disk and return when you show the feature again. Running games and streams keep running.")
+                Text("Hide what you don't use. Profiles, paired PCs and settings stay on disk and return when you show the feature again. Running streams keep running.")
                     .font(.caption).foregroundStyle(.secondary)
-                Text("Hiding Remapping pauses desktop profiles and releases its background controller ownership. Profiles assigned to games and streams still work.")
+                Text("Hiding Remapping pauses desktop profiles and releases its background controller ownership. Profiles assigned to streams still work.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             Section("Startup") {
@@ -60,36 +52,14 @@ struct GeneralSettings: View {
                 Text("Quick access to Nokcandu and active features. Nokcandu keeps running in the menu bar when you close its window.")
                     .font(.caption).foregroundStyle(.secondary)
             }
-            if model.gamesEnabled {
-                Section("Library") {
-                    Picker("Sort games by", selection: Binding(get: { model.sortMode }, set: { model.setSort($0) })) {
-                        ForEach(LibraryOrganizer.Sort.allCases) { Text($0.title).tag($0) }
-                    }
-                    Text("Drag games in the sidebar to put them in your own order; right-click a game to add it to Favorites.")
-                        .font(.caption).foregroundStyle(.secondary)
-                    Toggle("Ask before quitting a game", isOn: Binding(get: { !model.quitWithoutAsking }, set: { model.quitWithoutAsking = !$0 }))
-                    Text("Quitting a game loses unsaved progress. Launchers with no game running in them always quit without asking.")
-                        .font(.caption).foregroundStyle(.secondary)
-                    Toggle("Mac notifications while Nokcandu is in the background", isOn: Binding(get: { Notifier.enabled }, set: { Notifier.enabled = $0; model.objectWillChange.send() }))
-                    Text("When a store game is added, a game doesn't start, or a game is running low on memory. Click one to open that game.")
-                        .font(.caption).foregroundStyle(.secondary)
-                    Toggle("Hold notifications while playing or streaming", isOn: Binding(get: { PadNotificationPreferences.holdWhilePlaying() }, set: { PadNotificationPreferences.setHoldWhilePlaying($0); model.objectWillChange.send() }))
-                    Text("While a Nokcandu game or a stream is in front, Nokcandu's notifications wait until you leave it, and its notes when a controller layer or the gyro switches aren't shown: anything that appears over a full-screen game or stream makes macOS compose the screen again, which adds delay. For other apps' notifications, use the Gaming Focus (System Settings › Focus › Gaming), which can turn on by itself when a controller macOS knows connects.")
-                        .font(.caption).foregroundStyle(.secondary)
-                    FocusWhilePlayingRow()
-                    Toggle("Lower store apps' priority while a game is in front", isOn: Binding(
-                        get: { !FileManager.default.fileExists(atPath: NokPaths.support.appendingPathComponent("launchers-normal-priority").path) },
-                        set: { on in
-                            let f = NokPaths.support.appendingPathComponent("launchers-normal-priority")
-                            if on { try? FileManager.default.removeItem(at: f) } else { try? NokPaths.ensure(NokPaths.support); FileManager.default.createFile(atPath: f.path, contents: Data()) }
-                            model.objectWillChange.send()
-                        }))
-                    Text("Store apps you aren't playing through keep running (downloads, sign-in, friends) but stop competing with the game until you switch to them. The one your game belongs to keeps its normal priority, since the game relies on it online. Games also ask macOS for its fastest cores.")
-                        .font(.caption).foregroundStyle(.secondary)
-                    Toggle("Take a restore point before big changes", isOn: Binding(get: { RestorePoints.automaticChosen }, set: { RestorePoints.automaticChosen = $0; model.objectWillChange.send() }))
-                    Text("Before a fix, an engine change or Reset to Recommended, keeps one copy of the game's Windows environment to go back to (the newest replaces the last). Off by default: those changes have their own Undo, and you can take a restore point yourself any time in a game's Storage tab.")
-                        .font(.caption).foregroundStyle(.secondary)
-                }
+            Section("Notifications") {
+                Toggle("Mac notifications while Nokcandu is in the background", isOn: Binding(get: { Notifier.enabled }, set: { Notifier.enabled = $0; model.objectWillChange.send() }))
+                Text("When a controller is low on battery.")
+                    .font(.caption).foregroundStyle(.secondary)
+                Toggle("Hold notifications while playing or streaming", isOn: Binding(get: { PadNotificationPreferences.holdWhilePlaying() }, set: { PadNotificationPreferences.setHoldWhilePlaying($0); model.objectWillChange.send() }))
+                Text("While a stream or a game launcher's game is in front, Nokcandu's notifications wait until you leave it, and its notes when a controller layer or the gyro switches aren't shown: anything that appears over a full-screen game or stream makes macOS compose the screen again, which adds delay. For other apps' notifications, use the Gaming Focus (System Settings › Focus › Gaming), which can turn on by itself when a controller macOS knows connects.")
+                    .font(.caption).foregroundStyle(.secondary)
+                FocusWhilePlayingRow()
             }
             if model.remappingEnabled {
                 Section("Controllers") {
@@ -103,21 +73,7 @@ struct GeneralSettings: View {
                     }
                 }
             }
-            if model.gamesEnabled {
-                Section("Discord") {
-                    Toggle("Show what you're playing in Discord", isOn: Binding(get: { DiscordBridge.enabled }, set: { DiscordBridge.enabled = $0; discordTick += 1 }))
-                    Text("Windows games that support Discord Rich Presence show up in your Discord status. Nokcandu adds a small bridge (rpc-bridge, the one Sikarugir uses) to each game's Windows environment the next time it starts; turning this off removes it.")
-                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                        .id(discordTick)
-                }
-                Section("New games") {
-                    DefaultWineSetting()
-                    InstallFolderPicker(folder: $installTo)
-                    Text("Where installs go unless you choose otherwise. Manage folders and drives under Storage.")
-                        .font(.caption).foregroundStyle(.secondary)
-                }
-            }
-            if model.gamesEnabled || model.streamsEnabled {
+            if model.streamsEnabled {
                 Section("Network") { NetworkSteadySetting() }
             }
             Section("About") {
@@ -128,7 +84,6 @@ struct GeneralSettings: View {
                     }
                 }
                 HStack {
-                    if model.gamesEnabled { Button("Setup Checklist…") { model.welcomePage = .games; model.showWelcome = true } }
                     Button("Nokcandu on GitHub") { NSWorkspace.shared.open(URL(string: "https://github.com/seastwood/Nokcandu")!) }
                     Button("Report a Problem") { NSWorkspace.shared.open(URL(string: "https://github.com/seastwood/Nokcandu/issues/new")!) }
                 }
@@ -137,124 +92,6 @@ struct GeneralSettings: View {
         .formStyle(.grouped)
     }
 }
-
-struct AccountsSettings: View {
-    @EnvironmentObject var model: AppModel
-    @State private var tick = 0
-
-    var body: some View {
-        Form {
-            Section("Steam") {
-                if let a = SharedSteam.accounts().first {
-                    LabeledContent("Signed in", value: a.personaName.isEmpty ? a.accountName : "\(a.personaName) (\(a.accountName))")
-                } else {
-                    Text(SharedSteam.isSetUp ? "Steam is set up; sign in inside Steam." : "Steam isn't set up yet.").foregroundStyle(.secondary)
-                }
-                Button("Open Steam Library…") { model.showSteamLibrary = true; NSApp.mainWindow?.makeKeyAndOrderFront(nil) }
-            }
-            Section("GOG, Epic & Amazon") {
-                ForEach(Store.allCases) { s in
-                    HStack {
-                        Image(systemName: s.symbol)
-                        Text(s.title)
-                        Spacer()
-                        let _ = tick
-                        if StoreAccounts.isSignedIn(s) {
-                            Text("Signed in").foregroundStyle(.secondary)
-                            Button("Sign Out") { Task { await StoreAccounts.signOut(s); tick += 1 } }
-                        } else {
-                            Text("Not signed in").foregroundStyle(.secondary)
-                        }
-                    }
-                }
-                Button("Open Store Library…") { model.openStores() }
-                Text("Sign-ins are kept in Nokcandu's own folder and used only by the open-source store clients (gogdl, Legendary, nile).")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
-        }
-        .formStyle(.grouped)
-    }
-}
-
-struct AdvancedSettings: View {
-    @EnvironmentObject var model: AppModel
-    @State private var caches: [Caches.Cache] = []
-    @State private var loading = true
-    @State private var gameApps = GameApp.enabled
-    @State private var cloudSaves = CloudSaves.enabled
-
-    var body: some View {
-        Form {
-            Section {
-                Toggle("Sync Epic cloud saves", isOn: Binding(get: { cloudSaves }, set: { cloudSaves = $0; CloudSaves.enabled = $0 }))
-            } header: { Text("Cloud saves") } footer: {
-                Text("For games installed from Epic: a newer cloud save is downloaded before the game starts, and your save is uploaded after it quits. The newer save always wins. (Steam games sync through Steam. GOG cloud saves aren't supported yet.)")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
-            Section {
-                Toggle("Run games as their own apps", isOn: Binding(get: { gameApps }, set: { on in
-                    gameApps = on; GameApp.enabled = on
-                    let games = model.games
-                    Task.detached(priority: .utility) { RawMouse.refreshLibraries(games) }
-                    model.say(on ? "Games will show under their own names from their next start." : "Games will run as plain Wine from their next start.")
-                }))
-            } header: { Text("Dock names and Game Mode") } footer: {
-                Text("Each game runs inside a small app named after it, so the Dock, Cmd-Tab and Activity Monitor show its name, and macOS turns on Game Mode when it's full screen. Switch off if a game misbehaves; takes effect the next time a game (or Steam) starts.")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
-            Section {
-                if loading { ProgressView().controlSize(.small) }
-                if !loading && caches.isEmpty { Text("No shader caches yet.").foregroundStyle(.secondary) }
-                ForEach(caches) { c in
-                    HStack {
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(c.title)
-                            Text(c.detail).font(.caption).foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                        Text(Storage.format(c.bytes)).monospacedDigit().foregroundStyle(.secondary)
-                        Button("Clear") {
-                            do { try Caches.clear(c); model.say("Cleared \(c.title).") } catch { model.fail(error) }
-                            load()
-                        }
-                    }
-                }
-            } header: { Text("Shader caches") } footer: {
-                Text("Compiled graphics shaders, kept so games don't stutter. On a Mac the cache is shared by all Wine games, not per game. Clearing is safe — the next play stutters a little while it rebuilds. Useful after a graphics driver/macOS update if a game shows glitches.")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
-            Section("Logs") {
-                HStack {
-                    Text("Each game keeps logs of its last run (used by Diagnostics and fixes).")
-                    Spacer()
-                    Button("Clear All Logs") { let n = Storage.clearLogs(model.games); model.say("Cleared \(Storage.format(n)) of logs.") }
-                }
-            }
-            Section("Folders") {
-                HStack {
-                    Button("Nokcandu's Data") { NSWorkspace.shared.open(NokPaths.support) }
-                    Button("Store Clients") { try? NokPaths.ensure(StoreTools.dir); NSWorkspace.shared.open(StoreTools.dir) }
-                    Button("Standard Game Folder") { NSWorkspace.shared.open(NokPaths.gameAppsFolder) }
-                }
-            }
-        }
-        .formStyle(.grouped)
-        .onAppear(perform: load)
-    }
-
-    func load() {
-        loading = true
-        let g = model.games
-        Task {
-            caches = await Task.detached(priority: .utility) { Caches.metal() }.value
-            let more = await Task.detached(priority: .utility) { Caches.others(g) }.value
-            caches += more
-            loading = false
-        }
-    }
-}
-
-
 
 /// Settings → General: steadier Wi-Fi while playing (a small system helper switches AWDL off during games).
 struct NetworkSteadySetting: View {
@@ -337,7 +174,7 @@ struct DesktopPadSettings: View {
             Toggle("Controller profiles", isOn: $pad.enabled)
             Text("Off turns every controller profile off — in games and on the Mac — so controllers work as they are.").font(.caption).foregroundStyle(.secondary)
             Toggle("Use a controller profile on the Mac", isOn: $pad.on).disabled(!pad.enabled)
-            Text("Move the pointer, click and type with your controller in any app — to pick a game, browse, or play Mac games and others that don't support controllers. Nokcandu games use the profile chosen on their Controls tab instead, and apps set to Off below are left alone. Buttons set to controller buttons only change anything inside Windows games.")
+            Text("Move the pointer, click and type with your controller in any app — to pick a game, browse, or play Mac games and others that don't support controllers. Apps set to Off below are left alone. Buttons set to controller buttons only change anything in streams and in a connected game launcher's games.")
                 .font(.caption).foregroundStyle(.secondary)
             if pad.on {
                 LabeledContent("Now") { Text(pad.status).foregroundStyle(pad.status.hasPrefix("Needs") ? .orange : .secondary) }
@@ -423,7 +260,7 @@ struct DesktopPadSettings: View {
         var n = p.name, i = 2
         while profiles.contains(where: { $0.name == n }) { n = "\(p.name) \(i)"; i += 1 }
         p.name = n
-        do { try PadProfiles.store(p, environments: []) }
+        do { try PadProfiles.store(p) }
         catch { model.fail(error); return }
         profiles = PadProfiles.profiles()
         pad.profileID = p.id

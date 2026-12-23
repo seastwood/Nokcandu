@@ -6,9 +6,10 @@ import CryptoKit
 import CoreGraphics
 #endif
 
-/// Well-known locations. Everything Nokcandu owns lives under Application Support;
-/// game apps stay where the user keeps them.
+/// Well-known locations. Everything Nokcandu owns lives under Application Support.
 public enum NokPaths {
+    /// True inside unit tests: their files stay out of the real Application Support.
+    static let isTesting = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
     /// Whether a recorded app path is this app: through links (an app moved to another drive leaves a link behind)
     /// and regardless of a trailing slash.
     public static func sameApp(_ path: String?, _ app: URL) -> Bool {
@@ -20,23 +21,22 @@ public enum NokPaths {
     /// Set only by Nokcandu’s saved-settings helper to find the installed app’s verified resources.
     nonisolated(unsafe) public static var resourceOverride: URL?
     public static var home: URL { FileManager.default.homeDirectoryForCurrentUser }
-    public static var gameAppsFolder: URL {
-        if let o = ProcessInfo.processInfo.environment["NOKCANDU_GAME_APPS"], !o.isEmpty { return URL(fileURLWithPath: o, isDirectory: true) }
-        // Older setups (and Sikarugir users) keep game apps in ~/Applications/Sikarugir; new ones get their own folder.
-        let legacy = home.appendingPathComponent("Applications/Sikarugir", isDirectory: true)
-        if FileManager.default.fileExists(atPath: legacy.path) { return legacy }
-        return home.appendingPathComponent("Applications/Nokcandu Games", isDirectory: true)
+    /// Where Windows game apps made by Nokcandu 0.16 and earlier were kept (Windows games moved to Nokcanlaunch in
+    /// 0.17). Only read, to tell people with games where they went; Nokcandu never changes anything in it.
+    public static var legacyGameAppsFolders: [URL] {
+        [home.appendingPathComponent("Applications/Nokcandu Games", isDirectory: true),
+         home.appendingPathComponent("Applications/Sikarugir", isDirectory: true)]
     }
     public static var support: URL {
-        // Unit tests make throwaway games: their records and backups stay out of the real Application Support.
-        if SystemIntegration.isTesting { _ = staleTestSupportRemoved; return testSupport }
+        // Unit tests make throwaway files: they stay out of the real Application Support.
+        if isTesting { _ = staleTestSupportRemoved; return testSupport }
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? home.appendingPathComponent("Library/Application Support")
         return base.appendingPathComponent("Nokcandu", isDirectory: true)
     }
     static let testSupport = FileManager.default.temporaryDirectory.appendingPathComponent("nokcandu-tests-\(ProcessInfo.processInfo.processIdentifier)", isDirectory: true)
     /// Test runs that were stopped (a hung engine test, a cancelled build) can't remove their support folder, and one
-    /// with an installed engine is gigabytes: each new test run removes those of runs that are no longer running.
+    /// each new test run removes those of runs that are no longer running.
     static let staleTestSupportRemoved: Bool = {
         let fm = FileManager.default, tmp = fm.temporaryDirectory
         for name in (try? fm.contentsOfDirectory(atPath: tmp.path)) ?? [] where name.hasPrefix("nokcandu-tests-") {
@@ -46,14 +46,9 @@ public enum NokPaths {
         }
         return true
     }()
-    public static var backups: URL { support.appendingPathComponent("Backups", isDirectory: true) }
-    public static var journals: URL { support.appendingPathComponent("Journals", isDirectory: true) }
     public static var diagnostics: URL { support.appendingPathComponent("Diagnostics", isDirectory: true) }
-    public static var installs: URL { support.appendingPathComponent("Installs", isDirectory: true) }
-    public static var runtimes: URL { support.appendingPathComponent("Runtimes", isDirectory: true) }
-    public static var downloads: URL { support.appendingPathComponent("Downloads", isDirectory: true) }
 
-    /// Helper files shipped inside Nokcandu.app/Contents/Resources (python helpers, screen-size tool).
+    /// Helper files shipped inside Nokcandu.app/Contents/Resources.
     public static func bundledResource(_ name: String, executable: Bool = false) -> URL? {
         let candidates = [
             resourceOverride?.appendingPathComponent(name),
@@ -325,5 +320,16 @@ private final class ProcessOutput {
     func close() {
         try? out.fileHandleForReading.close(); try? err.fileHandleForReading.close()
         try? out.fileHandleForWriting.close(); try? err.fileHandleForWriting.close()
+    }
+}
+
+/// Minimal lock-protected box.
+public final class Locked<T>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var _value: T
+    public init(_ v: T) { _value = v }
+    public var value: T {
+        get { lock.lock(); defer { lock.unlock() }; return _value }
+        set { lock.lock(); _value = newValue; lock.unlock() }
     }
 }

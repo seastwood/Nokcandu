@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Sends a profile's controller output to the Windows game in front, for profiles that read the controller themselves
-// (the original Steam Controller read directly). Wine's controller driver (Resources/rawmouse/padmap.m, "Fed by
+// (the original Steam Controller read directly). The launcher's controller driver (Nokcanlaunch: Resources/rawmouse/padmap.m, "Fed by
 // Nokcandu") turns it into the controller the game sees and drops that controller's raw input.
 import Darwin
 import QuartzCore

@@ -4,7 +4,7 @@ cask "nokcandu" do
 
   url "https://github.com/seastwood/Nokcandu/releases/download/v#{version}/Nokcandu-#{version}.dmg"
   name "Nokcandu"
-  desc "Controller remapper, game streaming client and Windows game runner"
+  desc "Controller remapper and game streaming client"
   homepage "https://github.com/seastwood/Nokcandu"
 
   livecheck do
@@ -33,8 +33,8 @@ cask "nokcandu" do
     can't verify the app: click Done, then System Settings → Privacy & Security →
     Open Anyway. This is needed once.
 
-    `brew uninstall --zap` also removes Nokcandu's settings, controller profiles and
-    Wine engines; export your profiles first. Windows games you made with Nokcandu stay
-    in ~/Applications/Nokcandu Games.
+    `brew uninstall --zap` also removes Nokcandu's settings and controller profiles;
+    export your profiles first. Windows game apps made by Nokcandu 0.16 and earlier stay
+    where they are (Nokcanlaunch manages them now).
   EOS
 end

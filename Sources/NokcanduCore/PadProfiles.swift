@@ -3,8 +3,8 @@ import Foundation
 /// Controller profiles: what each button, trigger, stick and the gyro do in a game. Shared like key layouts (a
 /// default that new games follow, or one per game), and stackable: a profile can build on others, and anything it
 /// doesn't set comes from them. Inside a profile, layers change what buttons do while a button is held or after
-/// one is pressed. The helper in Wine's controller driver applies the profile (padengine.c); this file stores
-/// profiles and writes each Windows environment's "pad-map", the compiled profile the helper reads.
+/// one is pressed. The pad engine (padengine.c) applies the compiled profile; this file stores profiles and compiles
+/// them.
 public enum PadProfiles {
 
     // MARK: Inputs
@@ -1464,37 +1464,6 @@ public enum PadProfiles {
     // MARK: Storage
 
     public static var profilesFile: URL { NokPaths.support.appendingPathComponent("controller-profiles.json") }
-    public static var defaultFile: URL { NokPaths.support.appendingPathComponent("controller-profile-default") }
-    static func folder(_ contents: URL) -> URL { contents.appendingPathComponent("SharedSupport/nokcandu", isDirectory: true) }
-    public static func mapFile(_ contents: URL) -> URL { folder(contents).appendingPathComponent("pad-map") }
-    static func choiceFile(_ contents: URL) -> URL { folder(contents).appendingPathComponent("pad-profile") }
-    static func controllerChoicesFile(_ contents: URL) -> URL { folder(contents).appendingPathComponent("pad-profile-controllers") }
-
-    /// The game's choice of profile for particular controllers ("<controller key> <profile id>" lines): a controller
-    /// listed here uses that profile in this game instead of the game's profile.
-    public static func controllerChoices(contents: URL) -> [String: String] {
-        guard let t = try? String(contentsOf: controllerChoicesFile(contents), encoding: .utf8) else { return [:] }
-        var r: [String: String] = [:]
-        for line in t.split(separator: "\n") {
-            let w = line.split(separator: " ", maxSplits: 1)
-            if w.count == 2 { r[String(w[0])] = String(w[1]).trimmingCharacters(in: .whitespaces) }
-        }
-        return r
-    }
-    /// Sets (nil: clears) the game's profile for one controller and writes its pad-map again.
-    public static func setControllerChoice(_ id: String?, controller key: String, contents: URL, shared: Bool = false,
-                                           file lf: URL = profilesFile, defaultFile df: URL = defaultFile) throws {
-        guard !key.contains(" "), !key.contains("\n"), id.map({ !$0.contains("\n") }) ?? true else { throw NokError("Not a controller key.") }
-        var c = controllerChoices(contents: contents)
-        c[key] = id
-        let f = controllerChoicesFile(contents)
-        if c.isEmpty { try? FileManager.default.removeItem(at: f) }
-        else {
-            try NokPaths.ensure(folder(contents))
-            try Data(c.sorted { $0.key < $1.key }.map { "\($0.key) \($0.value)\n" }.joined().utf8).write(to: f, options: .atomic)
-        }
-        _ = try writeChecked(contents: contents, shared: shared, file: lf, defaultFile: df)
-    }
     /// The profile text plus each per-controller profile in a block of its own ("controller <key> begin" … "end"),
     /// which the engine skips and Windows games' driver hands to that controller.
     static func compile(_ base: Profile?, controllers: [String: String], all: [Profile]) -> String? {
@@ -1505,8 +1474,6 @@ public enum PadProfiles {
         guard let base else { return blocks.isEmpty ? nil : "nokpad 1\n" + blocks }
         return compile(base, all: all) + blocks
     }
-    static func ownFile(_ contents: URL) -> URL { folder(contents).appendingPathComponent("pad-own.json") }
-
     public static func profiles(file: URL = profilesFile) -> [Profile] {
         // Read many times a second at worst (every app switch, every editor refresh): decoded once and kept until
         // the file itself changes (its size, modification time or identity), so nothing stale is ever returned.
@@ -1587,106 +1554,9 @@ public enum PadProfiles {
         try encoded.write(to: file, options: .atomic)
         LibraryCache.shared.forget(file.path)
     }
-    private static func saveOwn(_ p: Profile, contents: URL) throws {
-        let file = ownFile(contents)
-        try checkReadable(Profile.self, file: file)
-        let encoder = JSONEncoder(); encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        let data = try encoder.encode(p)
-        try preserveBeforeV2(data, file: file)
-        try data.write(to: file, options: .atomic)
-    }
-    public static func defaultID(file: URL = defaultFile) -> String? {
-        (try? String(contentsOf: file, encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
-    }
-
-    public enum Choice: Equatable, Sendable {
-        case followDefault, normal, own, profile(String), sameAsLauncher
-    }
-
-    public static func choice(contents: URL, shared: Bool = false) -> Choice {
-        guard let raw = (try? String(contentsOf: choiceFile(contents), encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else {
-            return shared ? .sameAsLauncher : .followDefault
-        }
-        switch raw {
-        case "launcher": return .sameAsLauncher
-        case "default": return .followDefault
-        case "none": return .normal
-        case "own": return .own
-        default: return .profile(raw)
-        }
-    }
-
-    /// The game's own profile (one that isn't shared), when it has one.
-    public static func own(contents: URL) -> Profile? {
-        guard let data = try? Data(contentsOf: ownFile(contents)) else { return nil }
-        return (try? JSONDecoder().decode(Profile.self, from: data)) ?? (try? decodeLeniently(Profile.self, from: data, file: ownFile(contents)))?.0
-    }
-
-    /// The profile an environment uses now, with everything resolved (nil: controllers as they are).
-    public static func effective(contents: URL, shared: Bool = false, all: [Profile]? = nil, defaultFile df: URL = defaultFile, file lf: URL = profilesFile) -> Profile? {
-        let list = all ?? profiles(file: lf)
-        switch choice(contents: contents, shared: shared) {
-        case .followDefault: return defaultID(file: df).flatMap { id in list.first { $0.id == id } }
-        case .normal, .sameAsLauncher: return nil
-        case .own: return own(contents: contents)
-        case .profile(let id): return list.first { $0.id == id } ?? defaultID(file: df).flatMap { d in list.first { $0.id == d } }
-        }
-    }
-
-    /// The own-profile persistence scope supplying this game, including shared-launcher inheritance.
-    public static func ownSource(contents: URL, shared: Bool, inheritedHost: URL?) -> URL? {
-        switch choice(contents: contents, shared: shared) {
-        case .own: return contents
-        case .sameAsLauncher:
-            guard let host = inheritedHost, host.resolvingSymlinksInPath().standardizedFileURL.path != contents.resolvingSymlinksInPath().standardizedFileURL.path,
-                  choice(contents: host) == .own else { return nil }
-            return host
-        default: return nil
-        }
-    }
-
-    /// Sets what an environment follows and writes its pad-map.
-    public static func set(_ c: Choice, contents: URL, own p: Profile? = nil, file lf: URL = profilesFile, defaultFile df: URL = defaultFile) throws {
-        try NokPaths.ensure(folder(contents))
-        switch c {
-        case .followDefault: try Data("default\n".utf8).write(to: choiceFile(contents), options: .atomic)
-        case .normal: try Data("none\n".utf8).write(to: choiceFile(contents), options: .atomic)
-        case .own:
-            try saveOwn(p ?? own(contents: contents) ?? Profile(name: "This game"), contents: contents)
-            try Data("own\n".utf8).write(to: choiceFile(contents), options: .atomic)
-        case .profile(let id): try Data((id + "\n").utf8).write(to: choiceFile(contents), options: .atomic)
-        case .sameAsLauncher: try? FileManager.default.removeItem(at: choiceFile(contents))
-        }
-        _ = try writeChecked(contents: contents, shared: c == .sameAsLauncher, file: lf, defaultFile: df)
-    }
-
-    @discardableResult
-    static func write(contents: URL, shared: Bool, all: [Profile]? = nil, file lf: URL = profilesFile, defaultFile df: URL = defaultFile) -> Bool {
-        (try? writeChecked(contents: contents, shared: shared, all: all, file: lf, defaultFile: df)) ?? false
-    }
-    @discardableResult
-    static func writeChecked(contents: URL, shared: Bool, all: [Profile]? = nil, file lf: URL = profilesFile, defaultFile df: URL = defaultFile) throws -> Bool {
-        let list = all ?? profiles(file: lf)
-        let f = mapFile(contents), fm = FileManager.default
-        if (try? fm.destinationOfSymbolicLink(atPath: f.path)) != nil {
-            throw NokError("The controller map is linked. It was preserved; restore a regular managed map before updating it.")
-        }
-        if fm.fileExists(atPath: f.path), try fm.attributesOfItem(atPath: f.path)[.type] as? FileAttributeType != .typeRegular {
-            throw NokError("The controller map path is not a regular file. It was preserved.")
-        }
-        guard let text = compile(effective(contents: contents, shared: shared, all: list, defaultFile: df, file: lf),
-                                 controllers: controllerChoices(contents: contents), all: list) else {
-            if fm.fileExists(atPath: f.path) { try fm.removeItem(at: f); return true }
-            return false
-        }
-        if (try? String(contentsOf: f, encoding: .utf8)) == text { return false }
-        try NokPaths.ensure(folder(contents))
-        try Data(text.utf8).write(to: f, options: .atomic)
-        return true
-    }
-
-    /// "Use a Profile Everywhere": the chosen profile's ID (written by the app), and that profile compiled for Wine's
-    /// controller driver, which games read instead of their own map while the flag is there.
+    /// "Use a Profile Everywhere": the chosen profile's ID (written by the app), and that profile compiled. A game
+    /// launcher's helper inside its games (Nokcanlaunch, and games made with Nokcandu 0.16 and earlier) reads these and
+    /// uses that profile instead of the game's own while the flag is there (docs/launcher-connection.md).
     public static var everywhereFile: URL { NokPaths.support.appendingPathComponent("controller-profiles-everywhere") }
     public static var everywhereMapFile: URL { NokPaths.support.appendingPathComponent("controller-profiles-everywhere.map") }
 
@@ -1707,130 +1577,20 @@ public enum PadProfiles {
         return s
     }
 
-    /// Writes every environment's pad-map again (after a profile or the default changed). Returns how many changed.
-    @discardableResult
-    public static func refresh(environments: [URL], shared: [URL] = [], file lf: URL = profilesFile, defaultFile df: URL = defaultFile) -> Int {
-        let list = profiles(file: lf), sharedSet = Set(shared)
-        if lf == profilesFile { writeEverywhereMap(id: everywhereID(), all: list) }
-        var n = 0
-        for c in Set(environments).union(sharedSet) where write(contents: c, shared: sharedSet.contains(c), all: list, file: lf, defaultFile: df) { n += 1 }
-        return n
-    }
-
-    @discardableResult
-    static func refreshChecked(environments: [URL], shared: [URL], file: URL, defaultFile: URL) throws -> Int {
-        let list = profiles(file: file), sharedSet = Set(shared)
-        if file == profilesFile { writeEverywhereMap(id: everywhereID(), all: list) }
-        var changed = 0, failed = 0
-        for c in Set(environments).union(sharedSet) {
-            do { if try writeChecked(contents: c, shared: sharedSet.contains(c), all: list, file: file, defaultFile: defaultFile) { changed += 1 } }
-            catch { failed += 1 }
-        }
-        guard failed == 0 else { throw NokError("Profile settings were saved, but \(failed) game controller map(s) could not be updated. Check the game folders and retry; linked or non-file maps are preserved.") }
-        return changed
-    }
-
-    @discardableResult
-    public static func store(_ p: Profile, environments: [URL], shared: [URL] = [], file: URL = profilesFile, defaultFile df: URL = defaultFile) throws -> Int {
+    public static func store(_ p: Profile, file: URL = profilesFile) throws {
         var all = profiles(file: file)
         if let i = all.firstIndex(where: { $0.id == p.id }) { all[i] = p } else { all.append(p) }
         try saveProfiles(all, file: file)
-        return try refreshChecked(environments: environments, shared: shared, file: file, defaultFile: df)
+        if file == profilesFile { writeEverywhereMap(id: everywhereID(), all: all) }
     }
 
-    public static func setDefault(_ p: Profile?, environments: [URL], shared: [URL] = [], file df: URL = defaultFile, profilesFile lf: URL = profilesFile) throws {
-        if let p { try NokPaths.ensure(df.deletingLastPathComponent()); try Data((p.id + "\n").utf8).write(to: df, options: .atomic) }
-        else { try? FileManager.default.removeItem(at: df) }
-        _ = try refreshChecked(environments: environments, shared: shared, file: lf, defaultFile: df)
-    }
-
-    /// Removes a shared profile. Games using it keep a copy as their own; profiles built on it stop building on it.
-    public static func delete(_ p: Profile, environments: [URL], shared: [URL] = [], file: URL = profilesFile, defaultFile df: URL = defaultFile) throws {
+    /// Removes a profile; profiles built on it stop building on it.
+    public static func delete(_ p: Profile, file: URL = profilesFile) throws {
         var all = profiles(file: file)
         all.removeAll { $0.id == p.id }
         for i in all.indices { all[i].buildsOn.removeAll { $0 == p.id } }
         try saveProfiles(all, file: file)
-        for c in Set(environments).union(shared) where choice(contents: c, shared: shared.contains(c)) == .profile(p.id) {
-            var copy = p; copy.id = UUID().uuidString; copy.name = p.name
-            try set(.own, contents: c, own: copy, file: file, defaultFile: df)
-        }
-        if defaultID(file: df) == p.id { try setDefault(nil, environments: environments, shared: shared, file: df, profilesFile: file) }
-        else { _ = try refreshChecked(environments: environments, shared: shared, file: file, defaultFile: df) }
-    }
-
-    /// Profiles also applied inside Wine's controller driver (what the game sees as the controller), unless
-    /// "pad-driver-off" is present in the environment.
-    public static func driverInUse(contents: URL) -> Bool {
-        !FileManager.default.fileExists(atPath: folder(contents).appendingPathComponent("pad-driver-off").path)
-            && (inUse(contents: contents) || everywhereActive)
-    }
-
-    /// A profile is being used everywhere (its compiled map is there for games to use instead of their own).
-    static var everywhereActive: Bool {
-        FileManager.default.fileExists(atPath: everywhereFile.path) && FileManager.default.fileExists(atPath: everywhereMapFile.path)
-            && !FileManager.default.fileExists(atPath: NokPaths.support.appendingPathComponent("controller-profiles-off").path)
-    }
-
-    /// Whether the environment's profile presents its controllers as another controller (a "present" line in its
-    /// compiled profile), which needs Wine's SDL route rather than the physical device.
-    public static func presentsController(contents: URL) -> Bool {
-        guard driverInUse(contents: contents),
-              let text = try? String(contentsOf: everywhereActive ? everywhereMapFile : mapFile(contents), encoding: .utf8) else { return false }
-        return text.split(separator: "\n").contains { $0.hasPrefix("present ") }
-    }
-
-    /// Whether an environment has a profile in use.
-    public static func inUse(contents: URL) -> Bool {
-        FileManager.default.fileExists(atPath: mapFile(contents).path) || FileManager.default.fileExists(atPath: routesFile(contents).path)
-    }
-
-    /// Wine's controller driver runs in a background Windows process (winedevice.exe), which only loads Nokcandu's
-    /// helper when the Windows environment's own settings name it — launchers start their programs with the
-    /// helper, but not Windows' background processes. With a profile in use, add it there (environment closed;
-    /// it takes effect from its next start). A different value someone put there is left alone.
-    @discardableResult
-    public static func ensureDriverHelper(contents: URL) -> Bool {
-        let helper = contents.appendingPathComponent("SharedSupport/nokcandu/nokcandu-rawmouse.dylib")
-        let user = contents.appendingPathComponent("SharedSupport/prefix/user.reg")
-        guard driverInUse(contents: contents), FileManager.default.fileExists(atPath: helper.path),
-              FileManager.default.fileExists(atPath: user.path) else { return false }
-        let text = (try? String(contentsOf: user, encoding: .utf8)) ?? ""
-        if text.contains(RegistryText.string(helper.path).dropFirst().dropLast()) { return false }
-        guard WineTools.ownedProcesses(contents: contents).isEmpty else { return false }
-        return (try? RegistryText.set(user, key: "Environment", name: "DYLD_INSERT_LIBRARIES", value: RegistryText.string(helper.path)) { current in
-            current == nil || current?.hasSuffix("nokcandu-rawmouse.dylib") == true
-        }) == true
-    }
-
-    // MARK: Games inside shared launchers
-
-    static func routesFile(_ host: URL) -> URL { folder(host).appendingPathComponent("pad-map.tsv") }
-
-    /// Like key layouts: a launcher's programs that belong to a game with a profile of its own read that game's pad-map.
-    @discardableResult
-    public static func refreshRoutes(_ games: [InstalledGame]) -> Int {
-        func key(_ s: String) -> String { s.lowercased().filter { $0.isLetter || $0.isNumber } }
-        var changed = 0
-        var byHost: [URL: [InstalledGame]] = [:]
-        for g in games where KeyRemap.isShared(g) { if let h = KeyRemap.contents(for: g) { byHost[h, default: []].append(g) } }
-        for (host, members) in byHost {
-            let names = (try? String(contentsOf: folder(host).appendingPathComponent("app-names.tsv"), encoding: .utf8)) ?? ""
-            var lines: [String] = []
-            for line in names.split(separator: "\n") {
-                let parts = line.split(separator: "\t", maxSplits: 1).map(String.init)
-                guard parts.count == 2, let g = members.first(where: { key($0.name) == key(parts[1]) }),
-                      choice(contents: g.contents, shared: true) != .sameAsLauncher else { continue }
-                lines.append(parts[0] + "\t" + mapFile(g.contents).path)
-            }
-            let text = lines.sorted().joined(separator: "\n") + (lines.isEmpty ? "" : "\n")
-            let f = routesFile(host)
-            if lines.isEmpty {
-                if FileManager.default.fileExists(atPath: f.path) { try? FileManager.default.removeItem(at: f); changed += 1 }
-            } else if (try? String(contentsOf: f, encoding: .utf8)) != text {
-                try? NokPaths.ensure(folder(host)); try? Data(text.utf8).write(to: f, options: .atomic); changed += 1
-            }
-        }
-        return changed
+        if file == profilesFile { writeEverywhereMap(id: everywhereID(), all: all) }
     }
 }
 
@@ -1843,7 +1603,8 @@ extension PadProfiles.Output {
     }
 }
 
-/// A controller identity Nokcandu's Wine controller driver can present to Windows games, whatever the real controller is.
+/// A controller identity Nokcandu can present a controller as (the Mac's virtual controller, streams), whatever the
+/// real controller is.
 public enum PresentedController: String, Codable, CaseIterable, Sendable {
     case xbox, dualShock4 = "ds4", switchPro = "switchpro"
 
@@ -1856,8 +1617,7 @@ public enum PresentedController: String, Codable, CaseIterable, Sendable {
     public var productName: String {
         switch self { case .xbox: "Xbox Wireless Controller"; case .dualShock4: "Wireless Controller"; case .switchPro: "Pro Controller" }
     }
-    /// Xbox matches Wine's own gamepad reports. The Switch Pro and DualShock 4 are imitated by Nokcandu's controller
-    /// driver (Engine/controller-hid/controller-emulation.h, with the shared core NokcanduPadEngine/virtualpad.c).
+    /// The Switch Pro and DualShock 4 are imitated by the shared core NokcanduPadEngine/virtualpad.c.
     public var available: Bool { true }
 }
 

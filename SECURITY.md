@@ -20,7 +20,7 @@ Please report security problems privately, not in a public issue, discussion or 
 2. Describe what is affected, how to reproduce it, the Nokcandu and macOS versions, and the impact you expect.
 
 Please don't include passwords, account tokens, PlayStation or Steam credentials, or unredacted personal data in a
-report. Nokcandu's own logs and Diagnostics reports are written to be safe to share; if anything sensitive appears in
+report. Nokcandu's own logs and problem reports are written to be safe to share; if anything sensitive appears in
 one, that is itself worth reporting.
 
 You can expect an acknowledgement within 7 days. Confirmed problems are fixed in a release as soon as practical, and
@@ -34,12 +34,12 @@ In scope:
 - The Nokcandu app, its helpers and login items, its self-updater and the release DMG
 - How Nokcandu stores and handles credentials and pairing keys (stream hosts, PlayStation Remote Play)
 - Controller and keyboard input Nokcandu sends to the Mac (for example, input reaching an app it shouldn't)
-- Files Nokcandu generates in Windows environments, launchers and game folders
-- Game and controller profiles imported from files, shared text or the profiles repository
+- Files Nokcandu publishes for a connected game launcher (see docs/launcher-connection.md)
+- Controller profiles, keyboard layouts and routines imported from files or shared text
 
 Out of scope:
 
-- Bugs in Wine, game engines, games, Steam or other third-party software (report those to their projects), unless
+- Bugs in game launchers (including Nokcanlaunch), games, Steam or other third-party software (report those to their projects), unless
   Nokcandu makes them exploitable
 - Problems that need an already compromised Mac or administrator access
 - Games' own anti-cheat or terms of service
@@ -47,6 +47,5 @@ Out of scope:
 ## Data and privacy
 
 Nokcandu has no telemetry, analytics or accounts of its own, and sends nothing about you or your Mac to its
-developers. It contacts other services only for what you use: GitHub for updates, engines and profiles, game stores
-and launchers you add, and stream hosts or consoles you pair with. Diagnostics reports stay on your Mac until you
-choose to share one.
+developers. It contacts other services only for what you use: GitHub for updates, and stream hosts or consoles you pair with.
+Problem reports stay on your Mac until you choose to share one.

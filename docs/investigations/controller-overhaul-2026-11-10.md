@@ -458,7 +458,7 @@ acceptance remains pending. See field-test notes for the full evidence and Undo.
 - **User test, attribution not yet established:** Dalian Plant menu appeared in one test; Wake Island, repeat loads and focus-return with final activation pending. Do not mark the whole menu issue resolved.
 - **Pending:** controller click coordinates, duplicate/native routing, full wired/wireless Steam controller behavior and remaining November 11 report items. No claim of overhaul completion.
 
-[Detailed sources, failed first activation, migration, tests and Undo](bf2-deployment-menu-2026-11-11.md).
+[Detailed sources, failed first activation, migration, tests and Undo](https://github.com/seastwood/Nokcanlaunch/blob/main/docs/investigations/bf2-deployment-menu-2026-11-11.md).
 
 
 ### Further November 11 increments

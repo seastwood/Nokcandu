@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Rumble a Windows game asks for, on a controller SDL can't rumble: the Wine helper (Resources/rawmouse/padmap.m)
+// Rumble a Windows game asks for, on a controller SDL can't rumble: a game launcher's helper (Nokcanlaunch: Resources/rawmouse/padmap.m)
 // sends it here and Nokcandu plays it with the controller's own haptics.
 import Foundation
 
 public enum ControllerRumble {
-    /// Where the Wine helper sends requests (a Unix datagram socket).
+    /// Where the launcher's helper sends requests (a Unix datagram socket).
     public static var socketFile: URL { NokPaths.support.appendingPathComponent("controller-rumble.sock") }
 
     public struct Request: Equatable, Sendable {

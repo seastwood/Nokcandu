@@ -23,10 +23,9 @@ Nokcandu isn't signed with a paid Apple Developer certificate yet, so the first 
 You only need to do this once. Nokcandu updates itself after that.
 
 Requirements: a Mac with Apple silicon (M1 or later), macOS 14 or newer.
-Choose Games, Remapping and/or Streaming on the welcome screen. Change your choices later in
-Settings → General → Features. Hiding a feature keeps its games, profiles and paired PCs saved.
-Windows games need Rosetta 2 and a downloaded Wine engine; remapping and streaming don't require
-that setup. Enable Games to set up Windows games when you need them.
+Choose Remapping and/or Streaming on the welcome screen. Change your choices later in
+Settings → General → Features. Hiding a feature keeps its profiles and paired PCs saved.
+Windows games are run by Nokcanlaunch, a separate app: https://github.com/seastwood/Nokcanlaunch
 
 Source code, help and updates: https://github.com/seastwood/Nokcandu
 TXT

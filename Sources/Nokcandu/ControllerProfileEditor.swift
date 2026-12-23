@@ -8,13 +8,10 @@ struct ControllerProfileEditor: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.dismiss) private var dismiss
     @State var profile: PadProfiles.Profile
-    let own: Bool
-    let gameName: String
     let all: [PadProfiles.Profile]
     let onChange: (PadProfiles.Profile) -> Void
     /// Shown inside the Profiles tab (no Done button; stacks when narrow).
     var embedded = false
-    let editingContents: URL?
     /// The profile page's own part of the header: a line saying where the profile is used, and its actions in
     /// three sizes (all of them, the main two with a menu, one menu), the largest that fits beside the title.
     struct PageHeader {
@@ -83,13 +80,12 @@ struct ControllerProfileEditor: View {
     /// The device shown on the left instead of the controller (nil: the controller).
     @State private var shownDevice: String?
 
-    init(profile: PadProfiles.Profile, own: Bool, gameName: String, all: [PadProfiles.Profile], embedded: Bool = false, editingContents: URL? = nil,
+    init(profile: PadProfiles.Profile, all: [PadProfiles.Profile], embedded: Bool = false,
          settingsPanelOpen: Bool = false, page: PageHeader? = nil, onChange: @escaping (PadProfiles.Profile) -> Void) {
         _profile = State(initialValue: profile)
         _settingsShownOverride = State(initialValue: settingsPanelOpen ? true : nil)
         self.page = page
-        self.editingContents = editingContents
-        self.own = own; self.gameName = gameName; self.all = all; self.onChange = onChange; self.embedded = embedded
+        self.all = all; self.onChange = onChange; self.embedded = embedded
     }
 
     /// Everything resolved, for showing what comes from profiles underneath.
@@ -268,16 +264,16 @@ struct ControllerProfileEditor: View {
                             Text("Steam Controller, read directly (trackpads, haptics)").tag(PadProfiles.ControllerSource.steamUSB)
                         }
                     }
-                    sourceRow("Emulated controller", info: "The controller games see instead of the one you hold, with this profile's mappings. Games get that controller's name, maker and reports, so they treat it as that controller and show its button prompts. Works with any controller macOS and SDL recognize as a gamepad (8BitDo, Xbox, PlayStation, Switch, Steam Controller and others); wheels and flight sticks keep their own identity.\n\nXbox controller: an XInput controller, for most games.\nDualShock 4 and Switch Pro Controller: imitated in full (reports, start-up handshake, calibration, motion, the DualShock 4's touchpad, rumble), for games and emulators that support them. Like the real ones they aren't XInput controllers.\n\nWhere it applies: Windows games in Nokcandu (from the game's next start; the DualShock 4 and Switch Pro need Wine 11 and Nokcandu's controller driver, otherwise the controller stays as it is), streams with Emulated controller type set to Automatic, and Mac apps and games as a virtual controller once macOS allows it (Apple's virtual-device entitlement). On the Mac the real controller stays visible too, so a game that reads every controller may see both.") {
+                    sourceRow("Emulated controller", info: "The controller games see instead of the one you hold, with this profile's mappings. Games get that controller's name, maker and reports, so they treat it as that controller and show its button prompts. Works with any controller macOS and SDL recognize as a gamepad (8BitDo, Xbox, PlayStation, Switch, Steam Controller and others); wheels and flight sticks keep their own identity.\n\nXbox controller: an XInput controller, for most games.\nDualShock 4 and Switch Pro Controller: imitated in full (reports, start-up handshake, calibration, motion, the DualShock 4's touchpad, rumble), for games and emulators that support them. Like the real ones they aren't XInput controllers.\n\nWhere it applies: streams with Emulated controller type set to Automatic, games in a connected game launcher (Nokcanlaunch) that support it, and Mac apps and games as a virtual controller once macOS allows it (Apple's virtual-device entitlement). On the Mac the real controller stays visible too, so a game that reads every controller may see both.") {
                         Picker("Emulated controller", selection: Binding(get: { PadProfiles.top(profile, all: everything, \.presentAs) }, set: { profile.presentAs = $0 })) {
                             Text("None").tag(PresentedController?.none)
                             ForEach(PresentedController.allCases, id: \.self) { c in Text(c.title).tag(Optional(c)) }
                         }
                     }
                     if PadProfiles.top(profile, all: everything, \.presentAs) != nil, let why = MacVirtualControllers.unavailableReason {
-                        Text("Windows games and streams see it now. Mac apps: \(why)").font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        Text("Streams see it now. Mac apps: \(why)").font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     }
-                    sourceRow("Routing", info: "What the game or app receives. Standard: your mappings, and anything you left alone works as usual. “Only what this profile maps” hides the controller’s own input from Windows games; “Mappings and the controller itself” sends both, which can make a button act twice. “The controller itself” switches mappings off. The Buttons choices do the same for buttons only, and “Choose for each control” lets you decide control by control: select a button, stick, trigger or the gyro to set it.\n\nWindows games in Nokcandu see an Xbox-style controller (or the Emulated controller). Mac apps and CrossOver games: with “Only what this profile maps”, Nokcandu hides a DualShock 4, DualSense, Xbox or Switch Pro controller from the game (Controller Settings → Controller ownership), so only your mappings reach it; otherwise the game also reads the controller itself. A layer can route differently: select the layer to set its own.") {
+                    sourceRow("Routing", info: "What the game or app receives. Standard: your mappings, and anything you left alone works as usual. “Only what this profile maps” hides the controller’s own input from the game; “Mappings and the controller itself” sends both, which can make a button act twice. “The controller itself” switches mappings off. The Buttons choices do the same for buttons only, and “Choose for each control” lets you decide control by control: select a button, stick, trigger or the gyro to set it.\n\nMac apps and CrossOver games: with “Only what this profile maps”, Nokcandu hides a DualShock 4, DualSense, Xbox or Switch Pro controller from the game (Controller Settings → Controller ownership), so only your mappings reach it; otherwise the game also reads the controller itself. A layer can route differently: select the layer to set its own.") {
                         Picker("Routing", selection: Binding(get: { effectiveRouting }, set: { profile.routingMode = $0 })) {
                             ForEach(PadProfiles.RoutingMode.shown, id: \.self) { Text($0.title).tag($0) }
                         }
@@ -299,7 +295,7 @@ struct ControllerProfileEditor: View {
                                     }
                                 }
                             }
-                            Text("Each controller is its own player, in the order they connect: the first uses this profile. “As it is” leaves a player's controller alone, as its own type. Players after 4 follow player 4. Applies to Windows games in Nokcandu now; streams send other players as they are, and Mac apps get separate players with the Mac virtual controller.")
+                            Text("Each controller is its own player, in the order they connect: the first uses this profile. “As it is” leaves a player's controller alone, as its own type. Players after 4 follow player 4. Applies to a connected game launcher's games; streams send other players as they are, and Mac apps get separate players with the Mac virtual controller.")
                                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                         }.padding(.top, 4)
                     }
@@ -451,7 +447,7 @@ struct ControllerProfileEditor: View {
             } footer: {
                 Text(d.isGamepad && d.joined == true
                      ? "Left as it is, it does what the same button on the main controller does."
-                     : "Left as it is, Windows games get it from the device itself, as usual. Set it to something here and they get that instead.")
+                     : "Left as it is, games get it from the device itself, as usual. Set it to something here and they get that instead.")
                     .font(.caption).foregroundStyle(.secondary)
             }
         }
@@ -485,7 +481,7 @@ struct ControllerProfileEditor: View {
                     Text("Several axes can move the same stick or trigger: they add up — two pedals as one rudder (one of them inverted), for example.")
                         .font(.caption).foregroundStyle(.secondary)
                 } else if a.wrappedValue.mode == .off && !(d.isGamepad && d.joined == true) {
-                    Text("Windows games still get this axis from the device itself unless it's set to something.").font(.caption).foregroundStyle(.secondary)
+                    Text("Games still get this axis from the device itself unless it's set to something.").font(.caption).foregroundStyle(.secondary)
                 }
             }
             Section("Response") {
@@ -571,7 +567,7 @@ struct ControllerProfileEditor: View {
         .onChange(of: family, initial: true) { _, f in tester.steamLabels = f; tester.family = f }
 
         .onDisappear {
-            PadProfileEdits.shared.flush(PadProfileEdits.scope(profileID: profile.id, contents: own ? editingContents : nil))
+            PadProfileEdits.shared.flush(PadProfileEdits.scope(profileID: profile.id))
             tester.stop()
         }
         .environment(\.padExtras, PadExtras(macros: PadProfiles.collected(profile, all: everything, \.macros).map { ($0.id, $0.name) },
@@ -592,7 +588,7 @@ struct ControllerProfileEditor: View {
                 lastUndoPush = t
             }
             undoing = false
-            PadProfileEdits.shared.submit(p, contents: own ? editingContents : nil, persist: onChange)
+            PadProfileEdits.shared.submit(p, persist: onChange)
             tester.selectSource(inputSource)
             configureTesterPads(p)
             family = PadProfiles.controllerLabelFamily(p, all: everything, connected: PadGC.connectedFamily())
@@ -661,11 +657,7 @@ struct ControllerProfileEditor: View {
     }
 
     @ViewBuilder var headerTitle: some View {
-        if own {
-            Text("\(gameName)'s Controller Profile").font(.title2.bold()).lineLimit(1)
-        } else {
-            TextField("Name", text: $profile.name).textFieldStyle(.plain).font(.title2.bold()).frame(minWidth: 160, maxWidth: 320)
-        }
+        TextField("Name", text: $profile.name).textFieldStyle(.plain).font(.title2.bold()).frame(minWidth: 160, maxWidth: 320)
     }
 
     var undoRedo: some View {
@@ -831,7 +823,7 @@ struct ControllerProfileEditor: View {
                     Text("Routing")
                 } footer: {
                     if !selectedControlRoutes.isEmpty {
-                        Text("Native gyro and tilt delivery through Wine is unverified. Touch routing covers finger movement; touchpad clicks keep their button setting. Native routing leaves macOS device visibility unchanged; it does not create a gyro or virtual gamepad for the target.")
+                        Text("Native gyro and tilt delivery to a game is unverified. Touch routing covers finger movement; touchpad clicks keep their button setting. Native routing leaves macOS device visibility unchanged; it does not create a gyro or virtual gamepad for the target.")
                             .font(.caption).foregroundStyle(.secondary)
                     }
                 }
@@ -977,7 +969,7 @@ struct ControllerProfileEditor: View {
                 Button("Clear \(layerIndex == 0 ? "the Base Layer" : layerName)") { profile.layers[layerIndex].bindings = [:] }
             } label: { Image(systemName: "wand.and.stars") }
             .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-            .help("Quick Setup: swap buttons (they reach Windows games as each other, Nintendo-style A and B for example), accessibility layouts, or clear the layer.")
+            .help("Quick Setup: swap buttons (they reach games as each other, Nintendo-style A and B for example), accessibility layouts, or clear the layer.")
             DeviceStrip(mainTitle: "", devices: devicesBinding, hasHead: headSourceBinding, shown: $shownDevice, selection: $selection, part: .addMenu)
         }
         .fixedSize()

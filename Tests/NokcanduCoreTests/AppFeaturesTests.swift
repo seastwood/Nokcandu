@@ -20,17 +20,16 @@ final class AppFeaturesTests: XCTestCase {
         }
     }
 
-    func testFreshInstallationStartsWithTheStableFeaturesInTabOrder() throws {
+    func testFreshInstallationStartsWithEveryFeatureInTabOrder() throws {
         try withDefaults { defaults in
             XCTAssertEqual(AppFeatures(defaults: defaults).visible, [.profiles, .streams])
-            XCTAssertEqual(AppFeature.allCases, [.profiles, .streams, .games])
-            XCTAssertTrue(AppFeature.games.isExperimental); XCTAssertFalse(AppFeature.streams.isExperimental)
+            XCTAssertEqual(AppFeature.allCases, [.profiles, .streams])
         }
     }
 
     func testEveryCombinationPersistsAndChoosesOnlyVisibleTabs() throws {
         try withDefaults { defaults in
-            for bits in 0..<8 {
+            for bits in 0..<4 {
                 let enabled = Set(AppFeature.allCases.enumerated().compactMap { bits & (1 << $0.offset) != 0 ? $0.element : nil })
                 let selection = AppFeatures(enabled: enabled)
                 selection.save(to: defaults)
@@ -67,19 +66,29 @@ final class AppFeaturesTests: XCTestCase {
         try withDefaults { defaults in
             defaults.set(["futurePlugin", "streams"], forKey: AppFeatures.defaultsKey)
             XCTAssertEqual(AppFeatures(defaults: defaults).visible, [.streams])
-            defaults.set(["futurePlugin"], forKey: AppFeatures.defaultsKey)
-            XCTAssertNil(AppFeatures(defaults: defaults).selection(.games))
+            defaults.set([String](), forKey: AppFeatures.defaultsKey)
+            XCTAssertNil(AppFeatures(defaults: defaults).selection(.streams), "an empty list still hides everything")
         }
     }
 
-    func testHiddenEditorPausesDesktopProfilesButKeepsAssignedGameAndStreamProfiles() {
-        let hidden = AppFeatures(enabled: [.games, .streams])
-        XCTAssertFalse(hidden.allowsProfile(forGame: false, inStream: false))
-        XCTAssertTrue(hidden.allowsProfile(forGame: true, inStream: false))
-        XCTAssertTrue(hidden.allowsProfile(forGame: false, inStream: true))
+    /// Windows games moved to Nokcanlaunch: a saved "games" is skipped, and someone who showed only games gets
+    /// every remaining feature instead of an empty window.
+    func testSavedGamesFeatureFromEarlierVersions() throws {
+        try withDefaults { defaults in
+            defaults.set(["games", "streams"], forKey: AppFeatures.defaultsKey)
+            XCTAssertEqual(AppFeatures(defaults: defaults).visible, [.streams])
+            defaults.set(["games"], forKey: AppFeatures.defaultsKey)
+            XCTAssertEqual(AppFeatures(defaults: defaults).visible, AppFeature.allCases)
+        }
+    }
+
+    func testHiddenEditorPausesDesktopProfilesButKeepsStreamProfiles() {
+        let hidden = AppFeatures(enabled: [.streams])
+        XCTAssertFalse(hidden.allowsProfile(inStream: false))
+        XCTAssertTrue(hidden.allowsProfile(inStream: true))
         // Existing sessions retain their input even if their UI is hidden during play.
-        XCTAssertTrue(AppFeatures(enabled: []).allowsProfile(forGame: false, inStream: true))
-        XCTAssertTrue(AppFeatures().allowsProfile(forGame: false, inStream: false))
+        XCTAssertTrue(AppFeatures(enabled: []).allowsProfile(inStream: true))
+        XCTAssertTrue(AppFeatures().allowsProfile(inStream: false))
     }
 
     func testHiddenRemappingDoesNotTakeBackgroundOwnershipOrOverrideOptOut() {
