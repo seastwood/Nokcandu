@@ -1414,3 +1414,7 @@ Undo: delete the layouts (Settings › Controllers › Layouts) or the `Layouts`
 built-in picture. Status: unit tests and the mapping check pass; not yet checked by eye in the running app or with a
 layout made from a real photo.
 
+
+### Release gate refuses untracked source files
+
+December 23, 2026. The first 0.17.0 commit (c45fbed) held only the version, notes and docs. The removal of the Windows game code was staged, edited or untracked but left out of it, so CI on main built the old workflow against a half-changed tree and failed at Test. Locally everything passed, because the build reads the working tree. `Tools/release/release-check.sh` only refused tracked changes. It now also fails on untracked files under `Sources`, `Tests`, `Resources`, `.github`, `Tools` and the build scripts. Verified by building, testing (835 tests), packaging and screen-checking a copy exported from the index (`git checkout-index -a --prefix=<dir>/`), which is what CI sees. Scope: release tooling only; no app change. Undo: revert the check in `release-check.sh`.

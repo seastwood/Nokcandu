@@ -56,3 +56,12 @@ integration point is the [launcher connection](../launcher-connection.md).
 
 Install Nokcandu 0.16.x from the releases page or use Settings › Updates › Restore Previous Version. No game data
 needs restoring.
+
+## Follow-up: incomplete first commit
+
+The first commit of this change (c45fbed) contained 33 files: version, release notes, docs and a few edits. The
+source removals, the new `ControllerProfileWindow.swift`, `StreamKeyLayout.swift` and `AppUpdateTests.swift`, and the
+workflow edits were not in it. CI run 51276933164 failed at the Test step as a result. The rest of the change is in
+the follow-up commit, which was verified from an export of the index: `swift build`, 835 tests, the build-script tests,
+`build-app.sh` and the UI check all passed. The release gate now refuses untracked source files (see
+engineering-learnings.md).

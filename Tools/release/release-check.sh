@@ -19,6 +19,9 @@ if [ ! -s "$NOTES" ]; then fail "$NOTES is missing or empty"; else echo "$NOTES 
 step "Git"
 git fetch -q origin 2>/dev/null || fail "couldn't fetch origin"
 if [ -n "$(git status --porcelain --untracked-files=no)" ]; then fail "uncommitted changes"; git status --short --untracked-files=no | head; fi
+# Untracked files under these paths build locally but are missing from the tagged commit, so CI fails.
+UNTRACKED_SRC="$(git ls-files --others --exclude-standard -- Sources Tests Package.swift Resources .github Tools build-app.sh make-dmg.sh)"
+if [ -n "$UNTRACKED_SRC" ]; then fail "untracked source files (add or remove them)"; echo "$UNTRACKED_SRC" | head; fi
 HEAD="$(git rev-parse HEAD)"
 if [ "$HEAD" != "$(git rev-parse origin/main 2>/dev/null)" ]; then fail "HEAD isn't origin/main (push first, or check out main)"; else echo "HEAD is origin/main ($(git rev-parse --short HEAD))"; fi
 REMOTE_TAG="$(git ls-remote --tags origin "refs/tags/v$V" 2>/dev/null | cut -f1)"
