@@ -33,6 +33,9 @@ struct ControllerPicture: View {
     /// Each control's mapping written beside it (the compact view). Off in the schematic view, whose labels
     /// stand in columns beside the picture instead.
     var captions = true
+    /// A custom layout (GitHub issue 23): its image with each control's region over it, in place of the drawing.
+    /// `family` is then its button style, for the names.
+    var custom: LoadedControllerLayout? = nil
 
     /// The colour a control's mapping is drawn in: the layer it switches to, else the layer it comes from.
     func mappingTint(_ i: PadProfiles.Input) -> Color { targetTint(i) ?? inheritedTint(i) ?? tint }
@@ -44,16 +47,16 @@ struct ControllerPicture: View {
     /// The Steam Controller's trackpads, in points at the picture's full size.
     static let steamPadSize: CGFloat = 104
 
-    var steamLayout: Bool { family == .valve }
+    var steamLayout: Bool { custom == nil && family == .valve }
     /// The Steam Controller (2026): d-pad and buttons on top, both sticks below them side by side, Steam and
     /// QAM between the sticks, View and Menu between the d-pad and buttons, square trackpads at the bottom
     /// (turned slightly inward), and L4/L5/R4/R5 on the grips.
-    var steam2026Layout: Bool { family == .steam2026 }
+    var steam2026Layout: Bool { custom == nil && family == .steam2026 }
     var psLayout: Bool { family == .playstation }
     /// Xbox and Nintendo: left stick high, d-pad low. PlayStation: d-pad high, both sticks low.
     /// Xbox, Switch Pro, DualShock/DualSense: the overlay's drawing of the controller, so the editor shows the same
     /// outline with every part in the same place.
-    var picture: ControllerPictureLayout? { steamLayout || steam2026Layout ? nil : ControllerPictureLayout.of(family) }
+    var picture: ControllerPictureLayout? { custom != nil || steamLayout || steam2026Layout ? nil : ControllerPictureLayout.of(family) }
     var dpadCenter: CGPoint { picture?.dpad?.centre ?? (psLayout ? CGPoint(x: 0.24, y: 0.36) : CGPoint(x: 0.37, y: 0.585)) }
     var stickPlaces: [CGPoint] {
         if let p = picture, p.sticks.count == 2 { return p.sticks }
@@ -90,6 +93,7 @@ struct ControllerPicture: View {
         }
     }
     var shown: [I] {
+        if let custom { return custom.inputs }
         if steamLayout { return [.lt, .rt, .ltfull, .rtfull, .lb, .rb, .y, .a, .x, .b, .back, .start, .guide, .paddle1, .paddle2] }
         // The controller's own small buttons too (Share, Capture, Mute), where its drawing has them.
         let misc: [I] = picture?.place(.misc) != nil ? [.misc] : []
@@ -97,7 +101,7 @@ struct ControllerPicture: View {
     }
 
     var body: some View {
-        if steam2026Layout { steam2026Diagram } else { legacyDiagram }
+        if let custom { customDiagram(custom) } else if steam2026Layout { steam2026Diagram } else { legacyDiagram }
     }
 
     private var steam2026Diagram: some View {
@@ -214,7 +218,7 @@ struct ControllerPicture: View {
         }
     }
 
-    private func pictureButton(_ title: String, _ symbol: String, _ part: ControllerProfileEditor.Part, _ k: CGFloat) -> some View {
+    func pictureButton(_ title: String, _ symbol: String, _ part: ControllerProfileEditor.Part, _ k: CGFloat) -> some View {
         Button { selection = part } label: {
             Label(title, systemImage: symbol).font(.callout)
                 .padding(.horizontal, 10 * k).padding(.vertical, 5 * k)

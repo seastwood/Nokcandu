@@ -26,8 +26,11 @@ public enum MappingSchematic {
         public var height: CGFloat
         /// The obstacles its line may start under: its own control, or every control of its group (the D-pad).
         public var own: Set<String>
-        public init(id: String, anchor: CGPoint, side: Side, height: CGFloat, own: Set<String>) {
-            self.id = id; self.anchor = anchor; self.side = side; self.height = height; self.own = own
+        /// Where its label's middle should be, if not level with its line's channel (a custom layout's panel
+        /// offset). Labels still stack in their lines' order, so lines never cross; this only moves them.
+        public var preferredY: CGFloat?
+        public init(id: String, anchor: CGPoint, side: Side, height: CGFloat, own: Set<String>, preferredY: CGFloat? = nil) {
+            self.id = id; self.anchor = anchor; self.side = side; self.height = height; self.own = own; self.preferredY = preferredY
         }
     }
 
@@ -114,7 +117,8 @@ public enum MappingSchematic {
             let dir: CGFloat = side == .left ? -1 : 1
             let rows = placedInner.filter { $0.side == side }.sorted { $0.channel < $1.channel }
             let heights = rows.map { r in callouts.first { $0.id == r.id }!.height }
-            let tops = stack(desired: rows.map(\.channel), heights: heights, gap: m.labelGap, within: 0...canvas.height)
+            let desired = rows.map { r in callouts.first { $0.id == r.id }!.preferredY ?? r.channel }
+            let tops = stack(desired: desired, heights: heights, gap: m.labelGap, within: 0...canvas.height)
             if let last = tops.last, last + heights.last! > canvas.height + 0.5 { problems.append("\(side) column: taller than the canvas") }
             let lx = labelX[side]!, x0 = edge[side]!
             // Where each line meets its label: level with its channel where the label reaches it.

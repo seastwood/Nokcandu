@@ -63,6 +63,7 @@ struct ControllersPanel: View {
             ForEach(Array(devices.connected.enumerated()), id: \.element.id) { i, c in
                 ControllerCard(connected: c, profiles: profiles, header: i == 0 ? "Connected" : nil)
             }
+            ControllerLayoutsSection()
             if !remembered.isEmpty {
                 Section("Not connected") {
                     ForEach(remembered) { r in RememberedRow(remembered: r, profiles: profiles) }
@@ -221,6 +222,10 @@ private struct ControllerCard: View {
                     Text("For apps and games with no profile of their own choosing").font(.caption).foregroundStyle(.secondary)
                 }
             }
+            if connected.kind == .gamepad && connected.vendorID != 0 {
+                ControllerLayoutPicker(ids: String(format: "%04X:%04X", connected.vendorID, connected.productID), name: remembered?.name ?? connected.name,
+                                       family: connected.family, extras: layoutExtras)
+            }
             if remembered?.byOrder == true && connected.vendorID != 0 && hasTwin {
                 Label("No serial number Nokcandu can read: two of this model are told apart by the order they connected, and trade places if reconnected the other way round.", systemImage: "info.circle")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
@@ -234,6 +239,16 @@ private struct ControllerCard: View {
         .animation(.easeOut(duration: 0.12), value: active)
         .onAppear { name = remembered?.customName ?? "" }
         .onChange(of: name) { _, n in if n != (remembered?.customName ?? "") { devices.rename(connected.key, n) } }
+    }
+
+    /// Buttons beyond the usual set this kind of controller has, for its control list (Export Controls).
+    var layoutExtras: Set<PadProfiles.Input> {
+        switch connected.family {
+        case .playstation: [.touchpad, .misc]
+        case .nintendo: [.misc]
+        case .valve, .steam2026: [.paddle1, .paddle2, .touchpad]
+        case nil: connected.vendorID == 0x045E ? [.misc, .paddle1, .paddle2, .paddle3, .paddle4] : []
+        }
     }
 
     /// Another controller of the same model is remembered: only then can the order matter.

@@ -43,6 +43,11 @@ struct ControllerProfileEditor: View {
     @State private var addingLayer = false
     @State private var renamingLayer = false
     @State var layerImportError: String?
+    /// Custom controller layouts (GitHub issue 23): which one this profile's picture uses.
+    @ObservedObject var layoutStore = ControllerLayoutStore.shared
+    /// A layout file dropped on the picture, waiting for the user's answer.
+    @State var droppedLayout: PendingLayoutImport?
+    @State var droppedLayoutError: String?
     /// The zone shown in a trackpad's Zones section.
     @State var padZoneShown = 0
     /// The direction shown in a stick's per-direction settings (0 up, 1 down, 2 left, 3 right).
@@ -341,7 +346,8 @@ struct ControllerProfileEditor: View {
                     }
                 }, tint: colors[layerIndex])
                 let schematic = pictureStyle == ControllerPictureStyle.schematic.rawValue
-                let picture = ControllerPicture(family: family, selection: revealingSelection, tester: tester,
+                let custom = layoutStore.loaded(layoutStore.layoutID(for: profile))
+                let picture = ControllerPicture(family: custom.map { $0.layout.buttonStyle?.family } ?? family, selection: revealingSelection, tester: tester,
                                   mapped: { i in resolved[i] != nil },
                                   label: { i in pictureLabel(resolved[i]) }, stickLabel: { s in stickLabel(s) },
                                   stickDeadzone: { s in (layerStick(s) ?? baseStick(s)).deadzone },
@@ -351,20 +357,32 @@ struct ControllerProfileEditor: View {
                                   inheritedTint: { i in fromBase.contains(i) ? colors[0] : nil },
                                   stickInheritedTint: { s in stickFromBase[s] ? colors[0] : nil },
                                   changed: { i in changedInLayer(i) },
-                                  stickChanged: { s in stickChangedInLayer(s) }, captions: !schematic)
+                                  stickChanged: { s in stickChangedInLayer(s) }, captions: !schematic, custom: custom)
                 Group {
                     if schematic {
                         let w = min(width, Self.widestSchematic)
                         MappingSchematicView(picture: picture, selection: revealingSelection, width: w)
                     } else {
                         let w = min(width, Self.widestCompact)
-                        picture.frame(width: w, height: family == .steam2026 ? Steam2026PictureGeometry.height(for: w) : w * 400 / 560)
+                        picture.frame(width: w, height: custom.map { $0.height(for: w) } ?? (family == .steam2026 ? Steam2026PictureGeometry.height(for: w) : w * 400 / 560))
                     }
                 }
                     .frame(maxWidth: .infinity)
                     // The drawn body and the space beside it: a click there closes the slide-over settings.
                     .contentShape(Rectangle())
                     .onTapGesture { closeSettingsPanel() }
+                    // A layout file dropped here: offered for import (and for this profile). Anything else is
+                    // handled as a drop anywhere in the window.
+                    .dropDestination(for: URL.self) { urls, _ in
+                        guard let url = urls.first, ["nokcandu-layout", "json"].contains(url.pathExtension.lowercased()) else {
+                            model.handleDrop(urls); return !urls.isEmpty
+                        }
+                        switch ControllerLayoutStore.read(url) {
+                        case .success(let parsed): droppedLayout = PendingLayoutImport(parsed: parsed, existing: layoutStore.layouts.first { $0.id == parsed.layout.id })
+                        case .failure(let p): droppedLayoutError = p.message
+                        }
+                        return true
+                    }
                     .onReceive(tester.$pressed) { now in
                         assigner.pressedChanged(now, select: { selection = .input($0) }, assign: assignPressed)
                     }
@@ -659,17 +677,40 @@ struct ControllerProfileEditor: View {
         }
         .fixedSize()
     }
-    var familyBinding: Binding<Controllers.Family?> {
-        Binding(get: { family }, set: { family = $0; profile.controllerLabels = $0?.rawValue ?? "xbox" })
+    /// The Labels menu's choice: a built-in diagram (and its button names), or a custom layout.
+    enum PictureChoice: Hashable { case family(Controllers.Family?), layout(String) }
+    var familyBinding: Binding<PictureChoice> {
+        Binding(get: { layoutStore.layoutID(for: profile).map { .layout($0) } ?? .family(family) }, set: { choice in
+            switch choice {
+            case .family(let f):
+                family = f; profile.controllerLabels = f?.rawValue ?? "xbox"
+                // Where the connected controller has a layout of its own, choosing a built-in diagram says so.
+                profile.controllerLayout = layoutStore.controllersLayoutID != nil ? PadProfiles.Profile.builtInLayout : nil
+            case .layout(let id):
+                // The controller's own layout needs no choice of the profile's; another one does.
+                profile.controllerLayout = id == layoutStore.controllersLayoutID ? nil : id
+            }
+        })
     }
     @ViewBuilder var familyChoices: some View {
-        Text("Xbox").tag(Controllers.Family?.none)
-        Text("PlayStation").tag(Controllers.Family?.some(.playstation))
-        Text("Nintendo").tag(Controllers.Family?.some(.nintendo))
-        Text("Steam Controller (2015)").tag(Controllers.Family?.some(.valve))
-        Text("Steam Controller (2026)").tag(Controllers.Family?.some(.steam2026))
+        Text("Xbox").tag(PictureChoice.family(nil))
+        Text("PlayStation").tag(PictureChoice.family(.playstation))
+        Text("Nintendo").tag(PictureChoice.family(.nintendo))
+        Text("Steam Controller (2015)").tag(PictureChoice.family(.valve))
+        Text("Steam Controller (2026)").tag(PictureChoice.family(.steam2026))
+        if !layoutStore.layouts.isEmpty {
+            Divider()
+            ForEach(layoutStore.layouts) { l in Text(l.name).tag(PictureChoice.layout(l.id)) }
+        }
     }
-    static let labelsHelp = "Button names and diagram style for this profile only. Other profiles keep their own choice."
+    static let labelsHelp = "Button names and diagram style for this profile only. Other profiles keep their own choice. Custom layouts (Settings › Controllers › Layouts) are listed below the built-in ones; drop a layout file on the picture to import one."
+    /// Imports a layout dropped on the picture, and uses it for this profile if asked.
+    func importDropped(_ p: PendingLayoutImport, use: Bool) {
+        do {
+            _ = try layoutStore.save(p.parsed.layout)
+            if use { profile.controllerLayout = p.parsed.layout.id }
+        } catch { droppedLayoutError = "Couldn't save the layout: \(error.localizedDescription)" }
+    }
     static let showHelp = "What the controller picture writes beside each button: what it's mapped to, your hints, or both. A button without a hint shows what it's mapped to."
     var showBinding: Binding<PadProfiles.LabelMode> {
         Binding(get: { PadProfiles.LabelMode(rawValue: pictureLabels) ?? .hints }, set: { pictureLabels = $0.rawValue })
@@ -692,7 +733,8 @@ struct ControllerProfileEditor: View {
     /// Labels and Show (and, narrowest, Builds On) in one menu when the toolbar line has no room for them; its
     /// title says what they're set to.
     func viewOptionsMenu(withBuildsOn: Bool = false) -> some View {
-        let familyTitle = ["playstation": "PlayStation", "nintendo": "Nintendo", "valve": "Steam Controller (2015)", "steam2026": "Steam Controller (2026)"][family?.rawValue ?? ""] ?? "Xbox"
+        let familyTitle = layoutStore.layoutID(for: profile).flatMap { id in layoutStore.layouts.first { $0.id == id }?.name }
+            ?? ["playstation": "PlayStation", "nintendo": "Nintendo", "valve": "Steam Controller (2015)", "steam2026": "Steam Controller (2026)"][family?.rawValue ?? ""] ?? "Xbox"
         return Menu {
             Picker("Labels", selection: familyBinding) { familyChoices }
             Picker("Show", selection: showBinding) {
@@ -870,6 +912,15 @@ struct ControllerProfileEditor: View {
         .alert("Couldn’t Import Layer", isPresented: Binding(get: { layerImportError != nil }, set: { if !$0 { layerImportError = nil } })) {
             Button("OK", role: .cancel) { layerImportError = nil }
         } message: { Text(layerImportError ?? "") }
+        .alert(droppedLayout.map { $0.existing == nil ? "Import the layout “\($0.parsed.layout.name)”?" : "Replace the layout “\($0.existing!.name)”?" } ?? "",
+               isPresented: Binding(get: { droppedLayout != nil }, set: { if !$0 { droppedLayout = nil } }), presenting: droppedLayout) { p in
+            Button("Import and Use for This Profile") { importDropped(p, use: true) }
+            Button(p.existing == nil ? "Import" : "Replace") { importDropped(p, use: false) }
+            Button("Cancel", role: .cancel) {}
+        } message: { p in Text(p.message) }
+        .alert("Couldn’t Import Layout", isPresented: Binding(get: { droppedLayoutError != nil }, set: { if !$0 { droppedLayoutError = nil } })) {
+            Button("OK", role: .cancel) { droppedLayoutError = nil }
+        } message: { Text(droppedLayoutError ?? "") }
     }
 
     /// One compact strip of the layer and picture tools: the layer's colour, the layer map, a new layer, the

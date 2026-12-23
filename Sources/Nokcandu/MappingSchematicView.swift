@@ -28,7 +28,8 @@ extension ControllerPicture {
 
     /// The short name on a button (as drawn on the picture).
     func short(_ i: I) -> String {
-        switch i {
+        if let l = custom?.label(i) { return l }
+        return switch i {
         case .up: "▲"; case .down: "▼"; case .left: "◀"; case .right: "▶"
         case .ltfull, .rtfull: "full"
         case .guide where steamLayout: "Steam"
@@ -160,8 +161,8 @@ extension ControllerPicture {
             let click = stickCaptionClick(s)
             Button { selection = .stick(s) } label: {
                 VStack(alignment: hAlign, spacing: 0) {
-                    if let m = stickCaption(s) { Text(hint: m, size: 10).font(.system(size: 10, weight: .semibold)).foregroundStyle(stickTint(s).layerText).lineLimit(1).minimumScaleFactor(0.6) }
-                    if let click { Text(hint: "click: " + click, size: 9).font(.system(size: 9, weight: .medium)).foregroundStyle(mappingTint(s == 0 ? .ls : .rs).layerText.opacity(0.85)).lineLimit(1).minimumScaleFactor(0.6) }
+                    if let m = stickCaption(s) { Text(hint: m, size: 10).font(.system(size: 10, weight: .semibold)).foregroundStyle(stickTint(s).layerText).lineLimit(1).minimumScaleFactor(0.6).photoBacking(custom != nil) }
+                    if let click { Text(hint: "click: " + click, size: 9).font(.system(size: 9, weight: .medium)).foregroundStyle(mappingTint(s == 0 ? .ls : .rs).layerText.opacity(0.85)).lineLimit(1).minimumScaleFactor(0.6).photoBacking(custom != nil) }
                 }
                 .frame(width: p.rect.width, height: p.rect.height, alignment: align).contentShape(Rectangle())
             }
@@ -170,7 +171,7 @@ extension ControllerPicture {
         } else if let i = I(rawValue: id), let text = caption(i) {
             Button { selection = .input(i) } label: {
                 Text(hint: text, size: 10).font(.system(size: 10, weight: .medium)).foregroundStyle(mappingTint(i).layerText)
-                    .lineLimit(1).minimumScaleFactor(0.6)
+                    .lineLimit(1).minimumScaleFactor(0.6).photoBacking(custom != nil)
                     .frame(width: p.rect.width, height: p.rect.height, alignment: align).contentShape(Rectangle())
             }
             .buttonStyle(.plain).help(i.title(family) + ": " + text)
@@ -182,6 +183,12 @@ extension ControllerPicture {
     func geometry(_ size: CGSize) -> (body: CGRect, controls: [String: CGRect]) {
         var out: [String: CGRect] = [:]
         func box(_ c: CGPoint, _ w: CGFloat, _ h: CGFloat) -> CGRect { CGRect(x: c.x - w / 2, y: c.y - h / 2, width: w, height: h) }
+        if let custom {
+            let img = custom.imageRect(size)
+            for (t, c) in custom.layout.targets { out[LoadedControllerLayout.key(t)] = ControllerLayout.rect(c, in: img) }
+            out[SchematicID.gyro] = custom.gyroStrip(size)
+            return (img, out)
+        }
         if steam2026Layout {
             typealias G = Steam2026PictureGeometry
             let g = G(width: size.width)
@@ -252,11 +259,16 @@ struct MappingSchematicView: View {
         var own: Set<String>
         var rows: [Row]
         var side: MappingSchematic.Side?
+        /// A custom layout's panel drawn as a cross (rows: top, right, bottom, left), three rows tall.
+        var cross = false
+        /// A custom layout's panel offset: how far below its controls (− above) the label should be, as a fraction
+        /// of the picture's height.
+        var preferredDY: CGFloat? = nil
     }
 
     static let rowHeight: CGFloat = 17
     static let padding: CGFloat = 3
-    static func height(_ g: Group) -> CGFloat { CGFloat(g.rows.count) * rowHeight + 2 * padding }
+    static func height(_ g: Group) -> CGFloat { CGFloat(g.cross ? 3 : g.rows.count) * rowHeight + 2 * padding }
 
     /// Everything the view draws, worked out for one width.
     struct Plan {
@@ -267,6 +279,9 @@ struct MappingSchematicView: View {
         var placed: [String: MappingSchematic.Placed]
         var starts: [String: CGPoint]
         var problems: [String]
+        /// The problems of the structure's best drawing (every group at its tallest), which decide the controller's
+        /// size and place; the same on every layer.
+        var structureProblems: [String] = []
     }
 
     var plan: Plan { Self.plan(picture: picture, width: width) }
@@ -319,6 +334,9 @@ struct MappingSchematicView: View {
         let tint = picture.tint
         let selected = g.rows.contains { $0.part == selection }
         VStack(spacing: 0) {
+            if g.cross && g.rows.count == 4 {
+                crossRows(g, left: left)
+            } else {
             ForEach(g.rows) { r in
                 let on = r.part == selection
                 Button { selection = r.part } label: {
@@ -340,6 +358,7 @@ struct MappingSchematicView: View {
                 .buttonStyle(.plain)
                 .help(r.text.map { "\(r.name): \($0)" } ?? r.name)
                 .accessibilityLabel(r.name + ": " + (r.text ?? "not set"))
+            }
             }
         }
         .padding(.vertical, Self.padding)
@@ -365,7 +384,48 @@ struct MappingSchematicView: View {
     static let widestPicture: CGFloat = 580, reservedLabel: CGFloat = 116, reservedGutter: CGFloat = 26
 
     static func plan(picture: ControllerPicture, width: CGFloat) -> Plan {
-        let groups = Self.groups(picture)
+        var groups = Self.groups(picture)
+        var result = plan(groups, picture: picture, width: width)
+        // A custom layout can box a control in (a small button between others): when the structure has no clean
+        // drawing, a control whose line finds no way shares the panel of its nearest neighbour, and the drawing is
+        // tried again. Decided from the structure alone, so it's the same on every layer.
+        guard picture.custom != nil else { return result }
+        for _ in 0..<4 where !result.structureProblems.isEmpty {
+            guard let merged = mergeBlocked(groups, problems: result.structureProblems, picture: picture) else { break }
+            groups = merged
+            result = plan(groups, picture: picture, width: width)
+        }
+        return result
+    }
+
+    /// The groups with the first one whose line finds no way merged into the group nearest it (nil: none to merge).
+    static func mergeBlocked(_ groups: [Group], problems: [String], picture: ControllerPicture) -> [Group]? {
+        let ids = groups.map(\.id)
+        let blocked = problems.compactMap { p -> String? in
+            guard p.contains("no clear way") || p.contains("runs over") else { return nil }
+            let id = String(p.prefix { $0 != ":" })
+            return ids.contains(id) ? id : nil
+        }
+        guard let id = blocked.first, let b = groups.firstIndex(where: { $0.id == id }), groups.count > 1 else { return nil }
+        let geo = picture.geometry(CGSize(width: 560, height: picture.custom?.height(for: 560) ?? 400)).controls
+        func centre(_ g: Group) -> CGPoint? {
+            let r = g.members.compactMap { geo[$0] }
+            guard !r.isEmpty else { return nil }
+            return CGPoint(x: r.map(\.midX).reduce(0, +) / CGFloat(r.count), y: r.map(\.midY).reduce(0, +) / CGFloat(r.count))
+        }
+        guard let c = centre(groups[b]) else { return nil }
+        let others = groups.indices.filter { $0 != b }.compactMap { i in centre(groups[i]).map { (i, hypot($0.x - c.x, $0.y - c.y)) } }
+        guard let near = others.min(by: { $0.1 < $1.1 })?.0 else { return nil }
+        var out = groups
+        out[near].members += groups[b].members
+        out[near].own.formUnion(groups[b].own.union(groups[b].members))
+        out[near].rows += groups[b].rows
+        out[near].cross = false
+        out.remove(at: b)
+        return out
+    }
+
+    static func plan(_ groups: [Group], picture: ControllerPicture, width: CGFloat) -> Plan {
         let metrics = MappingSchematic.Metrics()
         // The controller's size and place, and the canvas's height, come from the width and the controller's
         // controls alone, never from a layer's mappings: switching layers or editing a mapping must not move or
@@ -390,12 +450,13 @@ struct MappingSchematicView: View {
             }
         }
         sizes.sort(by: >)
-        var frame: (pw: CGFloat, canvasHeight: CGFloat, problems: Int)?
+        var frame: (pw: CGFloat, canvasHeight: CGFloat, problems: [String])?
         for pw in sizes {
             let p = layout(structure, picture: picture, width: width, pw: pw, labelWidth: probeLabel(pw), canvasHeight: nil, metrics: metrics)
-            if frame == nil || p.problems.count < frame!.problems { frame = (pw, p.canvas.height, p.problems.count) }
+            if frame == nil || p.problems.count < frame!.problems.count { frame = (pw, p.canvas.height, p.problems) }
             if p.problems.isEmpty { break }
         }
+        let structureProblems = frame!.problems
         let pw = frame!.pw, canvasHeight = frame!.canvasHeight
         // The layer's columns: both as wide as the widest row needs (the same on each side, for symmetry), within
         // the room beside the controller; narrower ones (longer mappings cut short) only when needed for a clean
@@ -406,7 +467,8 @@ struct MappingSchematicView: View {
         for l in [probeLabel(pw), 112, 96] where l < room && !labels.contains(l) { labels.append(l) }
         var best: Plan?
         for labelWidth in labels {
-            let p = layout(groups, picture: picture, width: width, pw: pw, labelWidth: labelWidth, canvasHeight: canvasHeight, metrics: metrics)
+            var p = layout(groups, picture: picture, width: width, pw: pw, labelWidth: labelWidth, canvasHeight: canvasHeight, metrics: metrics)
+            p.structureProblems = structureProblems
             if p.problems.isEmpty { return p }
             if best == nil || p.problems.count < best!.problems.count { best = p }
         }
@@ -416,7 +478,13 @@ struct MappingSchematicView: View {
     /// The most rows a group can have, whatever the layer maps: the PlayStation touchpad with its click and all
     /// four zones' touch and click.
     static func tallestRows(_ g: Group, _ picture: ControllerPicture) -> Int {
-        g.id == SchematicID.touchpad && picture.psLayout ? max(g.rows.count, 9) : g.rows.count
+        if g.cross { return 3 }
+        // The touchpad's zone rows at their most (eight), whatever the layer maps, besides the group's other rows
+        // (a custom layout's group can hold other controls with it).
+        guard g.members.contains(SchematicID.touchpad), picture.psLayout || picture.custom != nil else { return g.rows.count }
+        let zones = Set((PadProfiles.Input.touchZones).map(\.rawValue))
+        // (The structure pass's placeholder rows stand in for zones a layer doesn't map.)
+        return g.rows.filter { !zones.contains($0.id) && !$0.id.hasPrefix("reserve") }.count + zones.count
     }
 
     /// The groups laid out around a controller `pw` wide, in columns `labelWidth` wide, on a canvas `canvasHeight`
@@ -426,7 +494,7 @@ struct MappingSchematicView: View {
         let steam2026 = picture.family == .steam2026
         // The 2026 diagram's body takes 74% of its width; the rest is empty margin, so let it reach into the gutters.
         let frameWidth = steam2026 ? min(width - 2 * reservedLabel, pw / 0.8) : pw
-        let ph = steam2026 ? Steam2026PictureGeometry.height(for: frameWidth) : pw * 400 / 560
+        let ph = picture.custom.map { $0.height(for: frameWidth) } ?? (steam2026 ? Steam2026PictureGeometry.height(for: frameWidth) : pw * 400 / 560)
         var g = groups
         let geo = picture.geometry(CGSize(width: frameWidth, height: ph))
         assignSides(&g, geo: geo.controls, centre: frameWidth / 2, rows: { tallestRows($0, picture) })
@@ -443,7 +511,13 @@ struct MappingSchematicView: View {
         var starts: [String: CGPoint] = [:]
         for group in g {
             guard let side = group.side, let anchorID = outermost(group.members, side: side, in: moved), let r = moved[anchorID] else { continue }
-            callouts.append(.init(id: group.id, anchor: CGPoint(x: r.midX, y: r.midY), side: side, height: Self.height(group), own: group.own.union([anchorID])))
+            // A custom layout's panel offset: the label's middle that far from its controls' middle.
+            let preferredY = group.preferredDY.map { dy -> CGFloat in
+                let rects = group.members.compactMap { moved[$0] }
+                let mid = rects.map(\.midY).reduce(0, +) / CGFloat(max(1, rects.count))
+                return mid + dy * geo.body.height
+            }
+            callouts.append(.init(id: group.id, anchor: CGPoint(x: r.midX, y: r.midY), side: side, height: Self.height(group), own: group.own.union([anchorID]), preferredY: preferredY))
             starts[group.id] = CGPoint(x: side == .left ? r.minX : r.maxX, y: r.midY)
         }
         let result = MappingSchematic.layout(callouts, obstacles: obstacles, inner: geo.body.offsetBy(dx: origin.x, dy: origin.y),
@@ -498,6 +572,7 @@ struct MappingSchematicView: View {
     /// The groups of rows for this controller: triggers, bumpers, sticks, the D-pad, the face buttons, the small
     /// buttons in the middle, back buttons and trackpads.
     static func groups(_ p: ControllerPicture) -> [Group] {
+        if let custom = p.custom { return customGroups(p, custom) }
         let family = p.family
         let ps = p.psLayout, valve = p.steamLayout, s26 = p.steam2026Layout
         func row(_ i: I, _ name: String? = nil) -> Row {
@@ -565,6 +640,7 @@ struct MappingSchematicView: View {
 
     /// A control's name in its row: what's printed on it, short.
     static func chip(_ i: I, _ p: ControllerPicture) -> String {
+        if let l = p.custom?.label(i) { return l }
         let family = p.family
         switch i {
         case .ltfull, .rtfull:

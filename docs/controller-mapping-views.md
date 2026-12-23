@@ -75,6 +75,11 @@ co-op) whose title reads what they are set to; the layer tabs as a segmented bar
 and the layer tools as icons beside them (colour, layer map, add layer, the layer menu with Import Layer, the
 layer's Routing, Quick Setup, Add Device). Below it, the live **Test** strip stays in view and folds to one line.
 
+**Custom layouts** (GitHub issue 23): a profile or controller can use a picture of its own, an image with each
+control's region over it, in both views. Regions follow the same colour rules as the built-in controls, panel offsets
+place the schematic's labels, and the mapping check draws the example layout too. See
+[custom controller layouts](custom-controller-layouts.md).
+
 ## Labels (both views)
 
 `PadEditorLabel` (NokcanduCore) writes a mapping short enough to read in full:

@@ -909,6 +909,12 @@ public enum PadProfiles {
         public var controllerSource: ControllerSource?
         /// UI names/diagram style for this profile only; nil follows its source/connected device.
         public var controllerLabels: String?
+        /// The controller picture for this profile only (`ControllerLayout`): a custom layout's id, `builtInLayout`
+        /// for Nokcandu's own drawing even where the connected controller has a custom layout, or nil to follow the
+        /// connected controller's layout (Settings › Controllers). Not inherited, like `controllerLabels`. A layout
+        /// that has been deleted falls back to the automatic picture; the mappings are never affected.
+        public var controllerLayout: String?
+        public static let builtInLayout = "builtin"
         /// The emulated controller: the controller is presented as this one everywhere Nokcandu can: Windows games, streams, and Mac apps (as a
         /// virtual controller, once the app has Apple's virtual-device entitlement). nil: the controller as it is.
         public var presentAs: PresentedController?
