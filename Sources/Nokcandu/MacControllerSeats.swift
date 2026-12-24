@@ -164,6 +164,9 @@ private final class Seat {
     private var flags: CGEventFlags = []
     private var mouse = PadMouseButtons()
     private var layerNames: [String] = []
+    /// This seat's own profile's layer colours and "Show a note when the layer changes", not the main profile's.
+    private var layerColors: [String?] = []
+    private var layerNote = true
     private var shownLayer = 0
     // The PlayStation touchpad, when the profile works it like a trackpad (zones, mouse, scrolling…).
     private var surface = PadTouchpadSurface()
@@ -179,6 +182,9 @@ private final class Seat {
     private func configure(profile p: PadProfiles.Profile, all: [PadProfiles.Profile]) {
         let layers = PadProfiles.merged(p, all: all).layers
         layerNames = layers.map(\.name)
+        let settings = PadProfiles.layerSettings(p, all: all)
+        layerColors = layerNames.enumerated().map { i, n in settings[i == 0 ? "base" : n.lowercased()]?.color }
+        layerNote = PadProfiles.top(p, all: all, \.showLayerNote) ?? true
         padSettings = layers.enumerated().map { i, l in PadProfiles.steamTrackpad(0, profile: p, all: all, layer: i == 0 ? nil : l.name) }
         if padSettings.isEmpty { padSettings = [PadSteamTrackpadSettings()] }
     }
@@ -367,7 +373,9 @@ private final class Seat {
     private func layerChanged(_ layer: Int) {
         guard layer != shownLayer else { return }
         shownLayer = layer
+        guard layerNote else { return }
         let layerName = layer == 0 ? "Base layer" : (layerNames.indices.contains(layer) ? layerNames[layer] : "Layer \(layer)")
-        PadHUD.shared.show("\(name): \(layerName)", symbol: layer == 0 ? "square.stack" : "square.stack.3d.up.fill")
+        PadHUD.shared.show("\(name): \(layerName)", symbol: layer == 0 ? "square.stack" : "square.stack.3d.up.fill",
+                           tint: LayerLightColour.marker(layer: layer, colours: layerColors, palette: ControllerProfileEditor.layerPalette))
     }
 }

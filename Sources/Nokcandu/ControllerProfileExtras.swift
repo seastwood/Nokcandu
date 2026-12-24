@@ -321,6 +321,8 @@ extension ControllerProfileEditor {
                     } else { rumbleNote = nil; PadFeedback.shared.rumble(GCController.controllers(), strength: strength, seconds: length) }
                 }
             }
+            Toggle("Show a note when the layer changes", isOn: Binding(get: { profile.showLayerNote ?? PadProfiles.top(profile, all: everything, \.showLayerNote) ?? true }, set: { profile.showLayerNote = $0 }))
+                .help("The layer's name on screen, in the layer's colour, as it switches. Off hides it for this profile only; the controller's light still changes. Controller Settings chooses where notes appear.")
             // The original Steam Controller has no coloured light.
             ForEach(inputSource == .steamUSB ? [] : Array(profile.layers.indices), id: \.self) { l in
                 LabeledContent(l == 0 ? "Light: Base" : "Light: \(profile.layers[l].name)") {

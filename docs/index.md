@@ -17,7 +17,7 @@ The [README](../README.md) introduces the app. This folder holds design notes, i
 | --- | --- |
 | [Streams](streams.md) | The game-streaming client ported from Moonlight: layout, pairing and stream flow, profile passthrough, verified and pending work |
 | [PlayStation Remote Play](playstation-remote-play.md) | PS5 and PS4 as stream hosts through chiaki-ng: protocol coverage, Sony's limits, stages and open questions |
-| [Controller overlay](controller-overlay.md) | The 3D controller overlay for streaming: where it shows, settings, the model, gyro motion, profile buttons, saved styles and efficiency |
+| [Controller overlay](controller-overlay.md) | The 3D controller overlay for streaming: where it shows, settings, the model, gyro motion, profile buttons, saved styles and efficiency; on-screen notes (position, layer colour, per-profile layer notes) |
 | [DualSense effects](dualsense-effects.md) | Adaptive triggers in profiles and layers, the DSX bridge for game mods, and who controls the triggers when |
 | [Routines](routines.md) | Timed keyboard, mouse and controller playback: steps, running and stopping, recording, terms-of-service warning |
 | [Advanced controller remapping](advanced-controller-remapping.md) | Absolute pad regions, drawn gestures, trigger arbitration, alternate menus, local DSU motion, compatibility and acceptance limits |

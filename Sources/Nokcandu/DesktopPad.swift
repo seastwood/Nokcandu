@@ -475,6 +475,7 @@ final class DesktopPad: ObservableObject {
         applyLayerTriggers(overlayLayer)
         layerColors = layerNames.enumerated().map { i, n in settings[i == 0 ? "base" : n.lowercased()]?.color }
         rumble = chosen.flatMap { PadProfiles.top($0, all: all, \.rumbleOnLayer) } ?? false
+        layerNote = chosen.flatMap { PadProfiles.top($0, all: all, \.showLayerNote) } ?? true
         gyroRumble = chosen.flatMap { PadProfiles.top($0, all: all, \.rumbleOnGyro) } ?? false
         gameRumbleSetting = chosen.flatMap { PadProfiles.top($0, all: all, \.gameRumble) }
         layerRumble = (chosen.flatMap { PadProfiles.top($0, all: all, \.layerRumbleStrength) } ?? PadProfiles.Profile.defaultLayerRumble.strength,
@@ -549,6 +550,8 @@ final class DesktopPad: ObservableObject {
     private var layerNames: [String] = []
     private var shownLayer = 0, shownGyro = -1
     private(set) var layerColors: [String?] = []
+    /// The profile's "Show a note when the layer changes" (Settings can still turn every note off).
+    private var layerNote = true
     private var rumble = false
     private var menus: [PadProfiles.RadialMenu] = []
     /// The routines the running profile's buttons start, as the engine numbers them.
@@ -608,8 +611,11 @@ final class DesktopPad: ObservableObject {
         if layer != shownLayer {
             if rumble { rumbleMain(strength: layerRumble.strength, seconds: layerRumble.length) }
             applyLayerLights(layer: layer)
-            let name = layerNames.indices.contains(layer) ? layerNames[layer] : "Layer \(layer)"
-            PadHUD.shared.show(layer == 0 ? "Base layer" : name, symbol: layer == 0 ? "square.stack" : "square.stack.3d.up.fill")
+            if layerNote {
+                let name = layerNames.indices.contains(layer) ? layerNames[layer] : "Layer \(layer)"
+                PadHUD.shared.show(layer == 0 ? "Base layer" : name, symbol: layer == 0 ? "square.stack" : "square.stack.3d.up.fill",
+                                   tint: LayerLightColour.marker(layer: layer, colours: layerColors, palette: ControllerProfileEditor.layerPalette))
+            }
         } else if gyro != shownGyro, gyro >= 0, shownGyro >= 0 {
             PadHUD.shared.gyroChanged(gyro == 1)
             // Felt, so it's known without looking: one pulse on, two off.

@@ -157,6 +157,10 @@ struct PadGyroAndNotesSettings: View {
             Toggle("Show a note when a layer or the gyro switches", isOn: Binding(get: { PadHUD.enabled }, set: { PadHUD.enabled = $0; pad.objectWillChange.send() }))
             Toggle("Gyro on/off notifications", isOn: Binding(get: { PadHUD.gyroSwitches }, set: { PadHUD.gyroSwitches = $0; pad.objectWillChange.send() }))
                 .disabled(!PadHUD.enabled)
+            Picker("Note position", selection: Binding(get: { PadHUD.position }, set: { PadHUD.position = $0; pad.objectWillChange.send() })) {
+                ForEach(PadNotePosition.allCases, id: \.self) { Text($0.title).tag($0) }
+            }
+            .help("Where every on-screen note appears: over the desktop, over games and inside full-screen streams. A profile can hide its layer notes in its Rumble and Light settings.")
         }
     }
 }

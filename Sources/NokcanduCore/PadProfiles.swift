@@ -933,6 +933,9 @@ public enum PadProfiles {
         public var buttonRoutes: [String: ButtonRoute]?
         public var controlRoutes: [String: ButtonRoute]?
         public var rumbleOnLayer: Bool?
+        /// The on-screen note when the layer changes (nil: as the profile underneath, or shown). Only layer notes:
+        /// gyro, routine and other notes follow Settings alone.
+        public var showLayerNote: Bool?
         /// A rumble as the gyro turns on (one pulse) or off (two), with the layer rumble's strength and length.
         public var rumbleOnGyro: Bool?
         /// The layer-change rumble: strength 0…1 and length in seconds (nil: 0.35 and 0.12 s).

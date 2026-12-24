@@ -791,15 +791,11 @@ final class ControllerOverlay: NSObject, ObservableObject, NSWindowDelegate {
     private var shownLayerHex: String?
     /// A layer's colour: its own, else its tab's.
     private func layerHex(_ i: Int) -> String {
-        let palette = ControllerProfileEditor.layerPalette, own = DesktopPad.shared.layerColors
-        return (own.indices.contains(i) ? own[i] : nil) ?? palette[i % palette.count]
+        LayerLightColour.marker(layer: i, colours: DesktopPad.shared.layerColors, palette: ControllerProfileEditor.layerPalette) ?? "#3478F6"
     }
     private func currentLayerColor() -> String? {
         guard settings.layerIndicator, let p = DesktopPad.shared.overlayProfile, p.layers.count > 1 else { return nil }
-        let i = min(max(0, DesktopPad.shared.overlayLayer), p.layers.count - 1)
-        let palette = ControllerProfileEditor.layerPalette
-        let own = DesktopPad.shared.layerColors
-        return (own.indices.contains(i) ? own[i] : nil) ?? palette[i % palette.count]
+        return layerHex(min(max(0, DesktopPad.shared.overlayLayer), p.layers.count - 1))
     }
 
     static func color(_ hex: String) -> NSColor {

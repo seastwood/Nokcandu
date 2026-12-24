@@ -9,4 +9,12 @@ public enum LayerLightColour {
         if tabColours, colours.count > 1, !palette.isEmpty, layer >= 0 { return palette[layer % palette.count] }
         return colours.first ?? nil
     }
+
+    /// The colour that marks a layer on screen (the 3D overlay's layer dot, the layer note): its own, else the
+    /// layer tab's colour for its position.
+    public static func marker(layer: Int, colours: [String?], palette: [String]) -> String? {
+        if colours.indices.contains(layer), let own = colours[layer] { return own }
+        guard !palette.isEmpty else { return nil }
+        return palette[max(0, layer) % palette.count]
+    }
 }
