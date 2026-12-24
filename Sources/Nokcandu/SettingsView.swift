@@ -49,7 +49,7 @@ struct GeneralSettings: View {
             }
             Section("Menu bar") {
                 Toggle("Show Nokcandu in the menu bar", isOn: Binding(get: { MenuBarSetting.on }, set: { UserDefaults.standard.set($0, forKey: MenuBarSetting.key); model.objectWillChange.send() }))
-                Text("Quick access to Nokcandu and active features. Nokcandu keeps running in the menu bar when you close its window.")
+                Text("Quick access to Nokcandu and active features. Closing Nokcandu's window keeps it running: in the menu bar when this is on, in the Dock when it's off. Choose Quit to end it.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             Section("Notifications") {
@@ -67,9 +67,7 @@ struct GeneralSettings: View {
                         .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     Button("Open Controller Settings") {
                         model.sidebarTab = .profiles; model.profileSelection = "settings"
-                        NSApp.activate(ignoringOtherApps: true)
-                        if let w = NSApp.windows.first(where: { $0.isVisible && $0.title == "Nokcandu" }) { w.makeKeyAndOrderFront(nil) }
-                        else { openWindow(id: "library") }
+                        MainWindow.show()
                     }
                 }
             }

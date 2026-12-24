@@ -4,8 +4,6 @@ import NokcanduCore
 /// The menu bar menu: streams, controller profiles, routines and the way back to Nokcandu's window.
 struct MenuBarMenu: View {
     @EnvironmentObject var model: AppModel
-    @Environment(\.openWindow) private var openWindow
-
     var body: some View {
         StreamMenuBarSection()
         Divider()
@@ -16,10 +14,7 @@ struct MenuBarMenu: View {
         Button("Quit Nokcandu") { NSApp.terminate(nil) }.keyboardShortcut("q")
     }
 
-    func show() {
-        NSApp.activate(ignoringOtherApps: true)
-        if !NSApp.windows.contains(where: { $0.isVisible && $0.title == "Nokcandu" }) { openWindow(id: "library") }
-    }
+    func show() { MainWindow.show() }
 }
 
 enum MenuBarSetting {

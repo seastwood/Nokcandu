@@ -17,9 +17,12 @@ struct NokcanduApp: App {
     }
 
     var body: some Scene {
+        // The app's own open-window action, so the Dock icon can reopen the window even if it was never shown.
+        let _ = MainWindow.remember(openWindow)
         WindowGroup("Nokcandu", id: "library") {
             LibraryView()
                 .environmentObject(model)
+                .background(RememberOpenWindow())
                 .onOpenURL { url in model.openURL(url) }
                 // nokcandu:// links go to the open window instead of opening another one.
                 .handlesExternalEvents(preferring: ["*"], allowing: ["*"])
@@ -45,7 +48,7 @@ struct NokcanduApp: App {
         MenuBarExtra(isInserted: $menuBarMenu) {
             MenuBarMenu().environmentObject(model)
         } label: {
-            MenuBarIcon()
+            MenuBarIcon().background(RememberOpenWindow())
         }
         WindowGroup("Controller Profile", id: "padprofile", for: PadEditorTarget.self) { $target in
             if let target { ControllerProfileWindow(target: target).environmentObject(model) }
@@ -55,11 +58,18 @@ struct NokcanduApp: App {
     }
 }
 
+/// Hands SwiftUI's open-window action to `MainWindow`, so the Dock icon can bring a closed window back.
+private struct RememberOpenWindow: View {
+    @Environment(\.openWindow) private var openWindow
+    var body: some View { Color.clear.onAppear { MainWindow.remember(openWindow) } }
+}
+
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Built as a plain SwiftPM executable: make sure it behaves like a normal foreground app.
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
+        MainWindow.startDockTracking()
         OwnPadKeys.install()      // a live profile's keys don't drive Nokcandu's own lists and buttons
         // `kill` (and tools that end apps with it) quits Nokcandu like the Quit command does, so a running
         // stream is ended properly instead of vanishing from the host. A forced kill can't be caught.
@@ -85,9 +95,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return .terminateLater
         }
     }
-    /// With the menu bar menu on, Nokcandu keeps running after its window closes (the menu brings it back).
     func applicationWillTerminate(_ notification: Notification) { MainActor.assumeIsolated { StreamsModel.shared.endStreamForQuit(); PadDSUBridge.shared.stop(); PadProfileEdits.shared.flushAll(); ControllerOverlay.shared.flushSave(); Routines.shared.stop(); Routines.shared.stopRecording(keep: false); Routines.shared.flushSave(); StreamKeyLayout.shared.stop(); DesktopPad.shared.stop() } }
-    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { !MenuBarSetting.on }
+    /// Closing the window doesn't quit: controller profiles, routines and streams keep running, and the Dock icon
+    /// (or the menu bar menu, when it's on) brings the window back.
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+    /// Clicking the Dock icon, or opening Nokcandu again from Spotlight or Finder. AppKit's own check counts the
+    /// menu bar item and floating notes as open windows, so it never brought the closed window back.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        MainActor.assumeIsolated { MainWindow.reopen() }
+    }
 }
 
 struct LibraryView: View {
