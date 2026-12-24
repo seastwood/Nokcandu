@@ -36,6 +36,12 @@ struct ControllerPicture: View {
     /// A custom layout (GitHub issue 23): its image with each control's region over it, in place of the drawing.
     /// `family` is then its button style, for the names.
     var custom: LoadedControllerLayout? = nil
+    /// Edit Layout: dragging a region of the custom layout (or the selected region's corner handle) gives its new
+    /// box, as fractions of the image, and whether the drag just began (one undo step per drag). Nil: not editing.
+    var layoutMove: ((ControllerLayout.Target, CGRect, Bool) -> Void)? = nil
+    /// Where the drag moving or resizing a region began, and the box the region had then. Keyed on the drag's start
+    /// point, so a drag that was cancelled (no `onEnded`) never leaks into the next one.
+    @State var layoutDragStart: (at: CGPoint, rect: CGRect)?
 
     /// The colour a control's mapping is drawn in: the layer it switches to, else the layer it comes from.
     func mappingTint(_ i: PadProfiles.Input) -> Color { targetTint(i) ?? inheritedTint(i) ?? tint }

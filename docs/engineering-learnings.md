@@ -1434,6 +1434,20 @@ changes). Undo: install 0.17.1 beta 1. Status: 845 unit tests, the UI check
 and the mapping check pass (`custom-example-schematic-*.png` reviewed by eye); not yet checked in the running app
 with the 8BitDo layout.
 
+Follow-up (December 24, 2026): Edit Layout. An imported layout placed Home and Capture the wrong way round, and the
+only remedy was editing the JSON. The profile editor now corrects a custom layout in place: say which control a region
+is (choosing one already placed swaps the two), press it on the controller, rename, change the outline, drag to move
+or resize, add and remove regions. The edits are pure functions on `ControllerLayout` (`ControllerLayoutEditing.swift`,
+NokcanduCore), each returning a layout that `parse` reads back unchanged, so an edited layout behaves like an
+imported one. The editor works on a draft and writes only on Save, through the same library `save` (same id, so the
+image cache stays valid and every user of the layout gets it). Decisions: a swap changes only which control each
+region reads; place, outline, label and panel order stay with the region, because they describe the physical button.
+Labels are stored as typed (only blank means none), so a space can be typed between words. Layout files are user data:
+Save keeps the replaced file in `Layouts/Previous/`, which `scan()` does not read as a layout, and Restore Previous
+Version swaps it back. Scope: every custom layout; built-in pictures have no Edit Layout. Migration: none (nothing
+changes until a layout is saved). Ships in 0.17.1 beta 2. Undo: Restore Previous Version for one layout, or install
+0.17.1 beta 1 (edited files stay valid for it). Status: unit tests, the UI check and the mapping check pass, and the
+mapping check's Edit Layout picture was reviewed; not yet used in the running app with a controller.
 
 ### Release gate refuses untracked source files
 

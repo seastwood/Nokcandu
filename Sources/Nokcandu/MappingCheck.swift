@@ -124,6 +124,12 @@ enum MappingCheck {
                 save(AnyView(compact.frame(width: width, height: size.height)), to: "\(folder)/\(name)-compact-\(Int(width)).png")
             }
         }
+        // Edit Layout on the example layout, with Home and Capture swapped and the right stick selected.
+        if let example = customLayouts.first?.1.layout {
+            save(AnyView(ControllerProfileEditor(profile: PadProfiles.Profile(id: "nokcandu-mapping-check", name: "Mapping check"), all: [], embedded: true,
+                                                 settingsPanelOpen: true, editingLayout: example.reassigning(.input(.guide), to: .input(.start))) { _ in }
+                .frame(width: 1280, height: 820)), to: "\(folder)/editor-edit-layout-1280.png")
+        }
         // The whole editor, as it opens in a window: the picture (in the view chosen with
         // `-controllerPictureStyle schematic|compact`, a launch argument that saves nothing) beside its settings.
         let pad = PadProfiles.Profile(id: "nokcandu-mapping-check", name: "Mapping check")

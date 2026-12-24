@@ -22,8 +22,9 @@ requested the feature.
 - **Import…** reads a file, lists anything that was left out or changed, and asks before saving. If a layout with the
   same `id` already exists, the import replaces it, and everything that uses it gets the new version.
 - **Add Example** adds the built-in example.
-- Each layout's **⋯** menu has **Replace…** (reads another file into this layout, keeping its id), **Show in Finder**
-  and **Delete…**. Before deleting, Nokcandu lists the profiles and controllers that use the layout. Those go back to
+- Each layout's **⋯** menu has **Replace…** (reads another file into this layout, keeping its id), **Export…** (saves
+  a copy in Nokcandu's format, for example to share a corrected layout), **Restore Previous Version** (after an edit,
+  see below), **Show in Finder** and **Delete…**. Before deleting, Nokcandu lists the profiles and controllers that use the layout. Those go back to
   the automatic picture, and their mappings do not change.
 - Files that cannot be read are listed with the reason, and are otherwise ignored.
 - Files are kept in `~/Library/Application Support/Nokcandu/Layouts/`, one `<id>.nokcandu-layout` file each.
@@ -45,6 +46,35 @@ requested the feature.
 
 A layout that has been deleted counts as not chosen. A profile that chose it keeps the id, so importing the layout
 again brings it back.
+
+### Correcting a layout: Edit Layout
+
+A profile whose picture is a custom layout shows **Edit Layout** above the picture. In this mode the picture is the
+compact view with every region named by the control it reads, and the settings panel becomes **Edit Layout**:
+
+- Click a region, then set **This is** to the control it really is. Choosing a control that another region already
+  has swaps the two, so a Home and Capture placed the wrong way round take one change. Each region keeps its place,
+  outline, name on the picture and panel order; only the control it reads changes.
+- **Press It on the Controller**, then press the button the selected region is (a stick's click names the stick).
+  This answers "which region is this button" without knowing Nokcandu's input names.
+- **Name on the picture** (`label`, up to 12 characters), **Outline** (`shape`) and **Remove from the Picture**.
+- Drag a region to move it, or the selected region's corner handle to resize it. Regions stay inside the image.
+- **Add a Control** places a control that is not on the picture yet in its middle, at a usual size, to drag into place.
+- The layout's **Name** and **Button names** (`buttonStyle`).
+- **Undo** (also ⌘Z while editing) steps back through the changes. **Cancel** leaves without saving.
+
+Nothing is written until **Save**. Save replaces `<id>.nokcandu-layout` in Nokcandu's own format (also for a file
+imported from ControllerKeys), so every profile and controller using the layout gets the correction. The file it
+replaces is kept as `Layouts/Previous/<id>.nokcandu-layout` (one version per layout, overwritten by the next edit).
+**Restore Previous Version** in the layout's ⋯ menu puts it back and keeps the edited version in its place, so choosing
+it again undoes the restore. Deleting a layout also deletes its kept version. Choosing another picture in **Labels**
+while editing ends the edit without saving.
+
+Before correcting swapped buttons, check that the layout is at fault and not the controller: open the **Test** strip,
+press the button, and see which region lights. If the region named for that control lights, but sits on another button
+of the picture, the layout is wrong and Edit Layout corrects it. If the press arrives as a different control (for
+example Home read as Capture on every picture, including the built-in ones), the controller is read wrongly, which is
+not a layout problem.
 
 **Dropping a file** (`.nokcandu-layout` or `.json`) onto the editor's picture offers **Import and Use for This
 Profile**, **Import** or **Cancel**. Other files dropped there are handled as a drop anywhere in the window.
@@ -211,13 +241,21 @@ regions in both views. To fix a position, edit the numbers and use **Replace…*
   controller's side), as on the built-in pictures; the files are unchanged. Ships in 0.17.1 beta 2. The unit tests,
   the UI check and the mapping check pass, and `custom-example-schematic-*.png` were reviewed; not yet seen in the
   running app with the 8BitDo layout.
+- December 24, 2026 (Edit Layout): the imported 8BitDo Micro layout placed `guide` (Home) on the ★ button and `misc`
+  (Capture) on the ♥ button, the wrong way round for that controller; the layout file, not the controller reading, was
+  at fault. `ControllerLayoutEditingTests` covers swapping, reassigning to a control not on the picture, presses,
+  labels, outlines, boxes kept in the image, adding, removing (the group's panel passes on), parse round trips and
+  the kept previous version (save, restore, restore again, delete). The mapping check draws Edit Layout on the
+  example (`editor-edit-layout-1280.png`), reviewed by eye. Not yet checked in the running app: dragging, resizing and
+  Press It on the Controller with a real controller.
 - Not yet checked: a layout made by an AI agent from a real photo, dragging a file onto the editor in a running app,
   the Settings section and menus by eye, and Dark Mode over a photo.
 
 ## Not included
 
-- An in-app editor for dragging and resizing control boxes over the image. Positions are edited in the file and the
-  file re-imported with Replace.
+- Editing groups and panel offsets (`group`, `panel`) in the app: these stay as the file sets them. Regions added in
+  Edit Layout have no group, so each has a panel of its own.
+- Replacing the image in the app: use **Replace…** with a revised file.
 - The 3D stream overlay keeps its built-in models.
 - Layouts for the Steam Controllers' trackpads. A layout can place the sticks, buttons, triggers, paddles and a
   touchpad; the trackpads keep their settings in the panel but have no region of their own on a custom picture.

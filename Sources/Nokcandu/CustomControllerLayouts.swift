@@ -87,6 +87,10 @@ final class ControllerLayoutStore: ObservableObject {
         guard let id, let l = layouts.first(where: { $0.id == id }) else { return nil }
         return LoadedControllerLayout(layout: Self.withAspect(l, image(l)), image: image(l))
     }
+    /// A layout being edited (Edit Layout), drawn with its saved image.
+    func loadedDraft(_ l: ControllerLayout) -> LoadedControllerLayout {
+        LoadedControllerLayout(layout: Self.withAspect(l, image(l)), image: image(l))
+    }
     /// A layout whose image size couldn't be read from its bytes takes it from the decoded image.
     static func withAspect(_ l: ControllerLayout, _ image: NSImage?) -> ControllerLayout {
         guard l.aspect == nil, let s = image?.size, s.width > 0, s.height > 0 else { return l }
@@ -111,6 +115,25 @@ final class ControllerLayoutStore: ObservableObject {
     func delete(_ id: String) throws {
         defer { changed() }
         try library.delete(id)
+    }
+    /// Saves a layout edited in the profile editor, keeping the version it replaces (`restorePrevious`).
+    func saveEdit(_ layout: ControllerLayout) throws {
+        defer { changed() }
+        try library.save(layout, keepingPrevious: true)
+    }
+    func hasPrevious(_ id: String) -> Bool { FileManager.default.fileExists(atPath: library.previousURL(for: id).path) }
+    func restorePrevious(_ id: String) throws {
+        defer { changed() }
+        try library.restorePrevious(id)
+    }
+    /// Saves a copy of a layout where the user chooses, to share it or send a corrected file back.
+    static func export(_ layout: ControllerLayout) throws {
+        let panel = NSSavePanel()
+        panel.title = "Export “\(layout.name)”"
+        panel.nameFieldStringValue = layout.name.replacingOccurrences(of: "/", with: "-") + "." + ControllerLayout.fileExtension
+        panel.allowedContentTypes = [fileTypes[0]]
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        try layout.encoded().write(to: url, options: .atomic)
     }
     func assign(_ id: String?, to controller: String) {
         try? library.assign(id, to: controller)
@@ -182,7 +205,7 @@ struct ControllerLayoutsSection: View {
     var body: some View {
         Section {
             VStack(alignment: .leading, spacing: 4) {
-                Text("A picture of your own for any controller, drawn in the profile editor in place of the built-in one. A layout is a JSON file with the controller's image and where each control is on it; ControllerKeys layouts work too.")
+                Text("A picture of your own for any controller, drawn in the profile editor in place of the built-in one. A layout is a JSON file with the controller's image and where each control is on it; ControllerKeys layouts work too. To correct one (a button in the wrong place, two the wrong way round), open a profile that uses it and click Edit Layout.")
                     .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 Link("Layout format and instructions for AI coding agents", destination: Self.docsURL).font(.callout)
             }
@@ -237,6 +260,16 @@ struct ControllerLayoutsSection: View {
             Spacer(minLength: 8)
             Menu {
                 Button("Replace…") { importFile(replacing: l) }
+                Button("Export…") {
+                    do { try ControllerLayoutStore.export(l); error = nil } catch { self.error = "Couldn't export it: \(error.localizedDescription)" }
+                }
+                .help("Saves a copy of the layout, with any corrections made in the profile editor, to share")
+                if store.hasPrevious(l.id) {
+                    Button("Restore Previous Version") {
+                        do { try store.restorePrevious(l.id); error = nil } catch { self.error = "Couldn't restore it: \(error.localizedDescription)" }
+                    }
+                    .help("Puts back the version before the last edit or restore. The version it replaces is kept, so choosing this again undoes it.")
+                }
                 Button("Show in Finder") { store.reveal(l.id) }
                 Divider()
                 Button("Delete…", role: .destructive) { deleting = l }
@@ -340,7 +373,19 @@ extension ControllerPicture {
                     if let c = custom.layout.control(t) {
                         let r = ControllerLayout.rect(c, in: img)
                         customRegion(t, shape: custom.layout.shape(t), size: r.size).position(x: r.midX, y: r.midY)
+                            .highPriorityGesture(layoutDrag(t, from: c.rect, image: img.size, resize: false), including: layoutMove == nil ? .subviews : .all)
                     }
+                }
+                if layoutMove != nil, let t = selection.layoutTarget, let c = custom.layout.control(t) {
+                    // The selected region's corner: drag it to resize the region.
+                    let r = ControllerLayout.rect(c, in: img)
+                    RoundedRectangle(cornerRadius: 2).fill(tint).overlay(RoundedRectangle(cornerRadius: 2).stroke(Color.white, lineWidth: 1.5))
+                        .frame(width: 11, height: 11)
+                        .contentShape(Rectangle().inset(by: -5))
+                        .position(x: r.maxX, y: r.maxY)
+                        .gesture(layoutDrag(t, from: c.rect, image: img.size, resize: true))
+                        .help("Drag to resize")
+                        .accessibilityLabel("Resize \(t.title(family))")
                 }
                 if captions { fittedCaptions(geo.size) }
                 HStack(spacing: 8) {
@@ -350,6 +395,22 @@ extension ControllerPicture {
                 .position(x: strip.midX, y: strip.midY)
             }
         }
+    }
+
+    /// Edit Layout: moving a region (or, `resize`, its size from the bottom-right corner) by dragging it.
+    func layoutDrag(_ t: ControllerLayout.Target, from rect: CGRect, image: CGSize, resize: Bool) -> some Gesture {
+        DragGesture(minimumDistance: 3)
+            .onChanged { g in
+                guard let move = layoutMove, image.width > 0, image.height > 0 else { return }
+                let began = layoutDragStart?.at != g.startLocation
+                if began { layoutDragStart = (g.startLocation, rect); selection = ControllerProfileEditor.Part(layoutTarget: t) }
+                let start = layoutDragStart?.rect ?? rect
+                let dx = g.translation.width / image.width, dy = g.translation.height / image.height
+                // Resizing stops at the image's edge (the region doesn't slide over to make room).
+                move(t, resize ? CGRect(x: start.minX, y: start.minY, width: min(start.width + dx, 1 - start.minX), height: min(start.height + dy, 1 - start.minY))
+                               : start.offsetBy(dx: dx, dy: dy), began)
+            }
+            .onEnded { _ in layoutDragStart = nil }
     }
 
     static func regionShape(_ s: ControllerLayout.Shape, _ size: CGSize) -> AnyShape {
@@ -414,6 +475,25 @@ extension ControllerPicture {
             .overlay(outline.stroke(Color.black.opacity(0.45), lineWidth: line + 1.5))
             .overlay(outline.stroke(stroke, lineWidth: line))
             .overlay { if selected { outline.layerStroke(tint, lineWidth: line, edged: true) } }
+    }
+}
+
+extension ControllerProfileEditor.Part {
+    /// The layout control a selected part is on the picture (nil: a part a layout doesn't place).
+    var layoutTarget: ControllerLayout.Target? {
+        switch self {
+        case .stick(let s): .stick(s)
+        case .touchpad: .input(.touchpad)
+        case .input(let i): ControllerLayout.Target(pressed: i)
+        default: nil
+        }
+    }
+    init(layoutTarget t: ControllerLayout.Target) {
+        switch t {
+        case .stick(let s): self = .stick(s)
+        case .input(.touchpad): self = .touchpad
+        case .input(let i): self = .input(i)
+        }
     }
 }
 

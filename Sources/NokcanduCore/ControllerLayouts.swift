@@ -521,7 +521,7 @@ public struct ControllerLayoutLibrary: Sendable {
         file.lastPathComponent.caseInsensitiveCompare(url(for: id).lastPathComponent) == .orderedSame
     }
     /// The layout files other than `<id>.nokcandu-layout` that carry `id`.
-    private func otherFiles(with id: String) -> [URL] {
+    func otherFiles(with id: String) -> [URL] {
         ((try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []).filter {
             $0.pathExtension == ControllerLayout.fileExtension && !isCanonical($0, for: id)
                 && (try? ControllerLayout.parse(Data(contentsOf: $0)).layout.id) == id
@@ -560,6 +560,7 @@ public struct ControllerLayoutLibrary: Sendable {
         let f = url(for: id)
         if FileManager.default.fileExists(atPath: f.path) { try FileManager.default.removeItem(at: f) }
         for other in otherFiles(with: id) { try FileManager.default.removeItem(at: other) }
+        try? FileManager.default.removeItem(at: previousURL(for: id))
         let a = assignments().filter { $0.value != id }
         try saveAssignments(a)
     }

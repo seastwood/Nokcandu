@@ -45,6 +45,15 @@ struct ControllerProfileEditor: View {
     /// A layout file dropped on the picture, waiting for the user's answer.
     @State var droppedLayout: PendingLayoutImport?
     @State var droppedLayoutError: String?
+    /// Edit Layout (`ControllerLayoutEditor.swift`): the custom layout being corrected (nil: not editing), its undo
+    /// steps, the change that goes on (typing, a drag), and waiting for a press on the controller.
+    @State var layoutDraft: ControllerLayout?
+    @State var layoutEditBase: ControllerLayout?
+    @State var layoutUndo: [ControllerLayout] = []
+    @State var layoutUndoKey: String?
+    @State var layoutListening = false
+    @State var layoutLastPressed: Set<PadProfiles.Input> = []
+    @State var layoutEditError: String?
     /// The zone shown in a trackpad's Zones section.
     @State var padZoneShown = 0
     /// The direction shown in a stick's per-direction settings (0 up, 1 down, 2 left, 3 right).
@@ -81,8 +90,10 @@ struct ControllerProfileEditor: View {
     @State private var shownDevice: String?
 
     init(profile: PadProfiles.Profile, all: [PadProfiles.Profile], embedded: Bool = false,
-         settingsPanelOpen: Bool = false, page: PageHeader? = nil, onChange: @escaping (PadProfiles.Profile) -> Void) {
+         settingsPanelOpen: Bool = false, page: PageHeader? = nil, editingLayout: ControllerLayout? = nil, onChange: @escaping (PadProfiles.Profile) -> Void) {
         _profile = State(initialValue: profile)
+        // The mapping check's picture of Edit Layout.
+        _layoutDraft = State(initialValue: editingLayout)
         _settingsShownOverride = State(initialValue: settingsPanelOpen ? true : nil)
         self.page = page
         self.all = all; self.onChange = onChange; self.embedded = embedded
@@ -312,7 +323,8 @@ struct ControllerProfileEditor: View {
                 .help(profileSettingsSummary)
             }
             layerBar
-            if !devicesBinding.wrappedValue.isEmpty || headSourceBinding.wrappedValue {
+            // Hidden while editing a layout, which is about the controller's picture only.
+            if !editingLayout, !devicesBinding.wrappedValue.isEmpty || headSourceBinding.wrappedValue {
                 DeviceStrip(mainTitle: inputSource == .steamUSB ? "Steam Controller" : "Controller", devices: devicesBinding, hasHead: headSourceBinding, shown: $shownDevice, selection: $selection, part: .chips)
             }
             if selection == .headMotion {
@@ -335,15 +347,35 @@ struct ControllerProfileEditor: View {
                 let (resolved, fromBase) = resolvedBindings
                 let colors = profile.layers.indices.map { layerColor($0) }
                 let stickFromBase = (0..<2).map { stickInheritedFromBase($0) }
-                AssignBar(assign: assigner, title: { t in
-                    switch t {
-                    case .input(let i): return i.title(family)
-                    case .stick(let s, let d): return (s == 0 ? "Left stick " : "Right stick ") + ["up", "down", "left", "right"][d]
+                let layoutID = layoutStore.layoutID(for: profile)
+                if editingLayout {
+                    layoutEditBar
+                } else {
+                    HStack(alignment: .top) {
+                        AssignBar(assign: assigner, title: { t in
+                            switch t {
+                            case .input(let i): return i.title(family)
+                            case .stick(let s, let d): return (s == 0 ? "Left stick " : "Right stick ") + ["up", "down", "left", "right"][d]
+                            }
+                        }, tint: colors[layerIndex])
+                        if let layoutID {
+                            Spacer(minLength: 8)
+                            Button { beginLayoutEdit(layoutID) } label: { Label("Edit Layout", systemImage: "pencil.and.outline") }
+                                .controlSize(.small)
+                                .help("Correct this custom layout: which button each region is (swap two placed the wrong way round), their names, places and sizes")
+                        }
                     }
-                }, tint: colors[layerIndex])
-                let schematic = pictureStyle == ControllerPictureStyle.schematic.rawValue
-                let custom = layoutStore.loaded(layoutStore.layoutID(for: profile))
-                let picture = ControllerPicture(family: custom.map { $0.layout.buttonStyle?.family } ?? family, selection: revealingSelection, tester: tester,
+                }
+                // Edit Layout shows the regions as they are, in the compact view (each named by its control).
+                let schematic = pictureStyle == ControllerPictureStyle.schematic.rawValue && !editingLayout
+                let custom = layoutDraft.map { layoutStore.loadedDraft($0) } ?? layoutStore.loaded(layoutID)
+                let layoutFamily = custom.map { $0.layout.buttonStyle?.family }
+                let picture = editingLayout
+                    ? ControllerPicture(family: layoutFamily ?? family, selection: revealingSelection, tester: tester,
+                                        mapped: { _ in true }, label: { i in i.title(layoutFamily ?? family) },
+                                        stickLabel: { s in s == 0 ? "Left stick" : "Right stick" }, tint: colors[layerIndex],
+                                        captions: true, custom: custom, layoutMove: { t, r, began in moveLayoutControl(t, to: r, began: began) })
+                    : ControllerPicture(family: layoutFamily ?? family, selection: revealingSelection, tester: tester,
                                   mapped: { i in resolved[i] != nil },
                                   label: { i in pictureLabel(resolved[i]) }, stickLabel: { s in stickLabel(s) },
                                   stickDeadzone: { s in (layerStick(s) ?? baseStick(s)).deadzone },
@@ -380,8 +412,12 @@ struct ControllerProfileEditor: View {
                         return true
                     }
                     .onReceive(tester.$pressed) { now in
+                        if editingLayout { layoutPressed(now) } else { layoutLastPressed = now }
                         assigner.pressedChanged(now, select: { selection = .input($0) }, assign: assignPressed)
                     }
+                    // Another layout chosen while editing one: the edit ends (unsaved).
+                    .onChange(of: layoutID) { _, id in if let d = layoutDraft, d.id != id { endLayoutEdit() } }
+                    .onReceive(layoutStore.$layouts) { layoutsChanged($0) }
                     .onReceive(tester.$sticks) { now in
                         // On the Steam Controller the right "stick" is its trackpad: only the joystick picks directions.
                         assigner.sticksChanged(now, sticksShown: inputSource == .steamUSB && family != .steam2026 ? [0] : [0, 1],
@@ -662,10 +698,11 @@ struct ControllerProfileEditor: View {
 
     var undoRedo: some View {
         ControlGroup {
-            Button { guard let last = undoStack.popLast() else { return }; redoStack.append(profile); undoing = true; profile = last } label: { Image(systemName: "arrow.uturn.backward") }
-                .disabled(undoStack.isEmpty).keyboardShortcut("z", modifiers: .command).help("Undo")
+            // While editing a layout, Undo steps back through the layout's changes (the profile doesn't change).
+            Button { if editingLayout { undoLayoutEdit(); return }; guard let last = undoStack.popLast() else { return }; redoStack.append(profile); undoing = true; profile = last } label: { Image(systemName: "arrow.uturn.backward") }
+                .disabled(editingLayout ? layoutUndo.isEmpty : undoStack.isEmpty).keyboardShortcut("z", modifiers: .command).help("Undo")
             Button { guard let next = redoStack.popLast() else { return }; undoStack.append(profile); undoing = true; profile = next } label: { Image(systemName: "arrow.uturn.forward") }
-                .disabled(redoStack.isEmpty).keyboardShortcut("z", modifiers: [.command, .shift]).help("Redo")
+                .disabled(redoStack.isEmpty || editingLayout).keyboardShortcut("z", modifiers: [.command, .shift]).help("Redo")
         }
         .fixedSize()
     }
@@ -778,7 +815,7 @@ struct ControllerProfileEditor: View {
     func panelContent(floating: Bool) -> some View {
         VStack(spacing: 0) {
             HStack {
-                Text("Mapping Settings").font(.headline)
+                Text(editingLayout ? "Edit Layout" : "Mapping Settings").font(.headline)
                 Spacer()
                 let close = Button { setSettingsShown(false) } label: {
                     Image(systemName: "xmark.circle.fill").font(.title3).foregroundStyle(.secondary)
@@ -790,7 +827,9 @@ struct ControllerProfileEditor: View {
             }
             .padding(.horizontal, 16).padding(.vertical, 9)
             Divider()
-            Form { controlRouting; inspector }.formStyle(.grouped).frame(maxHeight: .infinity)
+            Form {
+                if editingLayout { layoutInspector } else { controlRouting; inspector }
+            }.formStyle(.grouped).frame(maxHeight: .infinity)
         }
     }
 
