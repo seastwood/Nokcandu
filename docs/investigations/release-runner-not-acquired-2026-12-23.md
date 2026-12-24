@@ -30,6 +30,10 @@ Not verified: the account's Actions billing could not be read with the available
 - `macos-26` / `macos-latest`: these images ship Xcode up to 26.6, and `scripts/check-xcode-toolchain.sh` requires Xcode 27.2 (27B52), so they cannot stand in.
 - A longer queue wait cannot be configured: `timeout-minutes` only limits a job once it has started.
 
+## Follow-up: Homebrew run dropped (December 24, 2026)
+
+The `v0.17.2` Release run was itself dropped on its first attempt; `Runner retry` re-ran it automatically and attempt 2 succeeded. That re-run then started the Homebrew workflow as usual, but the Homebrew run (`runs-on: macos-15`) was cancelled after 15 minutes with no step run and the same annotation, "The job was not acquired by Runner of type hosted even after multiple attempts", plus "Due to capacity constraints, jobs targeting macOS arm64 runners may experience longer queue times". So the drop is not limited to the `xcode-27` label. `Runner retry` only followed CI and Release, so nothing re-queued it and the tap stayed at 0.17.1. The run was re-run by hand, and `Homebrew` is now in `Runner retry`'s `workflows` list in Nokcandu and Nokcanlaunch. Re-running a Homebrew run keeps its original `workflow_run` event, so it still tests and publishes the tag of the release that triggered it. Verified: the automatic retry of a dropped Release run, Homebrew following a Release re-run started by `Runner retry`, and the annotation on the dropped Homebrew job. Not verified: an automatic retry of a dropped Homebrew run, which needs another drop to happen. Because a retried Homebrew run can now finish up to about 45 minutes late, its "Write the cask to the tap" step skips the write after a release when that release is no longer the latest, so a late run cannot put an older cask over a newer one (manual runs with publishing ticked still write).
+
 ## Undo
 
-Delete `.github/workflows/runner-retry.yml`.
+Delete `.github/workflows/runner-retry.yml`, or remove `Homebrew` from its `workflows` list to stop retrying only the cask test.

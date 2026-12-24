@@ -78,8 +78,14 @@ jobs:
         env:
           TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
           TAP_REPO: ${{ vars.HOMEBREW_TAP_REPO || 'seastwood/homebrew-tap' }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           if [ -z "$TAP_TOKEN" ]; then echo "No HOMEBREW_TAP_TOKEN secret: the tap is left as it is."; exit 0; fi
+          # A late run (re-queued after GitHub dropped it) must not write an older release over a newer one.
+          if [ "$GITHUB_EVENT_NAME" = workflow_run ]; then
+            LATEST="$(gh release view -R "$GITHUB_REPOSITORY" --json tagName --jq .tagName)"
+            if [ "$LATEST" != "v$V" ]; then echo "$LATEST is newer than v$V: the tap is left as it is."; exit 0; fi
+          fi
           CURRENT="$(GH_TOKEN="$TAP_TOKEN" gh api "repos/$TAP_REPO/contents/Casks/nokcandu.rb" --jq .sha 2>/dev/null || true)"
           GH_TOKEN="$TAP_TOKEN" gh api -X PUT "repos/$TAP_REPO/contents/Casks/nokcandu.rb" \
             -f message="nokcandu $V" -f content="$(base64 < build/nokcandu.rb | tr -d '\n')" ${CURRENT:+-f sha="$CURRENT"} --jq .commit.sha
