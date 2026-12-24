@@ -4,12 +4,15 @@ import Foundation
 /// Which versions' release notes to show after an update: every version newer than the last one whose notes
 /// were seen, up to the one running, newest first. Someone who skips versions used to see only the newest
 /// version's notes and never heard of what the versions in between brought (0.13.0's Streams tab, for one).
+/// Updating to a full release leaves out pre-release notes, whose contents the full release's notes repeat.
 public enum ReleaseNotesSelection {
     public static let limit = 10
     /// `available`: versions that have notes ("0.13.1"); `seen`: the last version whose notes were shown (nil:
     /// none recorded); `current`: the running version. `more`: whether older missed versions were left out.
     public static func missed(available: [String], seen: String?, current: String, limit: Int = limit) -> (versions: [String], more: Bool) {
-        let upToCurrent = available.filter { $0 == current || AppUpdate.isNewer(current, than: $0) }
+        // A full release's notes already cover its betas, so after updating to one only full releases are listed.
+        let isRelease = { (v: String) in !v.contains("-") }
+        let upToCurrent = available.filter { ($0 == current || AppUpdate.isNewer(current, than: $0)) && (!isRelease(current) || isRelease($0)) }
         guard let seen, !seen.isEmpty, AppUpdate.isNewer(current, than: seen) else {
             return (upToCurrent.contains(current) ? [current] : [], false)       // nothing missed: just this version
         }

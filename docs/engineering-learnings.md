@@ -1078,6 +1078,8 @@ November 14, 2026 (from a first security survey after a repository scanner's rep
 
 November 14, 2026. What's New showed only the notes of the version being installed (`release-notes/v<version>.md`, copied into the app as `WhatsNew.md`), so someone updating from 0.12.15 to 0.13.1 never saw 0.13.0's notes. The app already records the last version whose notes were seen (`whatsNewSeen`). Now `build-app.sh` also copies every notes file into `Resources/ReleaseNotes/`, and after an update the window lists each version newer than the last one seen, up to the running one, newest first under its own heading, ten at most (`ReleaseNotesSelection`, limit chosen by the user), with a line pointing to All Release Notes when older ones were left out. Help → What's New, and an update of one version, show the running version as before. `###` subheadings in notes are now drawn as subheadings (they appeared as literal text). Existing installs: the first update to a version with this change shows everything since their recorded version. Tests: `ReleaseNotesSelectionTests`. The window with several versions has not been looked at on screen.
 
+Follow-up (December 24, 2026): updating from 0.16.11 to the first full 0.17 release would have listed five notes (0.17.1, 0.17.1 beta 1, 0.17.0 beta 1 and the never-released 0.16.12 and 0.16.12 beta 1), repeating the same features and repeating beta-only install advice. A full release's notes already cover its betas, so when the running version is a full release `ReleaseNotesSelection` now lists only full releases; a beta still lists the betas before it. Notes for versions that were never tagged (0.16.12, 0.16.12 beta 1) were removed. Scope: What's New after an update, in Nokcandu and Nokcanlaunch. Migration: none. Undo: revert the filter; the window then lists betas again. Test: `ReleaseNotesSelectionTests.testAFullReleaseLeavesOutBetaNotes`.
+
 ### No built Windows program in the repository
 
 November 14, 2026. `Resources/bonjour/nokcandu-bonjour-service.exe` (the stand-in for a game's Bonjour service) was kept as a built file, which a repository scanner flagged and which nobody could check against its source. It is now compiled at build time by `Resources/borderless/build.sh` with the pinned Zig, like the other Windows helpers. Verified: the old and new programs have the same type (PE32+, console), the same imported libraries and service functions, and each, registered as a service in a fresh Wine 11 environment (`sc create`, `net start`, `sc query`, `net stop`), started, reported RUNNING, stopped and reported STOPPED. Not tried: a Blizzard game with it. Also for the scanner: test helpers named `compile` renamed, and test scripts pass their shell text on standard input rather than with `bash -c`.
@@ -1421,7 +1423,7 @@ deleted layouts. The library also resolved two files with the same id by layout 
 could win; `scan()` now prefers `<id>.nokcandu-layout`, and `save`/`delete` remove other files carrying that id.
 Lesson: a cache keyed only by a stable identifier must also key on the content that a "replace" changes. Migration:
 none needed; existing duplicate files are cleaned up the next time that layout is saved, and nothing else on disk
-changes. Ships in 0.17.1 beta 1 (`release-notes/v0.17.1-beta.1.md`). Undo: install 0.17.0 beta 1. Status: unit tests pass; the reporter's confirmation is pending.
+changes. Ships in 0.17.1 beta 1 (`release-notes/v0.17.1-beta.1.md`) and 0.17.1. Undo: install 0.17.0 beta 1. Status: unit tests pass; the reporter's confirmation is pending.
 
 Follow-up (December 24, 2026): the `cross` panel arrangement drew the left and right controls side by side in one
 row, each half the column wide and centred, so their mappings were cut short ("D-…") and nothing lined up with the
@@ -1429,7 +1431,7 @@ controller. Every custom panel is now a list like the built-in pictures' D-pad a
 from the top, the controls' names lined up on the controller's side and the mappings beside them. `cross` still
 decides the clockwise order, so existing files load unchanged. Lesson: in a column whose width is set by the widest
 single row, never put two rows side by side. Scope: every custom layout with a `cross` group; built-in pictures are
-unchanged. Ships in 0.17.1 beta 2 (`release-notes/v0.17.1-beta.2.md`). Migration: none (nothing saved
+unchanged. Ships in 0.17.1 (`release-notes/v0.17.1.md`). Migration: none (nothing saved
 changes). Undo: install 0.17.1 beta 1. Status: 845 unit tests, the UI check
 and the mapping check pass (`custom-example-schematic-*.png` reviewed by eye); not yet checked in the running app
 with the 8BitDo layout.
@@ -1445,7 +1447,7 @@ region reads; place, outline, label and panel order stay with the region, becaus
 Labels are stored as typed (only blank means none), so a space can be typed between words. Layout files are user data:
 Save keeps the replaced file in `Layouts/Previous/`, which `scan()` does not read as a layout, and Restore Previous
 Version swaps it back. Scope: every custom layout; built-in pictures have no Edit Layout. Migration: none (nothing
-changes until a layout is saved). Ships in 0.17.1 beta 2. Undo: Restore Previous Version for one layout, or install
+changes until a layout is saved). Ships in 0.17.1. Undo: Restore Previous Version for one layout, or install
 0.17.1 beta 1 (edited files stay valid for it). Status: unit tests, the UI check and the mapping check pass, and the
 mapping check's Edit Layout picture was reviewed; not yet used in the running app with a controller.
 

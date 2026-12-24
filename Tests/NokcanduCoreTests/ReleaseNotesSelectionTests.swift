@@ -35,6 +35,13 @@ final class ReleaseNotesSelectionTests: XCTestCase {
     func testVersionsSortByNumberNotByText() {
         XCTAssertEqual(ReleaseNotesSelection.missed(available: ["0.9.9", "0.10.0", "0.9.10"], seen: "0.9.8", current: "0.10.0").versions, ["0.10.0", "0.9.10", "0.9.9"])
     }
+    func testAFullReleaseLeavesOutBetaNotes() {
+        let notes = ["0.16.11", "0.17.0-beta.1", "0.17.1-beta.1", "0.17.1"]
+        XCTAssertEqual(ReleaseNotesSelection.missed(available: notes, seen: "0.16.11", current: "0.17.1").versions, ["0.17.1"])
+        XCTAssertEqual(ReleaseNotesSelection.missed(available: notes, seen: "0.17.0-beta.1", current: "0.17.1").versions, ["0.17.1"])
+        XCTAssertEqual(ReleaseNotesSelection.missed(available: notes, seen: "0.16.11", current: "0.17.1-beta.1").versions,
+                       ["0.17.1-beta.1", "0.17.0-beta.1"], "a beta still lists the betas before it")
+    }
     func testFileNames() {
         XCTAssertEqual(ReleaseNotesSelection.version(fileName: "v0.13.1.md"), "0.13.1")
         XCTAssertNil(ReleaseNotesSelection.version(fileName: "README.md"))
