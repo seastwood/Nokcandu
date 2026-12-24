@@ -48,7 +48,7 @@
           "properties": {
             "dx": { "type": "number", "minimum": -1, "maximum": 1, "description": "Negative: left column. Positive: right column. 0 or absent: the side the control is on." },
             "dy": { "type": "number", "minimum": -1, "maximum": 1, "description": "Vertical offset of the panel's middle from the controls' middle, as a fraction of the image height (negative is up)." },
-            "arrangement": { "enum": ["list", "cross"], "description": "cross: the four D-pad directions (or four face buttons) drawn as a cross." },
+            "arrangement": { "enum": ["list", "cross"], "description": "cross: the four D-pad directions (or four face buttons) listed clockwise from the top. Panels are drawn as lists." },
             "order": { "type": "array", "items": { "$ref": "#/$defs/input" }, "description": "Order of the group's rows. Default: clockwise from the top for clusters, otherwise as listed." }
           },
           "additionalProperties": false

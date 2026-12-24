@@ -3,7 +3,7 @@ import Foundation
 extension ControllerLayout {
     /// The example layout shipped with Nokcandu (Settings › Controllers › Layouts › Add Example, and
     /// `docs/examples/example-controller.nokcandu-layout`): an original drawing of a generic controller with
-    /// every usual control, panel offsets, a D-pad drawn as a cross and a per-control label.
+    /// every usual control, panel offsets, a D-pad listed clockwise as a cross group and a per-control label.
     public static let example: ControllerLayout = {
         // The drawing's units: 800 × 520. Controls are given in those units here and stored as fractions.
         func c(_ input: String, _ x: Double, _ y: Double, _ w: Double, _ h: Double, shape: Shape? = nil, group: String? = nil,

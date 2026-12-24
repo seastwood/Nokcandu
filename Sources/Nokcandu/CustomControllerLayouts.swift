@@ -432,7 +432,9 @@ extension MappingSchematicView {
             let cross = g.arrangement == .cross
             var members = g.members
             if cross {
-                // Top, right, bottom, left: the cross's places.
+                // Clockwise from the top, as the built-in pictures list the D-pad and face buttons. The panel is a
+                // list like every other (its controls' names lined up on the controller's side): drawn as a cross,
+                // the left and right controls shared one row and cut their mappings short.
                 let rects = members.compactMap { custom.layout.control($0)?.rect }
                 let cx = rects.map(\.midX).reduce(0, +) / 4, cy = rects.map(\.midY).reduce(0, +) / 4
                 func angle(_ t: ControllerLayout.Target) -> Double {
@@ -468,40 +470,9 @@ extension MappingSchematicView {
             let dx = g.panel?.dx ?? 0
             out.append(Group(id: keys.count == 1 ? keys[0] : g.id, members: keys, own: Set(keys), rows: rows,
                              side: dx < -0.001 ? .left : dx > 0.001 ? .right : nil,
-                             cross: cross && rows.count == 4, preferredDY: g.panel?.dy.map { CGFloat($0) }))
+                             preferredDY: g.panel?.dy.map { CGFloat($0) }))
         }
         return out
-    }
-
-    /// A cross panel: the top control, the left and right ones side by side, then the bottom one.
-    @ViewBuilder func crossRows(_ g: Group, left: Bool) -> some View {
-        crossCell(g.rows[0])
-        HStack(spacing: 2) { crossCell(g.rows[3]); crossCell(g.rows[1]) }
-        crossCell(g.rows[2])
-    }
-
-    func crossCell(_ r: Row) -> some View {
-        let on = r.part == selection
-        let tint = picture.tint
-        return Button { selection = r.part } label: {
-            HStack(spacing: 3) {
-                Text(r.name).font(.system(size: 9, weight: .semibold)).lineLimit(1).fixedSize()
-                    .padding(.horizontal, 3).frame(minWidth: 16, minHeight: 13)
-                    .background(RoundedRectangle(cornerRadius: 3).fill(on ? tint.opacity(0.35) : Color.primary.opacity(0.08)))
-                    .overlay(alignment: .topTrailing) {
-                        if r.changed { Circle().fill(tint).overlay(Circle().stroke(tint.layerEdge, lineWidth: 1)).frame(width: 5, height: 5).offset(x: 2, y: -2) }
-                    }
-                rowText(r, left: false)
-            }
-            .padding(.horizontal, 3)
-            .frame(maxWidth: .infinity)
-            .frame(height: Self.rowHeight)
-            .background(RoundedRectangle(cornerRadius: 3).fill(on ? tint.opacity(0.12) : .clear))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .help(r.text.map { "\(r.name): \($0)" } ?? r.name)
-        .accessibilityLabel(r.name + ": " + (r.text ?? "not set"))
     }
 }
 

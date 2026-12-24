@@ -1423,6 +1423,17 @@ Lesson: a cache keyed only by a stable identifier must also key on the content t
 none needed; existing duplicate files are cleaned up the next time that layout is saved, and nothing else on disk
 changes. Ships in 0.17.1 beta 1 (`release-notes/v0.17.1-beta.1.md`). Undo: install 0.17.0 beta 1. Status: unit tests pass; the reporter's confirmation is pending.
 
+Follow-up (December 24, 2026): the `cross` panel arrangement drew the left and right controls side by side in one
+row, each half the column wide and centred, so their mappings were cut short ("D-…") and nothing lined up with the
+controller. Every custom panel is now a list like the built-in pictures' D-pad and face-button panels: clockwise
+from the top, the controls' names lined up on the controller's side and the mappings beside them. `cross` still
+decides the clockwise order, so existing files load unchanged. Lesson: in a column whose width is set by the widest
+single row, never put two rows side by side. Scope: every custom layout with a `cross` group; built-in pictures are
+unchanged. Ships in 0.17.1 beta 2 (`release-notes/v0.17.1-beta.2.md`). Migration: none (nothing saved
+changes). Undo: install 0.17.1 beta 1. Status: 845 unit tests, the UI check
+and the mapping check pass (`custom-example-schematic-*.png` reviewed by eye); not yet checked in the running app
+with the 8BitDo layout.
+
 
 ### Release gate refuses untracked source files
 

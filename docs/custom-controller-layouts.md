@@ -104,7 +104,7 @@ controller has fewer or more.
 | --- | --- |
 | `dx` | Negative: the left column. Positive: the right column. 0 or missing: the side the controls are on (controls in the middle alternate). Values are kept within −1…1. |
 | `dy` | Moves the panel's middle up (negative) or down (positive) from the controls' middle, as a fraction of the image's height. |
-| `arrangement` | `list` (default) or `cross`: the four D-pad directions, or the four face buttons, drawn as a cross (top; left and right side by side; bottom). |
+| `arrangement` | `list` (default) or `cross`: the four D-pad directions, or the four face buttons, listed clockwise from the top (top, right, bottom, left). Since 0.17.1 beta 2 every panel is drawn as a list with the controls' names lined up on the controller's side, as on the built-in pictures; earlier versions drew `cross` as a cross, which shared one row between left and right and cut their mappings short. Files using `cross` need no change. |
 | `order` | The group's rows in this order, as input names. The default is clockwise from the top for clusters, otherwise the order listed. |
 
 The schematic view keeps its guarantees whatever the offsets: panels stay inside the picture, never overlap a control
@@ -206,6 +206,11 @@ regions in both views. To fix a position, edit the numbers and use **Replace…*
   name could win over the saved file, because duplicates were resolved by layout name. Both are fixed in the shared
   store and library, so Import, Replace… and dropping on the editor all benefit. `testAReplacedImageIsDecodedAgain`
   and `testReplacingKeepsOnlyTheRevisedFile` cover them. The fix ships in 0.17.1 beta 1. Not yet confirmed by the reporter or by eye in the running app.
+- December 24, 2026: a `cross` group was drawn as a cross whose left and right cells shared one row, so their
+  mappings were cut short ("D-…"). Every panel is now a list (clockwise from the top for `cross`, names on the
+  controller's side), as on the built-in pictures; the files are unchanged. Ships in 0.17.1 beta 2. The unit tests,
+  the UI check and the mapping check pass, and `custom-example-schematic-*.png` were reviewed; not yet seen in the
+  running app with the 8BitDo layout.
 - Not yet checked: a layout made by an AI agent from a real photo, dragging a file onto the editor in a running app,
   the Settings section and menus by eye, and Dark Mode over a photo.
 

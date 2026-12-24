@@ -259,8 +259,6 @@ struct MappingSchematicView: View {
         var own: Set<String>
         var rows: [Row]
         var side: MappingSchematic.Side?
-        /// A custom layout's panel drawn as a cross (rows: top, right, bottom, left), three rows tall.
-        var cross = false
         /// A custom layout's panel offset: how far below its controls (− above) the label should be, as a fraction
         /// of the picture's height.
         var preferredDY: CGFloat? = nil
@@ -268,7 +266,7 @@ struct MappingSchematicView: View {
 
     static let rowHeight: CGFloat = 17
     static let padding: CGFloat = 3
-    static func height(_ g: Group) -> CGFloat { CGFloat(g.cross ? 3 : g.rows.count) * rowHeight + 2 * padding }
+    static func height(_ g: Group) -> CGFloat { CGFloat(g.rows.count) * rowHeight + 2 * padding }
 
     /// Everything the view draws, worked out for one width.
     struct Plan {
@@ -334,9 +332,6 @@ struct MappingSchematicView: View {
         let tint = picture.tint
         let selected = g.rows.contains { $0.part == selection }
         VStack(spacing: 0) {
-            if g.cross && g.rows.count == 4 {
-                crossRows(g, left: left)
-            } else {
             ForEach(g.rows) { r in
                 let on = r.part == selection
                 Button { selection = r.part } label: {
@@ -358,7 +353,6 @@ struct MappingSchematicView: View {
                 .buttonStyle(.plain)
                 .help(r.text.map { "\(r.name): \($0)" } ?? r.name)
                 .accessibilityLabel(r.name + ": " + (r.text ?? "not set"))
-            }
             }
         }
         .padding(.vertical, Self.padding)
@@ -420,7 +414,6 @@ struct MappingSchematicView: View {
         out[near].members += groups[b].members
         out[near].own.formUnion(groups[b].own.union(groups[b].members))
         out[near].rows += groups[b].rows
-        out[near].cross = false
         out.remove(at: b)
         return out
     }
@@ -478,7 +471,6 @@ struct MappingSchematicView: View {
     /// The most rows a group can have, whatever the layer maps: the PlayStation touchpad with its click and all
     /// four zones' touch and click.
     static func tallestRows(_ g: Group, _ picture: ControllerPicture) -> Int {
-        if g.cross { return 3 }
         // The touchpad's zone rows at their most (eight), whatever the layer maps, besides the group's other rows
         // (a custom layout's group can hold other controls with it).
         guard g.members.contains(SchematicID.touchpad), picture.psLayout || picture.custom != nil else { return g.rows.count }

@@ -284,7 +284,7 @@ public struct ControllerLayout: Codable, Hashable, Sendable, Identifiable {
             let targets = Set(members.compactMap { Target(name: $0.input) })
             let dpad: Set<Target> = [.input(.up), .input(.down), .input(.left), .input(.right)]
             let face: Set<Target> = [.input(.a), .input(.b), .input(.x), .input(.y)]
-            if targets != dpad && targets != face { warnings.append("Group “\(g)”: a cross needs the four D-pad directions or the four face buttons; drawing a list.") }
+            if targets != dpad && targets != face { warnings.append("Group “\(g)”: a cross needs the four D-pad directions or the four face buttons; listing them in the order given.") }
         }
         var layout = ControllerLayout(id: id, name: name, buttonStyle: style, controllers: controllers, controls: controls, image: image, aspect: aspect)
         layout.version = currentVersion
