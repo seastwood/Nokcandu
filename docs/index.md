@@ -62,6 +62,7 @@ Investigations into running Windows games (Wine, game stores, launchers, game fi
 
 | Date | Investigation | Summary |
 | --- | --- | --- |
+| 2026-12-23 | [Release run dropped before it started](investigations/release-runner-not-acquired-2026-12-23.md) | No free `xcode-27` runner within GitHub's wait; evidence, automatic re-run of such runs, alternatives ruled out |
 | 2026-12-23 | [Windows games split into Nokcanlaunch](investigations/windows-games-split-2026-12-23.md) | What was removed, what stays (the launcher connection), migration of settings and saved data, verification and open follow-ups |
 | 2026-12-18 | [One controller typing another's profile; Use on the Mac](investigations/controller-profile-crossover-2026-12-18.md) | GitHub issue 22: unknown and taken-copy controller input kept out of player 1's profile, kind/elimination matching, per-controller Use on the Mac |
 | 2026-11-19 | [Moonlight PC 6.2.0 review](investigations/moonlight-qt-6.2.0-review-2026-11-19.md) | Upstream core loss-recovery fixes, extended keys, HDR metadata, full-range default, DualSense adaptive triggers, client ID, ⌃⌥⇧K, what was left out and why |
