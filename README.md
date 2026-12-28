@@ -35,8 +35,8 @@
     <td align="center"><em>Steam Controller 2026 profile</em></td>
   </tr>
   <tr>
-    <td width="50%"><a href="screenshot DS4 profile"><img width="100%" height="980" src="https://github.com/user-attachments/assets/f944cd04-9f07-47cd-9a0f-61229d4d36eb" alt="image"></a></td>
-    <td colspan="2"><a href="docs/gallery/streams.png"><img width="100%" src="docs/gallery/streams.png" alt="A stream profile while streaming: app, picture, codec, frame pacing and statistics settings"></a></td>
+    <td width="50%"><a href="screenshot DS4 profile"><img width="100%" src="https://github.com/user-attachments/assets/f944cd04-9f07-47cd-9a0f-61229d4d36eb" alt="image"></a></td>
+    <td width="50%"><a href="docs/gallery/streams.png"><img width="100%" src="docs/gallery/streams.png" alt="A stream profile while streaming: app, picture, codec, frame pacing and statistics settings"></a></td>
   </tr>
   <tr>
     <td align="center"><em>DS4 profile</em></td>
