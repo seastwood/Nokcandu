@@ -26,7 +26,8 @@ size comes from the width alone (fallback search only when no clean drawing fits
 in the layer tools; per-control routing is at the top of the control's settings. The page's actions moved into the
 editor's header with three sizes (`ControllerProfileEditor.PageHeader`); Labels, Show and Builds On fold into a menu
 when narrow. Scroll content is narrower than the pane by the scroll bar's room and left-aligned; the scroll bar
-starts below the header's shadow.
+starts below the header's shadow. (Superseded on December 30, 2026: the schematic's minimum is 700 pt; see
+"the schematic keeps a 700 pt picture" below.)
 Unsuccessful comparison: controls fully proportional to the body (scale = body / 420 up to 1.32) failed the mapping
 check (Nintendo compact at 524 pt: no room for Y's caption), because captions keep a fixed readable size.
 Evidence: `build-app.sh --test`: 1,241 tests, UI check and mapping check pass. The mapping check now fails if the
@@ -1514,3 +1515,14 @@ list), so no view or service can end up with Remapping hidden. Scope: every inst
 choices are not rewritten. Verified: full unit suite (866, 1 skipped) including a test that a saved list without
 `profiles` still reads as Remapping on. Not yet tried in the installed app. Details and Undo:
 [Optional features](optional-features.md#behavior-and-preservation).
+
+## Profile editor: the schematic keeps a 700 pt picture when the settings float (December 30, 2026)
+
+The schematic draws cleanly only from 564 pt (mapping check at 400–540 pt: lines to the middle buttons find no clear
+way across a small controller body; PlayStation's Guide line fails first, at 540 pt). The picture pane's minimum
+under floating settings was 540 pt for both views, so the schematic, now the default, was drawn at 522 pt in common
+window sizes. The minimum is now per view: 700 pt for the schematic, 540 pt for the compact picture. Below a 564 pt
+drawing (an editor narrower than about 600 pt) the compact picture is shown without changing the saved choice. The
+mapping check covers 564 and 682 pt. A routing change for 540 pt was not attempted: it would not be reached. Scope:
+every installation; nothing saved is rewritten. Verified: unit suite (866, 1 skipped), UI check and mapping check
+pass. Details and Undo: [Controller mapping views](controller-mapping-views.md).

@@ -221,8 +221,16 @@ struct ControllerProfileEditor: View {
     }
     /// The narrowest picture pane the settings dock beside. With less room they float over the picture instead
     /// (same width, same place, with a shadow), and the picture keeps this width underneath rather than shrinking:
-    /// the change is continuous, nothing jumps.
-    static let pictureMinimum: CGFloat = 540
+    /// the change is continuous, nothing jumps. The schematic keeps a wider pane than the compact picture, so its
+    /// controller stays large enough for its lines to route (the floating panel may cover its right-hand labels).
+    static let compactPictureMinimum: CGFloat = 540, schematicPictureMinimum: CGFloat = 700
+    static func pictureMinimum(schematic: Bool) -> CGFloat { schematic ? schematicPictureMinimum : compactPictureMinimum }
+    /// The narrowest the schematic is drawn (the first of `MappingCheck.schematicWidths`). Narrower, only possible in
+    /// an editor too narrow for even `schematicPictureMinimum`, the compact picture is shown instead; the saved
+    /// view choice is unchanged.
+    static let narrowestSchematic: CGFloat = 564
+    /// Whether the schematic is the chosen picture (Edit Layout always shows the compact one).
+    var schematicChosen: Bool { pictureStyle == ControllerPictureStyle.schematic.rawValue && !editingLayout }
     /// The picture pane's trailing inset, clear of its scroll bar.
     static let scrollInset: CGFloat = 18
     /// Widest the compact picture is drawn (its controls grow with it up to `ControllerPicture.maxScale`); beyond
@@ -231,12 +239,12 @@ struct ControllerProfileEditor: View {
     static let widestCompact: CGFloat = 600, widestSchematic: CGFloat = 1100
     /// Where the picture pane and the settings go in an editor `total` wide: the pane's width, the settings' width
     /// (0 when hidden) and whether they float over the picture.
-    static func panes(total: CGFloat, settings shown: Bool, saved: Double) -> (picture: CGFloat, settings: CGFloat, floating: Bool) {
+    static func panes(total: CGFloat, settings shown: Bool, saved: Double, minimum: CGFloat = compactPictureMinimum) -> (picture: CGFloat, settings: CGFloat, floating: Bool) {
         guard shown else { return (total, 0, false) }
         let w = settingsWidth(total, saved: saved)
         let room = total - w - 1
-        if room >= pictureMinimum { return (room, w, false) }
-        return (min(total, pictureMinimum), w, true)
+        if room >= minimum { return (room, w, false) }
+        return (min(total, minimum), w, true)
     }
 
     /// The picture's selection, opening the settings when a control or mapping is clicked (and they were hidden).
@@ -367,7 +375,7 @@ struct ControllerProfileEditor: View {
                     }
                 }
                 // Edit Layout shows the regions as they are, in the compact view (each named by its control).
-                let schematic = pictureStyle == ControllerPictureStyle.schematic.rawValue && !editingLayout
+                let schematic = schematicChosen && width >= Self.narrowestSchematic
                 let custom = layoutDraft.map { layoutStore.loadedDraft($0) } ?? layoutStore.loaded(layoutID)
                 let layoutFamily = custom.map { $0.layout.buttonStyle?.family }
                 let picture = editingLayout
@@ -552,7 +560,8 @@ struct ControllerProfileEditor: View {
             // two continuously; hiding or showing the panel slides it and lets the picture grow into the space.
             GeometryReader { geo in
                 let total = geo.size.width
-                let layout = Self.panes(total: total, settings: settingsShown, saved: savedInspectorWidth)
+                let minimum = Self.pictureMinimum(schematic: schematicChosen)
+                let layout = Self.panes(total: total, settings: settingsShown, saved: savedInspectorWidth, minimum: minimum)
                 ZStack(alignment: .topLeading) {
                     picturePane(width: layout.picture)
                     if settingsShown {
@@ -562,8 +571,12 @@ struct ControllerProfileEditor: View {
                     }
                 }
                 .frame(width: total, height: geo.size.height, alignment: .topLeading)
-                .onChange(of: Self.settingsWidth(total, saved: savedInspectorWidth) + Self.pictureMinimum + 1 > total, initial: true) { _, tooNarrow in
-                    settingsFloating = tooNarrow
+                .onChange(of: Self.settingsWidth(total, saved: savedInspectorWidth) + minimum + 1 > total, initial: true) { _, floating in
+                    settingsFloating = floating
+                }
+                // Too narrow for the settings beside even the compact picture (whatever the view, so changing the
+                // view never hides or shows them).
+                .onChange(of: Self.settingsWidth(total, saved: savedInspectorWidth) + Self.compactPictureMinimum + 1 > total, initial: true) { _, tooNarrow in
                     // Opened in a window too narrow for both: start with the picture alone (the remembered choice
                     // is kept); a click on a control slides the settings out.
                     if !laidOut {

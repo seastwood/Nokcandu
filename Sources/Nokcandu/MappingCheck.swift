@@ -17,9 +17,12 @@ enum MappingCheck {
     /// Xbox (nil), Nintendo, PlayStation, Steam Controller (2015) and (2026).
     static let families: [Controllers.Family?] = [nil, .nintendo, .playstation, .valve, .steam2026]
     /// The editor's picture: compact from 420 to its widest (ControllerProfileEditor.widestCompact), the schematic
-    /// from the stacked editor at the window's narrowest (564) to its widest (widestSchematic).
+    /// from its narrowest (narrowestSchematic; narrower, the editor shows the compact picture) through its width
+    /// under floating settings (schematicPictureMinimum less the scroll bar's room) to its widest (widestSchematic).
     static let compactWidths: [CGFloat] = [420, 470, 524, 560, ControllerProfileEditor.widestCompact]
-    static let schematicWidths: [CGFloat] = [564, 640, 740, 824, 960, ControllerProfileEditor.widestSchematic]
+    static let schematicWidths: [CGFloat] = [ControllerProfileEditor.narrowestSchematic, 640,
+                                             ControllerProfileEditor.schematicPictureMinimum - ControllerProfileEditor.scrollInset,
+                                             740, 824, 960, ControllerProfileEditor.widestSchematic]
 
     /// Long and short mappings mixed, modifier combinations among them, so the labels are tested at their widest.
     static let samples = ["L⌘+L⌥+E", "Space", "L⌃+L⇧+Esc", "LMB", "Gyro + LT", "R⌘+Tab", "Layer 2", "↑", "Reload", "—",

@@ -14,14 +14,24 @@ Schematic) is kept, so no existing user is switched. A fresh install, and an upd
 the choice, opens in Schematic. The mapping check's whole-editor captures use the stored value, so they follow the
 new default unless the launch argument is given.
 
-**Known, not fixed (found December 30, 2026).** When the settings float over the picture, the picture pane is 540 pt,
-which the mapping check does not test for the schematic (its widths start at 564 pt). Adding 540 pt to
-`MappingCheck.schematicWidths` fails the check: the PlayStation schematic's Guide line runs across other controls and
-meets the stick's line (`guide: no clear way across the controller; guide: line runs over another control; guide: line
-meets stick1's line`). The default change makes this the first view in an editor narrower than about 920 to 1,020 pt
-with the settings open (the settings are 380 to 480 pt wide). The fix is in the schematic routing (`MappingSchematic`) or a narrow-width fallback, and needs a decision:
-it is not part of the default change. Until then, the view can be switched to Compact with the toolbar's picture/list
-toggle. The check's width list was reverted to 564 pt so the build passes.
+**Narrow editor: the schematic keeps a 700 pt picture (resolved December 30, 2026).** The schematic draws cleanly
+only from 564 pt: below that, the controller body is too small for the lines to the middle buttons to find a clear
+way across it (at 540 pt the PlayStation Guide line ran over other controls and met the right stick's line; at 522 pt
+Xbox and Nintendo failed too; measured with the mapping check at 400–540 pt). Until this change the picture pane kept
+540 pt under floating settings, so the schematic was drawn at 522 pt in any editor narrower than about 920–1,020 pt
+with the settings open. Now the pane's minimum depends on the view (`ControllerProfileEditor.pictureMinimum`):
+**700 pt for the schematic** (`schematicPictureMinimum`), 540 pt for the compact picture and Edit Layout. The
+settings therefore start floating sooner, and while they float they may cover the schematic's right-hand labels;
+closing them (×, Esc or a click beside the controller) shows the whole picture. An editor opening too narrow
+for the settings beside even the compact picture still starts with the picture alone, as before; the wider
+schematic minimum doesn't hide them, so the default 1,100 pt Controller Profile window still opens with the settings
+showing (floating). Only in an editor too narrow even for
+that, when the schematic would be drawn below `narrowestSchematic` (564 pt), is the compact picture shown instead; the
+saved view choice is not changed and the schematic returns when the editor is wider. The mapping check now tests the
+schematic at its width under floating settings (682 pt, the pane less the scroll bar's room) as well as at 564 pt.
+Rerouting the PlayStation Guide line at 540 pt was considered and not needed, since the schematic is no longer drawn
+that narrow. Scope: every profile and controller; no settings or profiles are rewritten. Undo: set
+`schematicPictureMinimum` back to 540 and remove the `narrowestSchematic` fallback in `ControllerProfileEditor`.
 
 In both, clicking a control *or its mapping* selects it, and its settings open in the editor's settings panel
 exactly as before. Neither view replaces the settings.
@@ -29,8 +39,9 @@ exactly as before. Neither view replaces the settings.
 **One settings panel, docked or floating** (December 18, 2026). The **Mapping Settings** panel sits at the editor's
 right edge, 34% of the editor's width (380–480 pt) until its edge is dragged (340–720 pt, saved as
 `mappingInspectorWidth`; double-click for the automatic width). While the picture pane beside it keeps at least
-`pictureMinimum` (540 pt), it is docked, with a divider between them. With less room it floats over the picture in
-the same place at the same width, with a shadow, and the picture keeps its 540 pt underneath instead of shrinking.
+`pictureMinimum` (540 pt; 700 pt for the schematic since December 30, see above), it is docked, with a divider
+between them. With less room it floats over the picture in the same place at the same width, with a shadow, and the
+picture keeps that minimum width underneath instead of shrinking.
 Resizing the window moves between the two continuously; nothing jumps or reflows. ×, ⌥⌘I or the toolbar's sidebar
 button hide it (Esc and a click on the picture's empty space or the controller's body too, while it floats), and
 clicking a control or mapping brings it back (`mappingInspectorHidden`, remembered). An editor that opens too narrow
@@ -147,10 +158,11 @@ label.
 - `swift test --filter MappingViewTests`: labels, caption fitting (no overlap; left out rather than drawn over
   something), schematic rules and mirror symmetry.
 - `Nokcandu --mapping-check <folder>` (run by `build-app.sh --test`, pictures in `build/mapping-check`): draws
-  compact (420, 470, 524, 560 and 600 pt) and schematic (564, 640, 740, 824, 960 and 1,100 pt) pictures for Xbox, Nintendo, PlayStation
+  compact (420, 470, 524, 560 and 600 pt) and schematic (564, 640, 682, 740, 824, 960 and 1,100 pt; 682 pt is its width under floating settings) pictures for Xbox, Nintendo, PlayStation
   and both Steam Controllers with long mappings on every control, and fails the build if a schematic breaks a rule
   or a compact caption is left out at 524 pt. It also draws the whole editor at 1280, 860 and 1600 pt, at 1280 × 560 pt so the picture scrolls (run with `-AppleShowScrollBars Always` to see an always-shown scroll bar), and at 760 and 520 pt with the settings floating; it fails if the schematic's controller or canvas moves or changes size between layers at any width (long mappings, short ones, none, and every touch zone mapped);
-  add `-controllerPictureStyle schematic` (a launch argument, nothing is saved) to see the schematic there.
+  add `-controllerPictureStyle schematic` (a launch argument, nothing is saved) to see the schematic there (at
+  520 pt the editor is too narrow for it and shows the compact picture; see "Narrow editor" above).
 - Verified on a test Mac (December 17, 2026): every check passes, and the pictures were reviewed for every family.
 - December 18, 2026 (layout rework above): `build-app.sh --test` passes (1,241 tests, UI check, mapping check with
   the new layer-stability rule), and the editor renders at 1280, 860, 760, 520 and 1280 × 560 pt were reviewed,
