@@ -321,8 +321,6 @@ extension ControllerProfileEditor {
                     } else { rumbleNote = nil; PadFeedback.shared.rumble(GCController.controllers(), strength: strength, seconds: length) }
                 }
             }
-            Toggle("Show a note when the layer changes", isOn: Binding(get: { profile.showLayerNote ?? PadProfiles.top(profile, all: everything, \.showLayerNote) ?? true }, set: { profile.showLayerNote = $0 }))
-                .help("The layer's name on screen, in the layer's colour, as it switches. Off hides it for this profile only; the controller's light still changes. Controller Settings chooses where notes appear.")
             // The original Steam Controller has no coloured light.
             ForEach(inputSource == .steamUSB ? [] : Array(profile.layers.indices), id: \.self) { l in
                 LabeledContent(l == 0 ? "Light: Base" : "Light: \(profile.layers[l].name)") {
@@ -343,8 +341,19 @@ extension ControllerProfileEditor {
             Text(inputSource == .steamUSB && family == .steam2026
                  ? "The Steam Controller (2026) rumbles through the motors in its grips and taps its trackpads, while this profile is reading it. Give a button “Rumble” to buzz on purpose."
                  : inputSource == .steamUSB
-                 ? "The Steam Controller rumbles through its trackpads, while this profile is reading it. Give a button “Rumble” to buzz on purpose. The on-screen note (Settings) shows layer changes too."
-                 : "The light is on DualSense and DualShock 4 controllers; rumble on controllers macOS can rumble (give a button “Rumble” to buzz on purpose). Games' own vibration reaches the controller as usual. The on-screen note (Settings) shows layer changes too.")
+                 ? "The Steam Controller rumbles through its trackpads, while this profile is reading it. Give a button “Rumble” to buzz on purpose."
+                 : "The light is on DualSense and DualShock 4 controllers; rumble on controllers macOS can rumble (give a button “Rumble” to buzz on purpose). Games' own vibration reaches the controller as usual.")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+        Section {
+            Toggle("Show a note when the layer changes", isOn: Binding(get: { profile.showLayerNote ?? PadProfiles.top(profile, all: everything, \.showLayerNote) ?? true }, set: { profile.showLayerNote = $0 }))
+                .help("The layer's name on screen, in the layer's colour, as it switches. Off hides it for this profile only; the controller's light still changes.")
+            Toggle("Show a note when the gyro turns on or off", isOn: Binding(get: { profile.showGyroNote ?? PadProfiles.top(profile, all: everything, \.showGyroNote) ?? true }, set: { profile.showGyroNote = $0 }))
+                .help("\"Gyro on\" or \"Gyro off\" on screen as it switches. Off hides it for this profile only; pressing a gyro button still gets its reply.")
+        } header: {
+            InspectorTitle(title: "On-Screen Notes", subtitle: nil, symbol: "text.bubble")
+        } footer: {
+            Text("Choose which notes this profile shows. Where they appear is set in Controller Settings. The controller's light and rumble are separate.")
                 .font(.caption).foregroundStyle(.secondary)
         }
     }

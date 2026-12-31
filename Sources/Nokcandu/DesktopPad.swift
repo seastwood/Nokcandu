@@ -476,6 +476,7 @@ final class DesktopPad: ObservableObject {
         layerColors = layerNames.enumerated().map { i, n in settings[i == 0 ? "base" : n.lowercased()]?.color }
         rumble = chosen.flatMap { PadProfiles.top($0, all: all, \.rumbleOnLayer) } ?? false
         layerNote = chosen.flatMap { PadProfiles.top($0, all: all, \.showLayerNote) } ?? true
+        gyroNote = chosen.flatMap { PadProfiles.top($0, all: all, \.showGyroNote) } ?? true
         gyroRumble = chosen.flatMap { PadProfiles.top($0, all: all, \.rumbleOnGyro) } ?? false
         gameRumbleSetting = chosen.flatMap { PadProfiles.top($0, all: all, \.gameRumble) }
         layerRumble = (chosen.flatMap { PadProfiles.top($0, all: all, \.layerRumbleStrength) } ?? PadProfiles.Profile.defaultLayerRumble.strength,
@@ -552,6 +553,7 @@ final class DesktopPad: ObservableObject {
     private(set) var layerColors: [String?] = []
     /// The profile's "Show a note when the layer changes" (Settings can still turn every note off).
     private var layerNote = true
+    private var gyroNote = true
     private var rumble = false
     private var menus: [PadProfiles.RadialMenu] = []
     /// The routines the running profile's buttons start, as the engine numbers them.
@@ -617,7 +619,7 @@ final class DesktopPad: ObservableObject {
                                    tint: LayerLightColour.marker(layer: layer, colours: layerColors, palette: ControllerProfileEditor.layerPalette))
             }
         } else if gyro != shownGyro, gyro >= 0, shownGyro >= 0 {
-            PadHUD.shared.gyroChanged(gyro == 1)
+            if gyroNote { PadHUD.shared.gyroChanged(gyro == 1) }
             // Felt, so it's known without looking: one pulse on, two off.
             if gyroRumble { pulses(gyro == 1 ? 1 : 2) }
         }

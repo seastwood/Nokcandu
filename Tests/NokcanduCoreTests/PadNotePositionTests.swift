@@ -95,4 +95,15 @@ final class PadNotePositionTests: XCTestCase {
         let back = try JSONDecoder().decode(PadProfiles.Profile.self, from: JSONEncoder().encode(under))
         XCTAssertEqual(back.showLayerNote, false)
     }
+
+    func testShowGyroNoteIsInheritedSavedAndIndependent() throws {
+        var under = PadProfiles.Profile(name: "Under")
+        under.showGyroNote = false
+        let over = PadProfiles.Profile(name: "Over", buildsOn: [under.id])
+        XCTAssertEqual(PadProfiles.top(over, all: [under, over], \.showGyroNote), false)
+        XCTAssertNil(PadProfiles.top(over, all: [under, over], \.showLayerNote))
+        XCTAssertNil(PadProfiles.top(PadProfiles.Profile(name: "Plain"), all: [], \.showGyroNote))
+        let back = try JSONDecoder().decode(PadProfiles.Profile.self, from: JSONEncoder().encode(under))
+        XCTAssertEqual(back.showGyroNote, false)
+    }
 }
