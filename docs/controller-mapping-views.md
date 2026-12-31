@@ -4,9 +4,24 @@ The controller picture in the profile editor has two views, chosen with the pict
 in the editor's toolbar (saved for every profile as `controllerPictureStyle`). GitHub issue 20 asked for the
 second one.
 
-- **Compact** (the default and the previous view): each mapping written right beside its control.
-- **Schematic**: the controller with every mapping in a column on either side, each joined to its control by a
-  line, in the style of a wiring diagram.
+- **Schematic** (the default from December 30, 2026): the controller with every mapping in a column on either side,
+  each joined to its control by a line, in the style of a wiring diagram.
+- **Compact** (the previous default): each mapping written right beside its control.
+
+**Default view** (December 30, 2026). `ControllerProfileEditor.pictureStyle` now defaults to Schematic
+(`@AppStorage("controllerPictureStyle")`). Only an unset key takes the default: a choice already saved (Compact or
+Schematic) is kept, so no existing user is switched. A fresh install, and an update from a version that never saved
+the choice, opens in Schematic. The mapping check's whole-editor captures use the stored value, so they follow the
+new default unless the launch argument is given.
+
+**Known, not fixed (found December 30, 2026).** When the settings float over the picture, the picture pane is 540 pt,
+which the mapping check does not test for the schematic (its widths start at 564 pt). Adding 540 pt to
+`MappingCheck.schematicWidths` fails the check: the PlayStation schematic's Guide line runs across other controls and
+meets the stick's line (`guide: no clear way across the controller; guide: line runs over another control; guide: line
+meets stick1's line`). The default change makes this the first view in an editor narrower than about 920 to 1,020 pt
+with the settings open (the settings are 380 to 480 pt wide). The fix is in the schematic routing (`MappingSchematic`) or a narrow-width fallback, and needs a decision:
+it is not part of the default change. Until then, the view can be switched to Compact with the toolbar's picture/list
+toggle. The check's width list was reverted to 564 pt so the build passes.
 
 In both, clicking a control *or its mapping* selects it, and its settings open in the editor's settings panel
 exactly as before. Neither view replaces the settings.
@@ -255,8 +270,8 @@ reviewed by eye. Not yet checked in the running app with a controller.
 
 ## Fresh install, migration and Undo
 
-Nothing saved changes. The view defaults to Compact; existing profiles, hints and the Labels/Show choices are
-untouched. Undo: choose Compact again, or revert the change. Layer colour readability saves nothing: it only changes how colours are drawn in the editor, so
+Nothing saved changes. The view defaults to Compact (superseded December 30, 2026: now Schematic, see Default view
+above); existing profiles, hints and the Labels/Show choices are untouched. Undo: choose Compact again, or revert the change. Layer colour readability saves nothing: it only changes how colours are drawn in the editor, so
 reverting the change restores the old drawing. The layout
 preferences (`mappingInspectorWidth`, `mappingInspectorHidden`, `mappingTestFolded`, `mappingProfileSettingsShown`) start
 at their defaults on a fresh install and an update: automatic width, settings shown, test open, Input & Routing folded.

@@ -60,8 +60,8 @@ struct ControllerProfileEditor: View {
     @State var stickDirectionShown = 0
     /// What the picture writes beside each button (`PadProfiles.LabelMode`), for every profile.
     @AppStorage("pictureLabelMode") var pictureLabels = PadProfiles.LabelMode.hints.rawValue
-    /// Compact or schematic (`ControllerPictureStyle`), for every profile.
-    @AppStorage("controllerPictureStyle") var pictureStyle = ControllerPictureStyle.compact.rawValue
+    /// Compact or schematic (`ControllerPictureStyle`), for every profile. Schematic until a choice is saved.
+    @AppStorage("controllerPictureStyle") var pictureStyle = ControllerPictureStyle.schematic.rawValue
     @State var rumbleNote: String?
     /// The settings' column width as dragged (0: automatic, `inspectorWidth`), for every profile.
     @AppStorage("mappingInspectorWidth") var savedInspectorWidth = 0.0
