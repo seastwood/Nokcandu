@@ -1,12 +1,14 @@
 import SwiftUI
 import AppKit
 import NokcanduCore
+import NokcanduAddonKit
 
-/// Settings › Addons: the optional parts around the remapper (docs/plugin-architecture.md). Streams is still built into
-/// this version and is turned on or off here; the Windows games launcher is a separate companion app.
+/// Settings › Addons: the optional parts around the remapper (docs/plugin-architecture.md). Streams comes with the app
+/// as a bundle loaded only while it's on (`AddonLoader`) and is turned on or off here; the Windows games launcher is a separate companion app.
 struct AddonsSettings: View {
     @EnvironmentObject var model: AppModel
-    @ObservedObject private var streams = StreamsModel.shared
+    @ObservedObject private var addons = Addons.shared
+    @ObservedObject private var loader = AddonLoader.shared
     /// Looked up when the page opens and after Open/Get, so a launcher installed meanwhile shows up.
     @State private var launcherURL = AddonsSettings.findLauncher()
 
@@ -27,11 +29,15 @@ struct AddonsSettings: View {
                 }.toggleStyle(.switch)
                 Text("Turning Streams off removes its tab and menu and stops looking for PCs and consoles on the network. Paired PCs, PlayStation consoles and stream profiles are kept and come back when you turn it on again.")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                if streams.running != nil, !model.features.contains(.streams) {
+                if addons.runningStream != nil, !model.features.contains(.streams) {
                     Label("The current stream keeps running until you end it.", systemImage: "info.circle")
                         .font(.caption).foregroundStyle(.secondary)
                 }
-                Text("Streams is still part of the app in this version. A coming version installs it as a separate download only when it's turned on, so Nokcandu stays smaller for people who only remap.")
+                if model.features.contains(.streams), let problem = loader.streamsProblem {
+                    Label(problem, systemImage: "exclamationmark.triangle.fill")
+                        .font(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+                }
+                Text("Streams comes with the app but is only loaded while it's turned on. A coming version downloads it only when it's turned on, so Nokcandu stays smaller for people who only remap.")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             Section("Companion apps") {

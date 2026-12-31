@@ -1,11 +1,13 @@
 import SwiftUI
 import NokcanduCore
+import NokcanduAddonKit
 
 /// The menu bar menu: streams, controller profiles, routines and the way back to Nokcandu's window.
 struct MenuBarMenu: View {
     @EnvironmentObject var model: AppModel
+    @ObservedObject private var addons = Addons.shared
     var body: some View {
-        StreamMenuBarSection()
+        if let streams = addons.streams { streams.menuBarSection() }
         Divider()
         if model.remappingEnabled { DesktopPadMenu(); RoutinesMenu() }
         Divider()

@@ -2,9 +2,10 @@
 
 November 18, 2026; updated December 23, 2026 for 0.17 and December 30, 2026 for 0.17.3. Remapping is the core of
 Nokcandu and is always on: since 0.17.3 there is no switch to hide it. Streams is an optional addon, turned on or off in
-Settings › Addons (new in 0.17.3) or on the welcome screen. In 0.17.3 both are still visibility and service
-policies: Streams' code still ships inside the app. Making Streams a separately installed bundle is the next phase
-of [Addons, connectors and plugins](plugin-architecture.md); the statement in earlier revisions that features are
+Settings › Addons (new in 0.17.3) or on the welcome screen. Streams' code ships inside the app as the bundle
+`Contents/PlugIns/Streams.nokaddon`, loaded only while Streams is on (phase 1b of
+[Addons, connectors and plugins](plugin-architecture.md#phase-1b-as-built); turning it off stops it, and its code
+stays loaded until the app quits). Downloading it separately is the next phase; the statement in earlier revisions that features are
 "not downloadable plugins" describes 0.17.0–0.17.2 and is superseded by that plan.
 
 Until 0.16 there was a third feature, Games (Windows games through Wine). It moved to Nokcandu-Launcher in 0.17; see

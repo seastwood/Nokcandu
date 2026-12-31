@@ -55,7 +55,7 @@ public struct PadAdaptiveTrigger: Codable, Hashable, Sendable {
     }
 
     /// The effect to play.
-    public var effect: StreamAdaptiveTrigger {
+    public var effect: AdaptiveTriggerEffect {
         let s = Float(max(0.05, strength)), st = Float(start), f = Float(frequency)
         switch mode {
         case .off: return .off
@@ -86,7 +86,7 @@ private extension Float { var clamped01: Float { Swift.min(1, Swift.max(0, self)
 /// on a DualSense (adaptive triggers, light bar, rumble) and ignores the rest. Strict about what it accepts: a
 /// message larger than `maxSize`, or with more than `maxInstructions`, is ignored whole.
 public enum DSXMessage: Equatable {
-    case trigger(controller: Int, right: Bool, effect: StreamAdaptiveTrigger?, mode: Int)
+    case trigger(controller: Int, right: Bool, effect: AdaptiveTriggerEffect?, mode: Int)
     case light(controller: Int, r: UInt8, g: UInt8, b: UInt8)
     case rumble(controller: Int, light: Double, heavy: Double)
 
@@ -125,7 +125,7 @@ public enum DSXMessage: Equatable {
 
     /// A DSX trigger mode as the nearest effect the GameController framework can play; nil for one it can't
     /// (DSX's raw custom values), which leaves the trigger as it is.
-    public static func effect(mode: Int, _ v: [Int]) -> StreamAdaptiveTrigger? {
+    public static func effect(mode: Int, _ v: [Int]) -> AdaptiveTriggerEffect? {
         func a(_ i: Int, _ d: Int = 0) -> Int { i < v.count ? v[i] : d }
         func unit(_ x: Int, _ top: Int) -> Float { Float(min(max(0, x), top)) / Float(top) }
         guard let m = Mode(rawValue: mode) else { return nil }

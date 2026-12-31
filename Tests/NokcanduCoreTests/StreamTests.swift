@@ -2,6 +2,7 @@ import XCTest
 import CryptoKit
 import Network
 @testable import NokcanduCore
+@testable import NokcanduStreams
 import NokcanduStreamCore
 import NokcanduPadEngine
 
@@ -447,8 +448,8 @@ final class StreamAdaptiveTriggerTests: XCTestCase {
     private func payload(_ b: [UInt8]) -> [UInt8] { b + Array(repeating: 0, count: 10 - b.count) }
 
     func testOff() {
-        XCTAssertEqual(StreamAdaptiveTrigger.decode(type: 0x05, payload: payload([])), .off)
-        XCTAssertNil(StreamAdaptiveTrigger.decode(type: 0x05, payload: [0, 0]), "short payload")
+        XCTAssertEqual(AdaptiveTriggerEffect.decode(type: 0x05, payload: payload([])), .off)
+        XCTAssertNil(AdaptiveTriggerEffect.decode(type: 0x05, payload: [0, 0]), "short payload")
     }
 
     /// Feedback from zone 3 at strength 5: zones 3…9 active, each storing strength − 1 = 4 in 3 bits.
@@ -456,30 +457,30 @@ final class StreamAdaptiveTriggerTests: XCTestCase {
         var active = 0, force = 0
         for z in 3..<10 { active |= 1 << z; force |= 4 << (3 * z) }
         let p = payload([UInt8(active & 0xFF), UInt8(active >> 8), UInt8(force & 0xFF), UInt8((force >> 8) & 0xFF), UInt8((force >> 16) & 0xFF), UInt8((force >> 24) & 0xFF)])
-        XCTAssertEqual(StreamAdaptiveTrigger.decode(type: 0x21, payload: p), .feedback([0, 0, 0, 0.625, 0.625, 0.625, 0.625, 0.625, 0.625, 0.625]))
+        XCTAssertEqual(AdaptiveTriggerEffect.decode(type: 0x21, payload: p), .feedback([0, 0, 0, 0.625, 0.625, 0.625, 0.625, 0.625, 0.625, 0.625]))
     }
 
     /// Weapon from zone 2 to 6, strength 8 (stored 7).
     func testWeapon() {
         let zones = (1 << 2) | (1 << 6)
-        XCTAssertEqual(StreamAdaptiveTrigger.decode(type: 0x25, payload: payload([UInt8(zones), 0, 7])),
+        XCTAssertEqual(AdaptiveTriggerEffect.decode(type: 0x25, payload: payload([UInt8(zones), 0, 7])),
                        .weapon(start: 2.0 / 9, end: 6.0 / 9, strength: 1))
-        XCTAssertEqual(StreamAdaptiveTrigger.decode(type: 0x25, payload: payload([0x04, 0, 7])), .off, "a single zone isn't a range")
+        XCTAssertEqual(AdaptiveTriggerEffect.decode(type: 0x25, payload: payload([0x04, 0, 7])), .off, "a single zone isn't a range")
     }
 
     /// Vibration from zone 8, amplitude 1 (stored 0), 40 Hz in byte 8.
     func testVibration() {
         let active = (1 << 8) | (1 << 9)
         let p = payload([UInt8(active & 0xFF), UInt8(active >> 8), 0, 0, 0, 0, 0, 0, 40])
-        XCTAssertEqual(StreamAdaptiveTrigger.decode(type: 0x26, payload: p),
+        XCTAssertEqual(AdaptiveTriggerEffect.decode(type: 0x26, payload: p),
                        .vibration([0, 0, 0, 0, 0, 0, 0, 0, 0.125, 0.125], frequency: 40.0 / 255))
     }
 
     func testSimpleEffectsAndUnknown() {
-        XCTAssertEqual(StreamAdaptiveTrigger.decode(type: 0x01, payload: payload([51, 255])), .feedbackFrom(start: 0.2, strength: 1))
-        XCTAssertEqual(StreamAdaptiveTrigger.decode(type: 0x02, payload: payload([0, 255, 255])), .weapon(start: 0, end: 1, strength: 1))
-        XCTAssertEqual(StreamAdaptiveTrigger.decode(type: 0x06, payload: payload([255, 255, 0])), .vibrationFrom(start: 0, amplitude: 1, frequency: 1))
-        XCTAssertNil(StreamAdaptiveTrigger.decode(type: 0x23, payload: payload([1, 2, 3])), "galloping has no equivalent")
+        XCTAssertEqual(AdaptiveTriggerEffect.decode(type: 0x01, payload: payload([51, 255])), .feedbackFrom(start: 0.2, strength: 1))
+        XCTAssertEqual(AdaptiveTriggerEffect.decode(type: 0x02, payload: payload([0, 255, 255])), .weapon(start: 0, end: 1, strength: 1))
+        XCTAssertEqual(AdaptiveTriggerEffect.decode(type: 0x06, payload: payload([255, 255, 0])), .vibrationFrom(start: 0, amplitude: 1, frequency: 1))
+        XCTAssertNil(AdaptiveTriggerEffect.decode(type: 0x23, payload: payload([1, 2, 3])), "galloping has no equivalent")
     }
 }
 

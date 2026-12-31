@@ -1,9 +1,10 @@
 # Addons, connectors and plugins
 
-Written December 30, 2026. Status: **design, accepted as the direction; first step implemented in 0.17.3** (Streams
-off on fresh installations, Settings › Addons, the notice for existing users; see
-[Optional features](optional-features.md#streams-became-optional-0173)). Streams' code still ships inside the app;
-the bundle split (section 6) and the connectors (section 7) are not implemented yet. This document
+Written December 30, 2026. Status: **design, accepted as the direction; phases 1a and 1b implemented** (1a in
+0.17.3: Streams off on fresh installations, Settings › Addons, the notice for existing users; see
+[Optional features](optional-features.md#streams-became-optional-0173). 1b, after 0.17.2's code: Streams built as
+`Contents/PlugIns/Streams.nokaddon` and loaded only when turned on; see section 6). The download of the addon
+(phase 1c) and the connectors (section 7) are not implemented yet. This document
 settles the vocabulary, the boundaries and the repository layout for optional parts of Nokcandu. The work that
 makes Streams optional and builds the Tsuki connector follows it and should not re-decide these points. Where this
 document and [Optional features](optional-features.md) disagree ("not downloadable plugins"), this document
@@ -54,7 +55,7 @@ Nokcandu already has several integration points. None of them is called a plugin
 | Virtual controller for Mac games | Output | CoreHID `HIDVirtualDevice` (macOS 15+), needs Apple's `com.apple.developer.hid.virtual.device` entitlement; report formats in `NokcanduPadEngine/virtualpad.c` (Xbox, DualShock 4, Switch Pro) | `MacVirtualController.swift` |
 | DSU (cemuhook) server | Output (motion) | UDP, port 26760 | `DSUServer.swift` |
 | DSX bridge | Input (trigger effects from game mods) | JSON over UDP, 127.0.0.1:6969 | `PadAdaptiveTriggers.swift` |
-| Streams | Output, feedback | In-process | `Sources/Nokcandu/Streams`, `Sources/NokcanduCore/Streams` |
+| Streams | Output, feedback | An addon bundle loaded into the app when turned on (phase 1b) | `Sources/NokcanduStreams`, `Sources/NokcanduAddonKit` |
 | Pad engine | Core | Plain C, no system dependencies: `pe_button`/`pe_axis`/`pe_gyro`/`pe_touch`/`pe_dev_*` in, a `pe_sink` of callbacks out | `padengine.h` |
 
 The pad engine's C interface is already the natural shape of the boundary: inputs are button, axis, motion and touch
@@ -122,23 +123,71 @@ while the current files and sockets stay for game apps made by Nokcandu 0.16 and
 
 ### Shape
 
-- Streams becomes its own build product, a loadable bundle (`Streams.nokaddon`) containing `NokcanduStreamCore`,
-  `NokcanduMbedTLS`, `NokcanduOpus`, `NokcanduRemotePlay`, `Sources/NokcanduCore/Streams` and
-  `Sources/Nokcandu/Streams`. It stays in **this repository**.
+Implemented in phase 1b (verified in the build and the checks listed under "Phase 1b, as built" below).
+
+- Streams is its own build product, the dynamic library `NokcanduStreams` (target `Sources/NokcanduStreams`: `Core/`
+  was `Sources/NokcanduCore/Streams`, `App/` was `Sources/Nokcandu/Streams`), linking `NokcanduStreamCore`,
+  `NokcanduMbedTLS`, `NokcanduOpus` and `NokcanduRemotePlay`. `build-app.sh` wraps it as the bundle
+  `Contents/PlugIns/Streams.nokaddon` (executable `Streams`, principal class `NokcanduStreamsAddon`). It stays in
+  **this repository**.
 - The app and the addon both use the remapper's types. If each linked `NokcanduCore` statically, each would have its
   own copy of every singleton (for example `MacVirtualControllers.shared`), which breaks quietly. So
-  `NokcanduPadEngine` and `NokcanduCore` become dynamic libraries in `Contents/Frameworks`, shared by the app and the
-  addon.
-- The app defines a small `NokcanduAddon` protocol (start, stop, the tab or settings it contributes, the hooks it
-  needs from the remapper: controller takeover, overlay, notes, adaptive triggers). The addon's principal class
-  implements it. About a dozen app files refer to Streams today (`AppModel`, `NokcanduApp`, `DesktopPad`,
-  `ControllerOverlay`, `PadHUD`, `DualSenseEffects`, `FocusWhilePlaying`, `ControllerTakeover`,
-  `PlayStationLightbar`, `MenuBarMenu`, `UICheck` and others); each such call goes through that protocol instead.
-- `NokcanduCore` currently depends on `NokcanduStreamCore` (for `StreamClient` and `StreamHDRMetadata`). That
-  dependency moves with the Streams sources, so the remapper core no longer links any streaming code.
-- One type moves the other way: `StreamAdaptiveTrigger` (in `NokcanduCore/Streams`) is used by the core's DSX
-  bridge (`PadAdaptiveTriggers.swift`) and `TakeoverPads.swift`. It stays in the core, renamed for what it is (an
-  adaptive-trigger effect), and the addon uses it from there.
+  `NokcanduPadEngine`, `NokcanduCore` and `NokcanduAddonKit` form one dynamic library, `libNokcanduCore.dylib` in
+  `Contents/Frameworks`, shared by the app and the addon.
+- **SwiftPM detail (verified with a test package, Swift 6.4).** A product with `type: .dynamic` is still linked
+  *statically* into other products of the same package that depend on its targets. Only a dynamic product of
+  *another* package is linked dynamically. The shared library is therefore declared in a small local package,
+  `Packages/NokcanduShared`, whose `Sources` entries are symbolic links to the repository's `Sources/NokcanduPadEngine`,
+  `Sources/NokcanduCore` and `Sources/NokcanduAddonKit`, so the sources stay where they were. The root package depends
+  on it with `.package(path:)`.
+- `nokcandu-settings` is the exception: the updater copies it out of the app and runs it as `replace-helper`, and each
+  recovery copy keeps it as `restore-helper`, away from `Contents/Frameworks`. It links its own copy through the
+  shared package's static product `NokcanduCoreStatic`; `build-app.sh` stops if it ever needs `libNokcanduCore.dylib`.
+- `NokcanduAddonKit` holds the boundary: the `NokcanduAddon` protocol (start, stop, quit) and `StreamsAddon` (its
+  sidebar, detail page, menu bar section and Stream menu, show/end the stream, end it before quitting, a stream
+  profile's controller profile, the stream log, the UI-check pages); `Addons.shared` (the loaded addon and the
+  running stream, published for the app's views); `RemapperServices`, which the app implements
+  (`AppRemapperServices`) and the addon calls for profiles, the controllers Nokcandu reads, rumble, lights, trigger
+  effects, controller takeover and what's drawn over a stream; `StreamPadRoute` and `StreamFrameOverlays`, through
+  which the remapper sends a profile's output to the stream window and the overlay and notes draw into its frames.
+  The settings layout views (`SettingRow` and the rest), `SettledSlider`, `AlignedIconLabelStyle`, `FocusWhilePlaying`
+  and the overlay shader moved there too, because both sides use them. The app no longer names any Streams type,
+  and the addon no longer names any app type.
+- `NokcanduCore` no longer depends on `NokcanduStreamCore`: the app executable and the shared library link no
+  streaming code (verified: none of the Moonlight, chiaki-ng or Mbed TLS symbols in either).
+- One type moved the other way: the adaptive-trigger effect, used by the core's DSX bridge
+  (`PadAdaptiveTriggers.swift`) and `TakeoverPads.swift`, stays in the core as `AdaptiveTriggerEffect` (formerly
+  `StreamAdaptiveTrigger`), and the addon uses it from there.
+
+### Phase 1b, as built
+
+- **Loading.** `AddonLoader` loads the bundle the first time Streams is on (at launch from `AppModel.init`, or when it's turned on in
+  Settings › Addons or the welcome screen); with Streams off nothing is loaded. Turning it off calls `stop()` (stops
+  looking for hosts); a running stream keeps running until it's ended, as before. Swift code can't be unloaded
+  safely, so the bundle stays mapped until the app quits. In a development run (`swift run`, the UI and mapping
+  checks on the bare executable, never an app bundle) the loader opens `libNokcanduStreams.dylib` from the build
+  folder instead, and refuses it when it is older than `libNokcanduCore.dylib` (built against another core).
+- **Checks before loading** (independent of where the bundle came from, so phase 1c reuses them): the bundle's
+  `NokcanduAppVersion` and `NokcanduAppBuild` must equal the app's `CFBundleShortVersionString` and
+  `CFBundleVersion` (`AddonManifest`), and `AppSigner.checkAddon` requires an intact signature from the app's own
+  signer: the app's Developer ID team (`NokcanduTrustedTeamID`) or, failing that, the same leaf certificate. An
+  ad-hoc development build accepts any intact signature, as the updater does. A refused addon shows its reason in
+  Settings › Addons and on the Streams page.
+- **Verified** on a copy of the built app with its own bundle ID: the UI check loads Streams from
+  `Contents/PlugIns` and passes; with the addon's build number changed it reports "made for Nokcandu 0.17.2 (1), not
+  0.17.2 (514)"; with its Info.plist changed after signing it reports the broken signature. Unit tests cover the
+  manifest comparison, the signer check (intact, altered, ad-hoc against a signed app) and the entry point's name.
+- **Saved data.** File locations and formats are unchanged: `streams.json`, the pairing identity, PlayStation
+  registrations and keys, stream profiles and key layouts are read by the same code, now in the addon. The one-time
+  clean-up in `StreamsModel`'s start-up (PlayStations kept at home, the old PSN sign-in forgotten) used to run at
+  every launch; it now runs the first time Streams is loaded, so for someone with Streams off it waits until they
+  turn it on. Nothing is removed.
+- **Sizes** (release build, December 30, 2026): app 36 MB; executable 17 MB (was 30 MB);
+  `libNokcanduCore.dylib` 5.5 MB; `Streams.nokaddon` 7.6 MB; `nokcandu-settings` 5.2 MB with its own core.
+- **Fresh install and migration.** Nothing to migrate: the update replaces the whole app, and the Streams switch
+  (`AppFeatures`) keeps its meaning. Undo: install the previous release, which contains Streams in its single
+  executable and reads the same files.
+- **Not done here (phase 1c).** Downloading the bundle into Application Support, the release asset and its SHA-256.
 
 ### Loading, version and trust
 
@@ -180,7 +229,7 @@ smaller attack surface, and a remapper free of other projects' GPL and AGPL stre
 entries such as the local network description stay in the app; macOS only asks when the network is used.
 
 A cheaper intermediate step, if the addon download takes longer than planned: build Streams as the same bundle but
-ship it inside the app (`Contents/PlugIns`) and load it only when turned on. That brings the stability, memory and
+ship it inside the app (`Contents/PlugIns`) and load it only when turned on (done as phase 1b). That brings the stability, memory and
 boundary benefits without the downloader.
 
 ## 7. Connectors
@@ -290,7 +339,7 @@ Reported here because it constrains the shape, not decided.
 | Phase | Content | Status |
 | --- | --- | --- |
 | 1a | Fresh installations start with the remapper only; Settings › Addons (Streams switch, Nokcandu-Launcher, Tsuki listed as in development); one-time notice for existing streamers; nothing removed automatically | Done in 0.17.3 |
-| 1b | Streams as a bundle in `Contents/PlugIns`, loaded only when turned on: `NokcanduCore`/`NokcanduPadEngine` as shared dynamic libraries, the `NokcanduAddon` protocol replacing the direct calls listed in section 6, the adaptive-trigger type staying in the core | Not started |
+| 1b | Streams as a bundle in `Contents/PlugIns`, loaded only when turned on: `NokcanduCore`/`NokcanduPadEngine` as shared dynamic libraries, the `NokcanduAddon` protocol replacing the direct calls listed in section 6, the adaptive-trigger type staying in the core | Done (after 0.17.2; section 6, "Phase 1b, as built") |
 | 1c | Streams downloaded on turning it on: release asset, signer pinning and SHA-256 check, matching version on app updates, migration that installs it for anyone with Streams on before the first launch | Not started; after 1b |
 | 2 | Link protocol (`nokcandu_link.h`), then the Tsuki connector in Nokcandu-Tsuki-Plugin; first verify that a macOS Tsuki build loads native plugins | Not started |
 

@@ -36,7 +36,7 @@ The [README](../README.md) introduces the app. This folder holds design notes, i
 | Document | Status |
 | --- | --- |
 | [Xbox Cloud Gaming](xbox-cloud-gaming.md) | Scrapped; dropped completely December 18, 2026. Specification and terms-of-service review, kept for reference |
-| [Addons, connectors and plugins](plugin-architecture.md) | Design (December 30, 2026): Streams as a first-party addon, the launcher as a companion app, a local link protocol for connectors such as Tsuki (output) and game hosts (input), limits that depend on others, App Store constraints, repository layout |
+| [Addons, connectors and plugins](plugin-architecture.md) | Design (December 30, 2026) and phase 1b as built: Streams as a first-party addon loaded from `Contents/PlugIns`, the launcher as a companion app, a local link protocol for connectors such as Tsuki (output) and game hosts (input), limits that depend on others, App Store constraints, repository layout |
 | [Overlay cosmetic packs](cosmetic-asset-packs.md) | Proposal: paid overlay looks as separately licensed data packs, manifest format, GPL boundary, sourcing rules and stages |
 
 ## Testing and release
@@ -64,6 +64,7 @@ Investigations into running Windows games (Wine, game stores, launchers, game fi
 
 | Date | Investigation | Summary |
 | --- | --- | --- |
+| 2026-12-30 | [Streams as an addon bundle](investigations/streams-addon-bundle-2026-12-30.md) | Phase 1b: why the shared library is another package's dynamic product, the update helper kept self-contained, what moved across the boundary, sizes and what is still unverified |
 | 2026-12-23 | [Release run dropped before it started](investigations/release-runner-not-acquired-2026-12-23.md) | No free `xcode-27` runner within GitHub's wait; evidence, automatic re-run of such runs, alternatives ruled out |
 | 2026-12-23 | [Windows games split into Nokcandu-Launcher](investigations/windows-games-split-2026-12-23.md) | What was removed, what stays (the launcher connection), migration of settings and saved data, verification and open follow-ups |
 | 2026-12-18 | [One controller typing another's profile; Use on the Mac](investigations/controller-profile-crossover-2026-12-18.md) | GitHub issue 22: unknown and taken-copy controller input kept out of player 1's profile, kind/elimination matching, per-controller Use on the Mac |

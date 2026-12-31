@@ -3,6 +3,7 @@ import SwiftUI
 import ServiceManagement
 import AppKit
 import NokcanduCore
+import NokcanduAddonKit
 
 /// Nokcandu ▸ Settings… (⌘,) and the gear in the toolbar: everything about Nokcandu itself.
 struct SettingsView: View {

@@ -1,5 +1,6 @@
 import SwiftUI
 import NokcanduCore
+import NokcanduAddonKit
 
 extension ControllerProfileEditor {
     /// The layer's own pad settings, when it has them (its own, or from a profile underneath).

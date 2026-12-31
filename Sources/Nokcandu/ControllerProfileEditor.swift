@@ -1,6 +1,7 @@
 import SwiftUI
 import AppKit
 import NokcanduCore
+import NokcanduAddonKit
 
 /// Editing a controller profile: a picture of the controller (click a button, stick or the gyro), layers, what
 /// the selected part does, and a live test that shows what the game would get.

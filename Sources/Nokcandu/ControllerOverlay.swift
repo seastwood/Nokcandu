@@ -3,6 +3,7 @@ import SceneKit
 import SwiftUI
 import simd
 import NokcanduCore
+import NokcanduAddonKit
 import GameController
 import Metal
 import Combine
@@ -66,7 +67,7 @@ final class ControllerOverlay: NSObject, ObservableObject, NSWindowDelegate {
     private var comboSince: Double?, comboDone = false
     private var panel: NSPanel?, window: NSWindow?
     /// Over a full-screen stream, the overlay is drawn into the stream's own frames instead of the panel.
-    private var inStream: StreamMetalRenderer?
+    private var inStream: StreamFrameOverlays?
     private var streamDrawer: StreamOverlayDrawer?
     private var streamCheck: Timer?
     private var host: OverlayHostView?
@@ -222,9 +223,8 @@ final class ControllerOverlay: NSObject, ObservableObject, NSWindowDelegate {
 
     private func updateStream() {
         guard let host, let screen = targetScreen, !arranging, !buttonHidden,
-              let stream = DesktopPad.shared.stream as? StreamWindowController, let w = stream.window, w.isVisible, w.screen == screen,
-              w.styleMask.contains(.fullScreen) || w.frame.equalTo(screen.frame),
-              let renderer = stream.connection.video.metalRenderer else { leaveStream(); return }
+              let (renderer, w) = DesktopPad.shared.stream?.frames, w.isVisible, w.screen == screen,
+              w.styleMask.contains(.fullScreen) || w.frame.equalTo(screen.frame) else { leaveStream(); return }
         // Where the panel would be, in points from the screen's top left (the drawable covers the screen).
         let f = screen.frame, size = self.size
         var origin = CGPoint(x: f.width * settings.positionX - size.width / 2, y: f.height * settings.positionY - size.height / 2)
@@ -238,12 +238,12 @@ final class ControllerOverlay: NSObject, ObservableObject, NSWindowDelegate {
             let d = StreamOverlayDrawer(device: renderer.metalDevice, scene: host.scene, camera: host.camera)
             let head = HeadMotionOverlay.shared.streamImage
             head.use(renderer.metalDevice)
-            renderer.setOverlay { enc, target in d.draw(enc, target); head.draw(enc, target) }
+            renderer.setOverlay({ enc, target in d.draw(enc, target); head.draw(enc, target) }, key: "controller")
             HeadMotionOverlay.shared.streaming(true)
             inStream = renderer; streamDrawer = d
             panel?.orderOut(nil)
             host.viewPaused = true
-            StreamLog.shared.add("Controller overlay: drawn into the stream's frames")
+            Addons.shared.streamLog("Controller overlay: drawn into the stream's frames")
         }
 
         streamDrawer?.place(rect, render: render, screenWidth: f.width, scale: screen.backingScaleFactor, opacity: settings.opacity)
@@ -252,11 +252,11 @@ final class ControllerOverlay: NSObject, ObservableObject, NSWindowDelegate {
 
     private func leaveStream() {
         guard let r = inStream else { return }
-        r.setOverlay(nil); inStream = nil; streamDrawer = nil
+        r.setOverlay(nil, key: "controller"); inStream = nil; streamDrawer = nil
         HeadMotionOverlay.shared.streaming(false)
         host?.viewPaused = buttonHidden && settings.mode == .onScreen
         if settings.mode == .onScreen, !buttonHidden, let panel { panel.orderFrontRegardless() }
-        StreamLog.shared.add("Controller overlay: over the screen again (a window above the stream)")
+        Addons.shared.streamLog("Controller overlay: over the screen again (a window above the stream)")
     }
 
     // MARK: A window of its own
@@ -1244,19 +1244,8 @@ final class StreamOverlayDrawer: @unchecked Sendable {
         return Target(color: c, encoded: e, depth: d)
     }
 
-    static let shader = """
-    #include <metal_stdlib>
-    using namespace metal;
-    struct V { float4 position [[position]]; float2 uv; };
-    vertex V overlay_vertex(uint id [[vertex_id]]) {
-        float2 p = float2((id << 1) & 2, id & 2);
-        V v; v.position = float4(p * 2 - 1, 0, 1); v.uv = float2(p.x, 1 - p.y); return v;
-    }
-    fragment float4 overlay_fragment(V in [[stage_in]], texture2d<float> t [[texture(0)]], sampler s [[sampler(0)]],
-                                     constant float &opacity [[buffer(0)]]) {
-        return t.sample(s, in.uv) * opacity;        // premultiplied
-    }
-    """
+    /// The textured-quad shader (in NokcanduAddonKit, so Streams draws its statistics with the same one).
+    static var shader: String { OverlayShader.source }
 
     private func pipeline(_ format: MTLPixelFormat) -> MTLRenderPipelineState? {
         if let p = pipelines[format] { return p }

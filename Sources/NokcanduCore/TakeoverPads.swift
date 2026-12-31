@@ -170,7 +170,7 @@ public struct TakeoverPadDecoder: Sendable {
     }
 
     /// DualSense: an output report setting its adaptive triggers to these raw effects (type then ten bytes each, as
-    /// `StreamAdaptiveTrigger.rawEffect` gives them); a nil side is left as it is. Touches nothing else: rumble,
+    /// `AdaptiveTriggerEffect.rawEffect` gives them); a nil side is left as it is. Touches nothing else: rumble,
     /// lights and audio keep what they have. nil for other controllers, or with neither side given.
     public mutating func triggers(left: [UInt8]?, right: [UInt8]?) -> [UInt8]? {
         guard kind == .ps5, left != nil || right != nil else { return nil }

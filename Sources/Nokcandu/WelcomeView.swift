@@ -1,5 +1,6 @@
 import SwiftUI
 import NokcanduCore
+import NokcanduAddonKit
 
 /// First run: the remapper is on; Streams is an optional addon that can be turned on here or in Settings › Addons.
 struct WelcomeView: View {

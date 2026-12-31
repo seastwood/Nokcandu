@@ -2,6 +2,7 @@ import AppKit
 import UniformTypeIdentifiers
 import SwiftUI
 import NokcanduCore
+import NokcanduAddonKit
 
 /// Controls → Routines → a routine: run it, set how it repeats, and edit or record its steps.
 struct RoutinePage: View {

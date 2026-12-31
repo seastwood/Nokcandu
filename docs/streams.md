@@ -55,8 +55,8 @@ VoidLink and moonlight-common-c are GPL-3.0. To port them, Nokcandu was relicens
 | AV1 | `Sources/NokcanduStreamCore/nk/nk_video.c` | Reads the AV1 sequence header and builds the `av1C` box VideoToolbox needs (VoidLink uses FFmpeg's bitstream parser for this on iOS). Also the core's log callback, which is variadic and so can't be written in Swift. |
 | Opus | `Sources/NokcanduOpus/` (1.5.2, portable C only) and `nk/nk_audio.c` | Multistream decoding for stereo, 5.1 and 7.1. |
 | Mbed TLS | `Sources/NokcanduMbedTLS/` (3.6.2) | Crypto for the core (AES-GCM/CBC, random) and for pairing and HTTPS. |
-| Models and host API | `Sources/NokcanduCore/Streams/` | `StreamHost`, `StreamProfile`, `StreamLibrary` (saved in `Application Support/Nokcandu/streams.json`), `StreamClient` (server info, apps, art, launch/resume, quit, pairing), `StreamKeys` (Mac → Windows key codes). |
-| App | `Sources/Nokcandu/Streams/` | `StreamsModel` (discovery, checks, pairing, Wake-on-LAN), `StreamConnection` (the core's callbacks), `StreamVideoDecoder`, `StreamAudioPlayer`, `StreamInput` (controllers and keys), `StreamWindow` (window, mouse, overlay), `StreamsViews` (the tab). |
+| Models and host API | `Sources/NokcanduStreams/Core/` | `StreamHost`, `StreamProfile`, `StreamLibrary` (saved in `Application Support/Nokcandu/streams.json`), `StreamClient` (server info, apps, art, launch/resume, quit, pairing), `StreamKeys` (Mac → Windows key codes). |
+| App | `Sources/NokcanduStreams/App/` | `StreamsModel` (discovery, checks, pairing, Wake-on-LAN), `StreamConnection` (the core's callbacks), `StreamVideoDecoder`, `StreamAudioPlayer`, `StreamInput` (controllers and keys), `StreamWindow` (window, mouse, overlay), `StreamsViews` (the tab). |
 
 Sources: Mbed TLS `mbedtls-3.6.2.tar.bz2` SHA-256 `8b54fb9bcf4d5a7078028e0520acddefb7900b3e66fec7f7175bb5b7d85ccdca`; Opus `opus-1.5.2.tar.gz` SHA-256 `65c1d2f78b9f2fb20082c38cbe47c951ad5839345876e46941612ee87f9a7ce1`. Opus's x86/ARM/MIPS SIMD folders, tests and demos were left out; Mbed TLS's `library/` and `include/` only.
 

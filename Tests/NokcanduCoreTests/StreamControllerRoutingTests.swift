@@ -1,5 +1,6 @@
 import XCTest
 @testable import NokcanduCore
+@testable import NokcanduStreams
 
 final class StreamControllerRoutingTests: XCTestCase {
     let selected = PadProfiles.Profile(id: "selected", name: "Stream profile")

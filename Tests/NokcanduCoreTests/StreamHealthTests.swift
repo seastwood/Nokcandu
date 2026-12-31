@@ -1,5 +1,6 @@
 import XCTest
 @testable import NokcanduCore
+@testable import NokcanduStreams
 
 final class StreamHealthTests: XCTestCase {
     private func samples(_ n: Int, _ edit: (Int, inout StreamTelemetry.Sample) -> Void = { _, _ in }) -> [StreamTelemetry.Sample] {

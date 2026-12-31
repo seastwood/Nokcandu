@@ -1,5 +1,6 @@
 import XCTest
 @testable import NokcanduCore
+@testable import NokcanduStreams
 
 final class PlayStationStreamsTests: XCTestCase {
     private var folder: URL!

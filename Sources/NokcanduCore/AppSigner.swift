@@ -58,4 +58,31 @@ public enum AppSigner {
             throw NokError("This update is signed by someone other than the signer of the Nokcandu you're running, so it wasn't installed. If Nokcandu announced a change of signing, download the new version from the Releases page and replace the app yourself.")
         }
     }
+
+    /// Throws unless the addon at `addon` (a bundle or library) may be loaded into `app`: its signature must be intact
+    /// and come from the app's own signer. That is the app's Developer ID team (any certificate of it, across
+    /// renewals), else the same signing certificate. Not the app's designated requirement, which names the app's own
+    /// identifier. A development build (ad-hoc, no certificate) has nothing to compare with and accepts any intact
+    /// signature, as the updater does; macOS applies no library validation to such builds either.
+    public static func checkAddon(_ addon: URL, app: URL) throws {
+        var code: SecStaticCode?
+        guard SecStaticCodeCreateWithPath(addon as CFURL, [], &code) == errSecSuccess, let code,
+              SecStaticCodeCheckValidity(code, SecCSFlags(rawValue: kSecCSCheckAllArchitectures | kSecCSStrictValidate), nil) == errSecSuccess
+        else { throw NokError("\(addon.lastPathComponent) isn't signed, or was changed after it was signed, so it wasn't loaded. Reinstall Nokcandu.") }
+        if let team = trustedTeamID {
+            var req: SecRequirement?
+            if SecRequirementCreateWithString(addonRequirement(team: team) as CFString, [], &req) == errSecSuccess, let req,
+               SecStaticCodeCheckValidity(code, SecCSFlags(rawValue: kSecCSCheckAllArchitectures | kSecCSStrictValidate), req) == errSecSuccess { return }
+        }
+        switch verdict(current: certificate(of: app), update: certificate(of: addon)) {
+        case .sameSigner, .developmentBuild: return
+        case .unsigned, .differentSigner:
+            throw NokError("\(addon.lastPathComponent) isn't signed by the signer of the Nokcandu you're running, so it wasn't loaded. Reinstall Nokcandu.")
+        }
+    }
+    /// Signed with Developer ID by `team`. Nested code isn't notarized on its own (the app's ticket covers it), so
+    /// unlike `requirement(team:)` this doesn't ask for it.
+    public static func addonRequirement(team: String) -> String {
+        "anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] and certificate leaf[field.1.2.840.113635.100.6.1.13] and certificate leaf[subject.OU] = \"\(team)\""
+    }
 }

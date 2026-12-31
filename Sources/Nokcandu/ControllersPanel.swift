@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import SwiftUI
 import NokcanduCore
+import NokcanduAddonKit
 
 /// Profiles → Controllers: every controller connected or remembered, what it's pressing, a buzz to find it, and
 /// which player it is and what it gets, in plain words.

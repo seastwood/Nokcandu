@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import NokcanduCore
+import NokcanduAddonKit
 
 /// `Nokcandu --ui-check <report file>`: lays out the main window at its smallest size in every sidebar tab, and the
 /// detail pages with the most settings, and checks that nothing needs more room than the window has. A view that
@@ -40,6 +41,11 @@ enum UICheck {
         app.setActivationPolicy(.prohibited)
         var lines: [String] = []
         var failures = 0
+        // Streams is an addon: the check loads it (from the build folder or the app's PlugIns) and fails without it.
+        if AddonLoader.streamsForCheck() == nil {
+            lines.append("FAIL  Streams addon: " + (AddonLoader.shared.streamsProblem ?? "not loaded"))
+            failures += 1
+        }
         for s in scenarios {
             let model = AppModel()
             model.fillForLayoutCheck()
@@ -128,23 +134,17 @@ enum UICheck {
         return problems
     }
 
-    /// The stream profile page (every setting, VRR included) and the controller profile editor (with a gyro, so its
-    /// response graph shows), built from samples: nothing is read from or saved to the user's own.
+    /// The stream profile page (every setting, VRR included; from the Streams addon, loaded for the check) and the
+    /// controller profile editor (with a gyro, so its response graph shows), built from samples: nothing is read from
+    /// or saved to the user's own.
     @MainActor static func detailPages() -> [(String, AnyView)] {
-        var host = StreamHost(id: "nokcandu-ui-check", name: "A Host With A Rather Long Name For Checking Layout")
-        host.apps = [StreamApp(id: 1, name: "Desktop")]
-        var stream = StreamProfile(id: "nokcandu-ui-check", hostID: host.id, name: "A Stream Profile With A Long Name")
-        stream.video.renderer = .metal; stream.video.vrr = true
         var pad = PadProfiles.Profile(id: "nokcandu-ui-check", name: "A Controller Profile With A Very Long Name Indeed")
         var g = PadProfiles.Gyro(output: .mouse)
         g.curve = [.init(speed: 0, sensitivity: 6), .init(speed: 5, sensitivity: 6), .init(speed: 75, sensitivity: 12), .init(speed: 400, sensitivity: 12)]
         g.tightening = 1.5; g.smoothing = 3; g.filter = true
         pad.gyro = g
-        return [
-            ("stream profile page", AnyView(StreamProfileEditor(profile: stream, host: host))),
+        return (AddonLoader.streamsForCheck()?.uiCheckPages() ?? []) + [
             ("controller profile editor", AnyView(ControllerProfileEditor(profile: pad, all: [pad], embedded: true) { _ in })),
-            ("PlayStation risk notice", AnyView(PlayStationRiskNotice(onCancel: {}))),
-            ("PlayStation risk notice, read again", AnyView(PlayStationRiskNotice(onDone: {}).frame(width: 440))),
             ("Settings › Addons", AnyView(AddonsSettings().environmentObject(AppModel()))),
             ("Streams is now optional notice", AnyView(StreamsOptionalView().environmentObject(AppModel()))),
         ]

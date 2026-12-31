@@ -2,6 +2,7 @@
 import AppKit
 import IOKit.hid
 import NokcanduCore
+import NokcanduAddonKit
 
 /// The layer's colour on DualShock 4 light bars, sent with the controller's own output report as well as through
 /// GameController (`PadFeedback.light`). GameController's light only applies while Nokcandu is in front, and on
@@ -24,7 +25,7 @@ final class PlayStationLightbar {
 
     /// Sends the colour again (another app came to the front, or a controller connected).
     func send() {
-        guard let c = colour, StreamsModel.shared.running == nil else { return }
+        guard let c = colour, Addons.shared.runningStream == nil else { return }
         for (device, bluetooth) in targets() {
             HIDOutput.send(PlayStationPad.ds4Lightbar(red: c.red, green: c.green, blue: c.blue, bluetooth: bluetooth), to: device)
         }

@@ -29,9 +29,9 @@ final class DualSenseEffects: ObservableObject {
     // MARK: Applying
 
     /// The effect each trigger has now (index 0 left, 1 right) per controller, so the same one isn't sent again.
-    private var shown: [ObjectIdentifier: [StreamAdaptiveTrigger]] = [:]
+    private var shown: [ObjectIdentifier: [AdaptiveTriggerEffect]] = [:]
     /// What the game set through DSX, per DualSense (by its position among connected DualSense controllers).
-    private var game: [Int: (left: StreamAdaptiveTrigger?, right: StreamAdaptiveTrigger?, at: Date)] = [:]
+    private var game: [Int: (left: AdaptiveTriggerEffect?, right: AdaptiveTriggerEffect?, at: Date)] = [:]
     /// A game that stops sending gives the triggers back to the profile after this long.
     static let gameHold: TimeInterval = 10
     private var holdTimer: Timer?
@@ -47,7 +47,7 @@ final class DualSenseEffects: ObservableObject {
         watchControllers()
         guard !hostControls else { return }
         let now = Date()
-        func effects(_ n: Int) -> [StreamAdaptiveTrigger] {
+        func effects(_ n: Int) -> [AdaptiveTriggerEffect] {
             let g = game[n].flatMap { now.timeIntervalSince($0.at) < Self.gameHold ? $0 : nil }
             return [g?.left ?? profileTriggers?.left.effect ?? .off, g?.right ?? profileTriggers?.right.effect ?? .off]
         }
@@ -63,7 +63,7 @@ final class DualSenseEffects: ObservableObject {
     /// Sends the current effects again (a controller was taken from macOS or handed back).
     func resync() { shown = [:]; refresh() }
 
-    private func set(_ ds: GCDualSenseGamepad, _ effects: [StreamAdaptiveTrigger]) {
+    private func set(_ ds: GCDualSenseGamepad, _ effects: [AdaptiveTriggerEffect]) {
         let id = ObjectIdentifier(ds)
         guard shown[id] != effects else { return }
         shown[id] = effects
@@ -71,7 +71,7 @@ final class DualSenseEffects: ObservableObject {
         Self.apply(effects[1], to: ds.rightTrigger)
     }
 
-    static func apply(_ e: StreamAdaptiveTrigger, to t: GCDualSenseAdaptiveTrigger) {
+    static func apply(_ e: AdaptiveTriggerEffect, to t: GCDualSenseAdaptiveTrigger) {
         func ten(_ z: [Float]) -> (Float, Float, Float, Float, Float, Float, Float, Float, Float, Float) {
             let v = (z + Array(repeating: 0, count: 10)).map { min(1, max(0, $0)) }
             return (v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7], v[8], v[9])

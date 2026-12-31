@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import NokcanduCore
+import NokcanduAddonKit
 
 /// A small note on screen (where Settings puts it: bottom centre unless changed) when a controller layer or the gyro switches — over any app,
 /// full-screen games included. It never takes clicks or the keyboard, and fades after a moment.
@@ -109,14 +110,13 @@ final class PadHUD {
     // MARK: Inside a full-screen stream
 
     private let streamImage = StreamImageDrawer()
-    private weak var streamRenderer: StreamMetalRenderer?
+    private weak var streamRenderer: StreamFrameOverlays?
     private var streamShown = "", streamSize = CGSize.zero, streamFade: Timer?, streamOpacity = 1.0
 
     /// The Metal renderer of a stream shown full screen, if there is one.
-    private func fullScreenStream() -> (StreamMetalRenderer, NSScreen, NSWindow)? {
-        guard let s = DesktopPad.shared.stream as? StreamWindowController, let w = s.window, w.isVisible, let screen = w.screen,
-              w.styleMask.contains(.fullScreen) || w.frame.equalTo(screen.frame),
-              let r = s.connection.video.metalRenderer else { return nil }
+    private func fullScreenStream() -> (StreamFrameOverlays, NSScreen, NSWindow)? {
+        guard let (r, w) = DesktopPad.shared.stream?.frames, w.isVisible, let screen = w.screen,
+              w.styleMask.contains(.fullScreen) || w.frame.equalTo(screen.frame) else { return nil }
         return (r, screen, w)
     }
 

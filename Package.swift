@@ -1,17 +1,26 @@
 // swift-tools-version:5.9
 import PackageDescription
 
+let shared: Target.Dependency = .product(name: "NokcanduCore", package: "NokcanduShared")
+// Where the shared library is found in the app: Contents/Frameworks, from Contents/MacOS (the app) and from
+// Contents/PlugIns/Streams.nokaddon/Contents/MacOS (the addon). During development
+// everything sits in one build folder, which the default @loader_path covers.
+let appRPath: LinkerSetting = .unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks"])
+let addonRPath: LinkerSetting = .unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", "@loader_path/../../../../Frameworks"])
+
 let package = Package(
     name: "Nokcandu",
     platforms: [.macOS(.v14)],
     products: [
         .executable(name: "Nokcandu", targets: ["Nokcandu"]),
         .executable(name: "nokcandu-settings", targets: ["NokcanduSettings"]),
-        .library(name: "NokcanduCore", targets: ["NokcanduCore"]),
+        // Streams, loaded only when it's turned on: build-app.sh wraps this library as
+        // Contents/PlugIns/Streams.nokaddon. See docs/plugin-architecture.md.
+        .library(name: "NokcanduStreams", type: .dynamic, targets: ["NokcanduStreams"]),
     ],
+    // NokcanduPadEngine, NokcanduCore and NokcanduAddonKit: one shared dynamic library (see its Package.swift).
+    dependencies: [.package(path: "Packages/NokcanduShared")],
     targets: [
-        .target(name: "NokcanduPadEngine", path: "Sources/NokcanduPadEngine"),
-        .target(name: "NokcanduCore", dependencies: ["NokcanduPadEngine", "NokcanduStreamCore"], path: "Sources/NokcanduCore"),
         // Streams: Mbed TLS 3.6.2 (Apache-2.0), Opus 1.5.2 (BSD-3-Clause) and VoidLink's Moonlight core (GPL-3.0).
         .target(name: "NokcanduMbedTLS", path: "Sources/NokcanduMbedTLS", exclude: ["LICENSE"],
                 cSettings: [.headerSearchPath("library"), .unsafeFlags(["-w"])]),
@@ -40,8 +49,12 @@ let package = Package(
                             .headerSearchPath("nk"), .headerSearchPath("../NokcanduMbedTLS/include"),
                             .define("PB_C99_STATIC_ASSERT"), .define("CHIAKI_LIB_ENABLE_MBEDTLS"), .unsafeFlags(["-w"])],
                 linkerSettings: [.linkedFramework("CoreServices")]),
-        .executableTarget(name: "Nokcandu", dependencies: ["NokcanduCore", "NokcanduPadEngine", "NokcanduStreamCore", "NokcanduRemotePlay"], path: "Sources/Nokcandu"),
-        .executableTarget(name: "NokcanduSettings", dependencies: ["NokcanduCore"], path: "Sources/NokcanduSettings"),
-        .testTarget(name: "NokcanduCoreTests", dependencies: ["NokcanduCore", "NokcanduPadEngine", "NokcanduStreamCore", "NokcanduRemotePlay"], path: "Tests/NokcanduCoreTests"),
+        .target(name: "NokcanduStreams", dependencies: [shared, "NokcanduStreamCore", "NokcanduRemotePlay"],
+                path: "Sources/NokcanduStreams", linkerSettings: [addonRPath]),
+        .executableTarget(name: "Nokcandu", dependencies: [shared], path: "Sources/Nokcandu", linkerSettings: [appRPath]),
+        // Self-contained (see NokcanduCoreStatic): the updater copies it out of the app and runs it from there.
+        .executableTarget(name: "NokcanduSettings", dependencies: [.product(name: "NokcanduCoreStatic", package: "NokcanduShared")],
+                          path: "Sources/NokcanduSettings"),
+        .testTarget(name: "NokcanduCoreTests", dependencies: [shared, "NokcanduStreams", "NokcanduStreamCore", "NokcanduRemotePlay"], path: "Tests/NokcanduCoreTests"),
     ]
 )

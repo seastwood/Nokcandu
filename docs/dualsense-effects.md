@@ -22,7 +22,7 @@ profile can't send out-of-range values.
 
 With a profile that takes controllers from macOS (exclusive HID access, `ControllerTakeover`), macOS's
 GameController copy of the DualSense can't reach the controller, so it is left out and the effects go in Nokcandu's
-own output reports instead: `StreamAdaptiveTrigger.rawEffect` encodes each effect as the controller's raw bytes
+own output reports instead: `AdaptiveTriggerEffect.rawEffect` encodes each effect as the controller's raw bytes
 (0x05 off, 0x21 zoned resistance, 0x25 weapon, 0x26 zoned vibration), and `TakeoverPadDecoder.triggers` writes
 them (enable bits 0x04 right, 0x08 left; right effect at byte 10 of the effects block, left at 21; USB report 0x02,
 Bluetooth 0x31 with its CRC). Only the trigger enable bits are set, so rumble, lights and audio are untouched. A

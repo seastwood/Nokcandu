@@ -1,5 +1,6 @@
 import SwiftUI
 import NokcanduCore
+import NokcanduAddonKit
 
 struct PadRegionSettings: View {
     @Binding var settings: PadSteamTrackpadSettings

@@ -1,12 +1,13 @@
 import SwiftUI
 import AppKit
 import NokcanduCore
+import NokcanduAddonKit
 
 @main
 struct NokcanduApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) var delegate
     @StateObject private var model = AppModel()
-    @ObservedObject private var streams = StreamsModel.shared
+    @ObservedObject private var addons = Addons.shared
     @Environment(\.openWindow) private var openWindow
     @AppStorage(MenuBarSetting.key) private var menuBarMenu = true
     init() {
@@ -33,7 +34,7 @@ struct NokcanduApp: App {
             CommandGroup(after: .newItem) {
                 Button("Updates…") { model.showUpdates = true }.keyboardShortcut("u", modifiers: [.command, .shift])
             }
-            if model.streamsEnabled || streams.running != nil { CommandMenu("Stream") { StreamCommands() } }
+            if model.streamsEnabled || addons.runningStream != nil, let streams = addons.streams { CommandMenu("Stream") { streams.commands() } }
             CommandGroup(after: .help) {
                 Button("Getting Started…") { model.showWelcome = true }
                 if model.remappingEnabled { Button("Controller Input Test…") { openWindow(id: "pad-input-test") } }
@@ -92,12 +93,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         MainActor.assumeIsolated {
             if endingStream { return .terminateLater }
-            guard StreamsModel.shared.endStreamBeforeQuit(then: { NSApp.reply(toApplicationShouldTerminate: true) }) else { return .terminateNow }
+            guard let streams = Addons.shared.streams,
+                  streams.endStreamBeforeQuit(then: { NSApp.reply(toApplicationShouldTerminate: true) }) else { return .terminateNow }
             endingStream = true
             return .terminateLater
         }
     }
-    func applicationWillTerminate(_ notification: Notification) { MainActor.assumeIsolated { StreamsModel.shared.endStreamForQuit(); PadDSUBridge.shared.stop(); PadProfileEdits.shared.flushAll(); ControllerOverlay.shared.flushSave(); Routines.shared.stop(); Routines.shared.stopRecording(keep: false); Routines.shared.flushSave(); StreamKeyLayout.shared.stop(); DesktopPad.shared.stop() } }
+    func applicationWillTerminate(_ notification: Notification) { MainActor.assumeIsolated { Addons.shared.streams?.appWillTerminate(); PadDSUBridge.shared.stop(); PadProfileEdits.shared.flushAll(); ControllerOverlay.shared.flushSave(); Routines.shared.stop(); Routines.shared.stopRecording(keep: false); Routines.shared.flushSave(); DesktopPad.shared.stop() } }
     /// Closing the window doesn't quit: controller profiles, routines and streams keep running, and the Dock icon
     /// (or the menu bar menu, when it's on) brings the window back.
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
@@ -140,7 +142,7 @@ struct LibraryView: View {
                     } else {
                         switch model.sidebarTab {
                         case .profiles: ProfilesSidebar()
-                        case .streams: StreamsSidebar()
+                        case .streams: StreamsAddonView { $0.sidebar() }
                         }
                     }
                 }
@@ -175,7 +177,7 @@ struct LibraryView: View {
             } else if model.sidebarTab == .profiles {
                 ProfilesTabDetail()
             } else {
-                StreamsDetail()
+                StreamsAddonView { $0.detail() }
             }
         }
         .toolbar {
@@ -219,17 +221,6 @@ struct BannerView: View {
             catch { return }
             guard !Task.isCancelled else { return }
             dismiss()
-        }
-    }
-}
-
-/// Icons in a fixed-width column so the titles line up, whatever each symbol's width. One line each: in a narrow
-/// sidebar a long title ends in "…" rather than wrapping and making the footer taller.
-struct AlignedIconLabelStyle: LabelStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        HStack(spacing: 6) {
-            configuration.icon.frame(width: 18, alignment: .center)
-            configuration.title.lineLimit(1).truncationMode(.tail)
         }
     }
 }
@@ -375,7 +366,7 @@ struct PlayersBadge: View {
 /// Beside the window title, on every tab: what is running through Nokcandu right now. Click one to go to it.
 struct RunningStrip: View {
     @EnvironmentObject var model: AppModel
-    @ObservedObject var streams = StreamsModel.shared
+    @ObservedObject var addons = Addons.shared
     @ObservedObject var pad = DesktopPad.shared
     @ObservedObject var seats = MacControllerSeats.shared
     @ObservedObject var devices = ControllerDevices.shared
@@ -413,7 +404,8 @@ struct RunningStrip: View {
         }
         let showPlayers = inUse.count > 1
         // Always present (empty when nothing runs), so the profile names stay loaded for chips that appear later.
-        ZStack { if streams.running != nil || profile != nil || !others.isEmpty {
+        let running = addons.runningStream
+        ZStack { if running != nil || profile != nil || !others.isEmpty {
             HStack(spacing: 6) {
                 if let profile {
                     // The controller profile in use: one click opens it; its menu switches to another profile there.
@@ -460,10 +452,10 @@ struct RunningStrip: View {
                     .help("Controller profile in use: \(other.profile.name) (On the Mac\(PlayersBadge.text(other.players, prefix: ", "))). Click to edit it.")
                     .accessibilityLabel("Controller profile \(other.profile.name), in use On the Mac\(PlayersBadge.text(other.players, prefix: ", "))")
                 }
-                if (profile != nil || !others.isEmpty) && streams.running != nil { Divider().frame(height: 16) }
-                if streams.running != nil { Text("Running").font(.caption).foregroundStyle(.secondary) }
-                if streams.running != nil {
-                    let name = streams.streamName ?? "Stream"
+                if (profile != nil || !others.isEmpty) && running != nil { Divider().frame(height: 16) }
+                if running != nil { Text("Running").font(.caption).foregroundStyle(.secondary) }
+                if let running, let streams = addons.streams {
+                    let name = running.name
                     Button { streams.showStream() } label: {
                         Image(systemName: "dot.radiowaves.left.and.right").font(.system(size: 13, weight: .semibold))
                             .frame(width: 22, height: 22)
@@ -477,7 +469,7 @@ struct RunningStrip: View {
                         Button("Show Stream") { streams.showStream() }
                         if model.streamsEnabled { Button("Show in Streams") {
                             model.sidebarTab = .streams
-                            if let r = streams.running { streams.selectedHost = r.hostID; streams.selectedProfile = r.profileID }
+                            streams.selectRunningStream()
                         } }
                         Divider()
                         Button("End Stream") { streams.endStream(quitApp: false) }
@@ -615,5 +607,20 @@ struct MenuBarIcon: View {
     }
     var body: some View {
         if let image = Self.image { Image(nsImage: image) } else { Image(systemName: "gamecontroller") }
+    }
+}
+
+/// A page the Streams addon provides, once it's loaded; a note if it couldn't be (Settings › Addons says why).
+struct StreamsAddonView: View {
+    @ObservedObject private var addons = Addons.shared
+    @ObservedObject private var loader = AddonLoader.shared
+    let page: (StreamsAddon) -> AnyView
+
+    var body: some View {
+        if let streams = addons.streams { page(streams) }
+        else {
+            ContentUnavailableView("Streams isn't available", systemImage: "exclamationmark.triangle",
+                                   description: Text(loader.streamsProblem ?? "Streams is loading."))
+        }
     }
 }

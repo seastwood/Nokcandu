@@ -1,5 +1,6 @@
 import XCTest
 @testable import NokcanduCore
+@testable import NokcanduStreams
 
 /// Account IDs typed by hand, addresses pasted after signing in with a browser, the registration's reasons, and stream
 /// logs that are safe to post publicly.

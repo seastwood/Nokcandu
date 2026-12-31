@@ -2,6 +2,7 @@ import AppKit
 import GameController
 import ApplicationServices
 import NokcanduCore
+import NokcanduAddonKit
 import NokcanduPadEngine
 
 /// Nokcandu's controller remapping. Whatever app is in front gets its profile: an app with a choice of its own
@@ -374,7 +375,7 @@ final class DesktopPad: ObservableObject {
             status = "Remapping hidden"
         } else if let s = stream, s.isFront {
             chosen = s.profileID.flatMap { pid in all.first { $0.id == pid } }
-            if let r = StreamsModel.shared.running { kind = .stream(hostID: r.hostID, profileID: r.profileID) }
+            if let r = Addons.shared.runningStream { kind = .stream(hostID: r.hostID, profileID: r.profileID) }
             status = chosen.map { "Stream: \($0.name)" } ?? "Stream: controller as it is"
         } else {
             let r = resolve(game: g, pid: nextPID, bundleID: id, appName: front?.localizedName, all: all)
@@ -581,7 +582,7 @@ final class DesktopPad: ObservableObject {
         PadFeedback.shared.light(colour, feed.mainControllers())
         // DualShock 4s also by their own output report: kept while another app is in front, and reaching a
         // controller Nokcandu has taken over (GitHub issue 21). Not during a stream, whose host sets the light.
-        PlayStationLightbar.shared.set(StreamsModel.shared.running == nil ? colour : nil)
+        PlayStationLightbar.shared.set(Addons.shared.runningStream == nil ? colour : nil)
         let layered = layerNames.count > 1
         // Only on the controllers the profile reads: a profile reading the Steam Controller leaves a Switch Pro's
         // Home ring alone, and one reading macOS's controllers leaves the Steam logo alone.
@@ -690,7 +691,7 @@ final class DesktopPad: ObservableObject {
             // Nokcandu's own controllers that feed the profile: all of them, or in a stream sending the others as
             // players of their own, only player one's.
             let solo = streaming && stream?.otherControllersAsPlayers == true
-            let mine = solo ? Set([StreamGamepads.profileController().mapped].compactMap { $0 }) : MappedGamepads.shared.sources
+            let mine = solo ? Set([AppRemapperServices.playerOne().mapped].compactMap { $0 }) : MappedGamepads.shared.sources
             MappedGamepads.shared.rumble(mine, strength: strength, seconds: seconds)
         }
     }
@@ -809,9 +810,7 @@ final class DesktopPad: ObservableObject {
         guard let played else { return false }
         switch played.kind {
         case .stream(_, let sid):
-            guard var p = StreamsModel.shared.profile(sid) else { return false }
-            p.controller.profileID = profileID
-            StreamsModel.shared.setProfile(p)
+            guard Addons.shared.streams?.setControllerProfileID(profileID, streamProfile: sid) == true else { return false }
         case .everywhere: everywhereID = profileID
         case .mac: self.profileID = profileID
         case .app(let bundle): rules[bundle] = profileID
@@ -935,7 +934,7 @@ final class DesktopPad: ObservableObject {
                     if MacControllerSeats.shared.owns(source) { MacControllerSeats.shared.motion(source, gyro: g, accel: a); return }
                     if runtime.unidentifiedBesideOthers(source) { return }
                     guard !runtime.steamSource, let e = runtime.engine else { return }
-                    if runtime.streaming, runtime.stream?.otherControllersAsPlayers == true, StreamGamepads.profileController().mapped != source { return }
+                    if runtime.streaming, runtime.stream?.otherControllersAsPlayers == true, AppRemapperServices.playerOne().mapped != source { return }
                     pe_gyro(e, g[0], g[1], g[2], DesktopPad.now()); pe_accel(e, a[0], a[1], a[2], DesktopPad.now())
                     // The virtual controller takes GameController's axes (SDL's, the inverse of GameControllerMotion).
                     MacVirtualControllers.shared.motion(gyro: (Double(g[0]), Double(-g[2]), Double(g[1])), accel: (Double(-a[0]), Double(a[2]), Double(-a[1])))
@@ -947,7 +946,7 @@ final class DesktopPad: ObservableObject {
                     let runtime = DesktopPad.shared
                     if MacControllerSeats.shared.owns(source) { MacControllerSeats.shared.touches(source, touches); return }
                     guard !runtime.steamSource, runtime.engine != nil else { return }
-                    if runtime.streaming, runtime.stream?.otherControllersAsPlayers == true, StreamGamepads.profileController().mapped != source { return }
+                    if runtime.streaming, runtime.stream?.otherControllersAsPlayers == true, AppRemapperServices.playerOne().mapped != source { return }
                     for (f, t) in touches.prefix(2).enumerated() { runtime.touchpad(finger: f, down: t.down, x: t.x, y: t.y) }
                 }
             }
@@ -993,7 +992,7 @@ final class DesktopPad: ObservableObject {
         // A stream reads the controllers it sends as themselves (every one without a profile; players two and up
         // with Multiple controllers): only the ones the profile maps are read here.
         let streamRoute = streaming ? stream : nil
-        let first = StreamGamepads.profileController()
+        let first = AppRemapperServices.playerOne()
         for c in feed.mainControllers() {
             guard let gp = c.extendedGamepad else { continue }
             if let route = streamRoute, !route.profileReadsController(isPlayerOne: first.gc === c) { continue }
@@ -1064,7 +1063,7 @@ final class DesktopPad: ObservableObject {
         guard held == nil || drivesProfile(source) else { dropSource(source); return }
         if let held, !held.isEmpty { controllerUsed(source) }
         guard engine != nil, !steamSource else { return }
-        if streaming, stream?.otherControllersAsPlayers == true, StreamGamepads.profileController().mapped != source { return }
+        if streaming, stream?.otherControllersAsPlayers == true, AppRemapperServices.playerOne().mapped != source { return }
         guard let held else { consume(sourceState.retain(sourceState.sourceNames.subtracting([source]))); return }
         if OnScreenKeyboard.shared.isOpen {
             OnScreenKeyboard.shared.handle(held, stick: CGPoint(x: Double(axes[0] ?? 0) / 32767, y: -Double(axes[1] ?? 0) / 32767))

@@ -441,7 +441,7 @@ final class ControllerTakeover {
     /// output reports. What every taken-over DualSense should have, as raw effects (left, right).
     private var triggerEffects: [[UInt8]] = [offEffect, offEffect]
     private var triggersSent: [UInt64: [[UInt8]]] = [:]
-    static let offEffect = StreamAdaptiveTrigger.off.rawEffect
+    static let offEffect = AdaptiveTriggerEffect.off.rawEffect
     /// Whether a DualSense is taken over now (its triggers are set here, not through GameController).
     var hasDualSense: Bool { pads.values.contains { $0.decoder.kind == .ps5 && !$0.twin } }
 

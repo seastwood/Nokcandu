@@ -3,6 +3,7 @@ import CoreMotion
 import Network
 import SwiftUI
 import NokcanduCore
+import NokcanduAddonKit
 
 /// Experimental profile-selected source: the Mac's headphones (AirPods and the like) or opentrack-format UDP (a phone
 /// app such as SmoothTrack, opentrack itself, or another head tracker). Does not change pairing or audio configuration.

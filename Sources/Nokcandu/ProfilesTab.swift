@@ -1,6 +1,7 @@
 import UniformTypeIdentifiers
 import SwiftUI
 import NokcanduCore
+import NokcanduAddonKit
 
 /// The sidebar's Profiles tab: controller profiles, keyboard layouts and routines. Selecting one shows it on the
 /// right.

@@ -2,6 +2,7 @@ import SwiftUI
 import AppKit
 import UniformTypeIdentifiers
 import NokcanduCore
+import NokcanduAddonKit
 
 /// The app's state shared by its windows: which features show, the selected tab and profile, Nokcandu's own updates,
 /// the welcome and messages.
@@ -54,6 +55,8 @@ final class AppModel: ObservableObject {
         if featureServicesReady { DesktopPad.shared.start(); PadDSUBridge.shared.configure(); ControllerOverlay.shared.start(); Routines.shared.watchShortcuts(); DualSenseEffects.shared.start()
             // Rumble a launcher game asks for on controllers only Nokcandu can rumble (docs/launcher-connection.md).
             ControllerRumbleRouter.shared.start() }
+        // Streams is an addon: loaded at launch only when it's on (later, when it's turned on: setFeatures).
+        if streamsEnabled { AddonLoader.shared.setStreams(on: true) }
         Notifier.shared.start()
         // A keyboard layout left on by an earlier Nokcandu that crashed during a stream: put the keyboard back.
         Task.detached(priority: .utility) { KeyRemap.recoverIfStale() }
@@ -147,7 +150,8 @@ final class AppModel: ObservableObject {
         ControllerOwnershipCoordinator.shared.start()
         DesktopPad.shared.start()
         if let visible = features.selection(sidebarTab) { sidebarTab = visible }
-        if !streamsEnabled { StreamsModel.shared.stopWatching() }
+        // Streams is loaded only once it's on; turning it off stops it (a running stream keeps going until ended).
+        AddonLoader.shared.setStreams(on: streamsEnabled)
         if firstSetup { PadDSUBridge.shared.configure(); ControllerOverlay.shared.start() }
         DesktopPad.shared.evaluate(force: true)
         if firstSetup { SteamControllerUSB.shared.updateFeatureVisibility() }

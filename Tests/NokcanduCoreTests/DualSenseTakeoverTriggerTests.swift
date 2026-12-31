@@ -1,9 +1,10 @@
 import XCTest
 import Metal
 @testable import NokcanduCore
+@testable import NokcanduStreams
 
 final class DualSenseTakeoverTriggerTests: XCTestCase {
-    typealias T = StreamAdaptiveTrigger
+    typealias T = AdaptiveTriggerEffect
 
     private func roundTrip(_ e: T) -> T? {
         let raw = e.rawEffect

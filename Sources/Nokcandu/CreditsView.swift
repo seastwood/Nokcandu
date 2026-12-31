@@ -1,4 +1,5 @@
 import SwiftUI
+import NokcanduAddonKit
 import AppKit
 
 /// Settings ▸ Credits: the open-source projects Nokcandu is built on or uses, with a way to support each one.

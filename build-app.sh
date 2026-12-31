@@ -47,7 +47,13 @@ nokcandu_select_signing_identity
 
 swift build ${SWIFT_OPTIONS[@]+"${SWIFT_OPTIONS[@]}"} -c release --product Nokcandu
 swift build ${SWIFT_OPTIONS[@]+"${SWIFT_OPTIONS[@]}"} -c release --product nokcandu-settings
+# Streams: a library loaded only when it's turned on, packaged below as Contents/PlugIns/Streams.nokaddon.
+swift build ${SWIFT_OPTIONS[@]+"${SWIFT_OPTIONS[@]}"} -c release --product NokcanduStreams
 BIN="$(swift build ${SWIFT_OPTIONS[@]+"${SWIFT_OPTIONS[@]}"} -c release --show-bin-path)"
+# The updater and the recovery copies run nokcandu-settings from outside the app, away from Contents/Frameworks.
+if otool -L "$BIN/nokcandu-settings" | grep -q libNokcanduCore; then
+  echo "nokcandu-settings must not need libNokcanduCore.dylib (it runs outside the app as the update helper)."; exit 1
+fi
 
 # Screen check: the main window laid out at its smallest size with worst-case content must fit (see UICheck.swift).
 # Runs the bare executable (its settings domain is separate from the installed app's) with an inert model.
@@ -73,7 +79,22 @@ APP="build/Nokcandu.app"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN/Nokcandu" "$APP/Contents/MacOS/Nokcandu"
+# The code the app, nokcandu-settings and the Streams addon share: one dynamic library, so each singleton exists once.
+mkdir -p "$APP/Contents/Frameworks"
+cp "$BIN/libNokcanduCore.dylib" "$APP/Contents/Frameworks/libNokcanduCore.dylib"
+# The Streams addon (docs/plugin-architecture.md): loaded only when Streams is turned on, and only if it was built
+# with this app (NokcanduAppVersion and NokcanduAppBuild below) and signed by the same signer.
+ADDON="$APP/Contents/PlugIns/Streams.nokaddon"
+mkdir -p "$ADDON/Contents/MacOS"
+cp "$BIN/libNokcanduStreams.dylib" "$ADDON/Contents/MacOS/Streams"
 cp "$BIN/nokcandu-settings" "$APP/Contents/Resources/nokcandu-settings"
+# SwiftPM adds the build folder's absolute path as a search path for its libraries; the app finds them in
+# Contents/Frameworks instead, and the build machine's paths don't belong in a release.
+for f in "$APP/Contents/MacOS/Nokcandu" "$APP/Contents/Resources/nokcandu-settings" "$APP/Contents/Frameworks/libNokcanduCore.dylib" "$ADDON/Contents/MacOS/Streams"; do
+  otool -l "$f" | awk '/cmd LC_RPATH/ { getline; getline; print $2 }' | while read -r rp; do
+    case "$rp" in "$(pwd)"/*) install_name_tool -delete_rpath "$rp" "$f" 2>/dev/null ;; esac
+  done
+done
 cp Resources/MenuBarIcon.png "$APP/Contents/Resources/"   # menu-bar icon (in colour, from the app icon)
 # Developer ID builds need hardened runtime and a secure timestamp for notarization.
 HARDEN=()
@@ -126,8 +147,27 @@ ${NOKCANDU_TEAM_ID:+  <key>NokcanduTrustedTeamID</key><string>${NOKCANDU_TEAM_ID
 </dict>
 </plist>
 PLIST
+cat > "$ADDON/Contents/Info.plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleExecutable</key><string>Streams</string>
+  <key>CFBundleIdentifier</key><string>io.github.seastwood.nokcandu.streams</string>
+  <key>CFBundleName</key><string>Streams</string>
+  <key>CFBundlePackageType</key><string>BNDL</string>
+  <key>CFBundleShortVersionString</key><string>${VERSION}</string>
+  <key>CFBundleVersion</key><string>${BUILD_NUMBER}</string>
+  <key>NSPrincipalClass</key><string>NokcanduStreamsAddon</string>
+  <key>NokcanduAppVersion</key><string>${VERSION}</string>
+  <key>NokcanduAppBuild</key><string>${BUILD_NUMBER}</string>
+</dict>
+</plist>
+PLIST
 
-# Signed with the identity chosen above (not notarized).
+# Signed with the identity chosen above (not notarized), innermost code first.
+codesign --force ${HARDEN[@]+"${HARDEN[@]}"} ${SIGN_KC[@]+"${SIGN_KC[@]}"} --sign "$SIGN_ID" "$APP/Contents/Frameworks/libNokcanduCore.dylib"
+codesign --force ${HARDEN[@]+"${HARDEN[@]}"} ${SIGN_KC[@]+"${SIGN_KC[@]}"} --sign "$SIGN_ID" "$ADDON"
 codesign --force ${HARDEN[@]+"${HARDEN[@]}"} ${SIGN_KC[@]+"${SIGN_KC[@]}"} --sign "$SIGN_ID" "$APP/Contents/Resources/nokcandu-settings"
 # The app's entitlements. With the hardened runtime (Developer ID, needed for notarization), macOS denies the
 # microphone unless the app declares it: streams use it for voice chat.

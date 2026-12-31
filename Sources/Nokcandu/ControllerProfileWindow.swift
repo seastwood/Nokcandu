@@ -1,8 +1,8 @@
 import SwiftUI
 import NokcanduCore
+import NokcanduAddonKit
 
 extension Notification.Name {
-    static let padProfilesChanged = Notification.Name("nokcandu.padProfilesChanged")
     /// The sidebar's profile folders changed (only how profiles are sorted).
     static let padProfileFoldersChanged = Notification.Name("nokcandu.padProfileFoldersChanged")
 }

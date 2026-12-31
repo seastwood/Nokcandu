@@ -1,5 +1,6 @@
 import XCTest
 @testable import NokcanduCore
+@testable import NokcanduStreams
 
 final class RoutinesTests: XCTestCase {
     typealias S = Routine.Step

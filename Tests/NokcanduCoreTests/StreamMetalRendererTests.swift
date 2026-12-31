@@ -4,6 +4,7 @@ import CoreVideo
 import Metal
 import VideoToolbox
 @testable import NokcanduCore
+@testable import NokcanduStreams
 
 /// The Metal renderer drawing real frames on this Mac's GPU, offscreen: colours for every pixel format the decoder
 /// produces, shape-keeping, and a full VideoToolbox encode → decode → draw round trip.
