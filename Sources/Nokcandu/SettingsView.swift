@@ -177,11 +177,11 @@ struct PadGyroAndNotesSettings: View {
                 .disabled(!PadHUD.enabled)
             Toggle("Per-profile notification settings", isOn: Binding(get: { PadNotificationPreferences.perProfile(profilesHaveOwn: PadProfiles.profiles().contains { $0.showLayerNote != nil || $0.showGyroNote != nil }) },
                                                                       set: { PadNotificationPreferences.setPerProfile($0); pad.objectWillChange.send(); NotificationCenter.default.post(name: .padProfilesChanged, object: nil) }))
-                .help("Off: the two note switches above apply to every profile. On: each profile can also hide its own layer notes and gyro on/off notes, in its Rumble settings (the Rumble button under the controller picture, or the Gyro settings). The switches above still turn a note off everywhere.")
+                .help("Off: the two note switches above apply to every profile. On: each profile can also hide its own layer notes and gyro on/off notes, in its Notifications panel (the bell button above the controller picture). The switches above still turn a note off everywhere.")
             Picker("Note position", selection: Binding(get: { PadHUD.position }, set: { PadHUD.position = $0; pad.objectWillChange.send() })) {
                 ForEach(PadNotePosition.allCases, id: \.self) { Text($0.title).tag($0) }
             }
-            .help("Where every on-screen note appears: over the desktop, over games and inside full-screen streams. A profile can hide its layer notes in its Rumble and Light settings.")
+            .help("Where every on-screen note appears: over the desktop, over games and inside full-screen streams. A profile can hide its layer notes in its Notifications panel (the bell button).")
         }
     }
 }

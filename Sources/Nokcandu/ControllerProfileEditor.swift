@@ -83,12 +83,14 @@ struct ControllerProfileEditor: View {
 
     enum Part: Hashable {
         case input(PadProfiles.Input), stick(Int), gyro, triggers, deviceInput(String, String), deviceAxis(String, Int)
-        case touchpad, tilt, macros, sequences, menus, feedback, headMotion
+        case touchpad, tilt, macros, sequences, menus, feedback, headMotion, notifications
         /// A Steam Controller (2026) trackpad (left 0, right 1): its right stick is a real stick, so `stick(1)` is that.
         case steamPad(Int)
     }
     /// The device shown on the left instead of the controller (nil: the controller).
     @State private var shownDevice: String?
+    /// What was selected before the bell opened the notification settings, to return to.
+    @State private var beforeNotifications: Part = .input(.a)
 
     init(profile: PadProfiles.Profile, all: [PadProfiles.Profile], embedded: Bool = false,
          settingsPanelOpen: Bool = false, page: PageHeader? = nil, editingLayout: ControllerLayout? = nil, onChange: @escaping (PadProfiles.Profile) -> Void) {
@@ -978,6 +980,10 @@ struct ControllerProfileEditor: View {
                 .toggleStyle(.button).labelStyle(.iconOnly)
                 .disabled(profile.layers.count < 2)
                 .help("Layer map: draw how the layers connect above the tabs, an arc for every way between two layers, with arrowheads showing one way or both. The tabs work as before.")
+            Toggle(isOn: Binding(get: { selection == .notifications }, set: { if $0 { if selection != .notifications { beforeNotifications = selection }; revealingSelection.wrappedValue = .notifications } else if selection == .notifications { selection = beforeNotifications } })) { Label("Notifications", systemImage: "bell") }
+                .toggleStyle(.button).labelStyle(.iconOnly)
+                .help("Notifications: choose which on-screen notes this profile shows, for layer changes and the gyro turning on or off.")
+                .accessibilityLabel("Notification settings")
             Button { newLayerName = ""; addingLayer = true } label: { Image(systemName: "plus") }
                 .help("Add a layer").disabled(profile.layers.count >= 8)
             Menu {
@@ -1198,6 +1204,7 @@ struct ControllerProfileEditor: View {
         case .sequences: sequencesInspector
         case .menus: menusInspector
         case .feedback: feedbackInspector
+        case .notifications: notificationsInspector
         case .headMotion:
             PadHeadProfileSettings(settings: headSettingsBinding, profileID: profile.id, layers: merged.layers.map(\.name), family: family,
                 remove: { headSourceBinding.wrappedValue = false }, editStick: { selection = .stick($0) }, editInput: { AnyView(inputEditor($0)) })
@@ -1457,7 +1464,6 @@ struct ControllerProfileEditor: View {
                     .font(.caption).foregroundStyle(.secondary)
             }
         }
-        onScreenNotesSection
         if g.wrappedValue.output == .wheel {
             Section {
                 slider("Full lock at", Binding(get: { g.wrappedValue.wheelAngle ?? 45 }, set: { var v = g.wrappedValue; v.wheelAngle = $0.rounded(); g.wrappedValue = v }),

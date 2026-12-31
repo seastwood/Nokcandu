@@ -345,25 +345,31 @@ extension ControllerProfileEditor {
                  : "The light is on DualSense and DualShock 4 controllers; rumble on controllers macOS can rumble (give a button “Rumble” to buzz on purpose). Games' own vibration reaches the controller as usual.")
                 .font(.caption).foregroundStyle(.secondary)
         }
-        onScreenNotesSection
     }
 
     /// Which notes this profile shows. They apply only with "Per-profile notification settings" on (Controller Settings).
     var perProfileNotes: Bool { PadNotificationPreferences.perProfile(profilesHaveOwn: everything.contains { $0.showLayerNote != nil || $0.showGyroNote != nil }) }
-    @ViewBuilder var onScreenNotesSection: some View {
+    /// Everything this profile says on screen, in one place: the bell button in the tool strip.
+    @ViewBuilder var notificationsInspector: some View {
         Section {
-            Toggle("Show a note when the layer changes", isOn: Binding(get: { profile.showLayerNote ?? PadProfiles.top(profile, all: everything, \.showLayerNote) ?? true }, set: { profile.showLayerNote = $0 }))
+            Toggle("Layer changes", isOn: Binding(get: { profile.showLayerNote ?? PadProfiles.top(profile, all: everything, \.showLayerNote) ?? true }, set: { profile.showLayerNote = $0 }))
                 .help("The layer's name on screen, in the layer's colour, as it switches. Off hides it for this profile only; the controller's light still changes.")
                 .disabled(!perProfileNotes)
-            Toggle("Show a note when the gyro turns on or off", isOn: Binding(get: { profile.showGyroNote ?? PadProfiles.top(profile, all: everything, \.showGyroNote) ?? true }, set: { profile.showGyroNote = $0 }))
+            Toggle("Gyro turns on or off", isOn: Binding(get: { profile.showGyroNote ?? PadProfiles.top(profile, all: everything, \.showGyroNote) ?? true }, set: { profile.showGyroNote = $0 }))
                 .help("\"Gyro on\" or \"Gyro off\" on screen as it switches. Off hides it for this profile only; pressing a gyro button still gets its reply.")
                 .disabled(!perProfileNotes)
         } header: {
-            InspectorTitle(title: "On-Screen Notes", subtitle: nil, symbol: "text.bubble")
+            InspectorTitle(title: "Notifications", subtitle: nil, symbol: "bell")
         } footer: {
             Text(perProfileNotes
-                 ? "Choose which notes this profile shows. Where they appear is set in Controller Settings. The controller's light and rumble are separate."
+                 ? "Choose which notes this profile shows on screen. Where they appear is set in Controller Settings."
                  : "These switches are off for now: every profile follows the note settings in Controller Settings. Turn on “Per-profile notification settings” there to choose per profile.")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+        Section {
+            Button("Rumble and Light Settings…") { selection = .feedback }
+        } footer: {
+            Text("The controller's rumble and light for layer and gyro changes are set under Rumble.")
                 .font(.caption).foregroundStyle(.secondary)
         }
     }
