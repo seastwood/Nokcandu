@@ -4,7 +4,7 @@ import Foundation
 /// of Nokcandu; Streams is an optional addon (Settings › Addons), off on a fresh installation since 0.17.3.
 public enum AppFeature: String, CaseIterable, Identifiable, Codable {
     /// In the order of the tabs: Nokcandu is a controller remapper first and a streaming client second. (Windows
-    /// games moved to Nokcanlaunch in 0.17; an old "games" value in the saved preference is ignored.)
+    /// games moved to Nokcandu-Launcher in 0.17; an old "games" value in the saved preference is ignored.)
     case profiles, streams
     public var id: String { rawValue }
     public var title: String {
@@ -40,7 +40,7 @@ public struct AppFeatures: Equatable {
     public init(defaults: UserDefaults, hasStreamsData: () -> Bool) {
         // An absent preference means the remapper only on a fresh installation, and every feature on an existing one
         // (welcome completed, or saved streaming hosts), so nobody who streams loses the Streams tab by updating. An empty array means all
-        // hidden. Unknown values (such as "games", saved before Windows games moved to Nokcanlaunch) are skipped; a
+        // hidden. Unknown values (such as "games", saved before Windows games moved to Nokcandu-Launcher) are skipped; a
         // list of nothing but unknown values (someone who showed only Windows games) shows every feature rather than
         // an empty window.
         if let values = defaults.stringArray(forKey: Self.defaultsKey) {

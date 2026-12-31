@@ -16,10 +16,11 @@ public enum StreamsOptionalNotice {
     public static func markShown(defaults: UserDefaults) { defaults.set(true, forKey: shownKey) }
 }
 
-/// Nokcanlaunch, the companion app for Windows games, as listed in Settings › Addons. It stays a separate app
-/// (docs/plugin-architecture.md); Nokcandu only finds, opens or links to it.
+/// Nokcandu-Launcher, the companion app for Windows games, as listed in Settings › Addons. It stays a separate app
+/// (docs/plugin-architecture.md); Nokcandu only finds, opens or links to it. It was called Nokcanlaunch up to its 0.17.1 release; the
+/// bundle identifier kept that name so installed copies, their launcher connection and settings carry over.
 public enum CompanionLauncher {
-    public static let name = "Nokcanlaunch"
+    public static let name = "Nokcandu-Launcher"
     public static let bundleIdentifier = "io.github.seastwood.nokcanlaunch"
-    public static let pageURL = GamesMovedNotice.nokcanlaunchURL
+    public static let pageURL = GamesMovedNotice.launcherURL
 }

@@ -57,7 +57,7 @@
 - **Streaming client** for Sunshine, Apollo and GameStream hosts: H.264, HEVC and AV1 up to 120 fps, optional MetalFX upscaling and frame generation, Fit/Fill/Stretch picture shape, your controller profile, keyboard, mouse and Mac microphone sent to the PC.
 - **PlayStation streams:** play your PS5 or PS4 with Remote Play on your home network, with your controller profiles sent as a DualSense, adaptive triggers, haptics and voice chat. Not made or approved by Sony: Sony's terms allow it to act against a PSN account or console for unauthorized software, so use it at your own risk. To keep that risk low it never streams through Sony's servers (no Remote Play over the internet).
 
-Looking for Windows games? They moved to **[Nokcanlaunch](https://github.com/seastwood/Nokcanlaunch)**, a separate app, in Nokcandu 0.17. Nokcandu's profiles still work in its games. See [Windows games moved to Nokcanlaunch](docs/windows-games-moved.md).
+Looking for Windows games? They moved to **[Nokcandu-Launcher](https://github.com/seastwood/Nokcandu-Launcher)**, a separate app, in Nokcandu 0.17. Nokcandu's profiles still work in its games. See [Windows games moved to Nokcandu-Launcher](docs/windows-games-moved.md).
 
 ## How the remapper works
 
@@ -67,7 +67,7 @@ Nokcandu reads your controller, applies your profile, and hands the result to wh
 | --- | --- |
 | **A stream from your PC** | Your mapped controller, sent to the PC as the controller type you chose, plus keys and mouse. |
 | **A Mac app or game** | Buttons mapped to keys and mouse work everywhere (macOS asks once for Accessibility access). Buttons left as controller buttons reach the game as your real controller: macOS lets only apps Apple has approved create a virtual controller. |
-| **A game from a game launcher such as Nokcanlaunch** | Keys and mouse go straight to the game, and the launcher's controller driver presents your controller ([launcher connection](docs/launcher-connection.md)). |
+| **A game from a game launcher such as Nokcandu-Launcher** | Keys and mouse go straight to the game, and the launcher's controller driver presents your controller ([launcher connection](docs/launcher-connection.md)). |
 
 **Why build the remapper into streams?** Because Nokcandu runs both ends: it reads the controller *and* delivers to the host. There's no virtual device to install, no driver, and no second app fighting over the controller, so the game sees one controller, never two. Profiles switch by themselves as you change apps or start a stream, and turning a profile off gives you the controller back as it is.
 
@@ -86,7 +86,7 @@ Nokcandu reads your controller, applies your profile, and hands the result to wh
 
 - Nokcandu doesn't include or download games.
 - Problems? [Open an issue](https://github.com/seastwood/Nokcandu/issues), or use **Help → Report a Problem** in the app.
-- Problems with a Windows game go to [Nokcanlaunch](https://github.com/seastwood/Nokcanlaunch/issues).
+- Problems with a Windows game go to [Nokcandu-Launcher](https://github.com/seastwood/Nokcandu-Launcher/issues).
 - Security problems: please report them privately, as described in [SECURITY.md](SECURITY.md).
 
 ## Build from source

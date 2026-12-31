@@ -117,7 +117,7 @@ final class AppFeaturesTests: XCTestCase {
         }
     }
 
-    /// Windows games moved to Nokcanlaunch: a saved "games" is skipped, and someone who showed only games gets
+    /// Windows games moved to Nokcandu-Launcher: a saved "games" is skipped, and someone who showed only games gets
     /// every remaining feature instead of an empty window.
     func testSavedGamesFeatureFromEarlierVersions() throws {
         try withDefaults { defaults in

@@ -35,6 +35,6 @@ cask "nokcandu" do
 
     `brew uninstall --zap` also removes Nokcandu's settings and controller profiles;
     export your profiles first. Windows game apps made by Nokcandu 0.16 and earlier stay
-    where they are (Nokcanlaunch manages them now).
+    where they are (Nokcandu-Launcher manages them now).
   EOS
 end

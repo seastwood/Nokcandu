@@ -3,8 +3,8 @@
 For current troubleshooting conclusions and implementation knowledge, start with the [documentation index](index.md).
 
 Nokcandu is a controller remapper and streaming client for Apple silicon Macs. It began as a Windows game launcher
-built on Wine; that part moved to [Nokcanlaunch](https://github.com/seastwood/Nokcanlaunch) in 0.17, together with
-its milestone history (see [Windows games moved to Nokcanlaunch](windows-games-moved.md)).
+built on Wine; that part moved to [Nokcandu-Launcher](https://github.com/seastwood/Nokcandu-Launcher) in 0.17, together with
+its milestone history (see [Windows games moved to Nokcandu-Launcher](windows-games-moved.md)).
 
 ## Build
 

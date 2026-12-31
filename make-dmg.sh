@@ -25,7 +25,7 @@ You only need to do this once. Nokcandu updates itself after that.
 Requirements: a Mac with Apple silicon (M1 or later), macOS 14 or newer.
 Choose Remapping and/or Streaming on the welcome screen. Change your choices later in
 Settings → General → Features. Hiding a feature keeps its profiles and paired PCs saved.
-Windows games are run by Nokcanlaunch, a separate app: https://github.com/seastwood/Nokcanlaunch
+Windows games are run by Nokcandu-Launcher, a separate app: https://github.com/seastwood/Nokcandu-Launcher
 
 Source code, help and updates: https://github.com/seastwood/Nokcandu
 TXT

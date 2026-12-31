@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Rumble a Windows game asks for, on a controller SDL can't rumble: a game launcher's helper (Nokcanlaunch: Resources/rawmouse/padmap.m)
+// Rumble a Windows game asks for, on a controller SDL can't rumble: a game launcher's helper (Nokcandu-Launcher: Resources/rawmouse/padmap.m)
 // sends it here and Nokcandu plays it with the controller's own haptics.
 import Foundation
 

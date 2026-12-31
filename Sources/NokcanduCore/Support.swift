@@ -21,7 +21,7 @@ public enum NokPaths {
     /// Set only by Nokcandu’s saved-settings helper to find the installed app’s verified resources.
     nonisolated(unsafe) public static var resourceOverride: URL?
     public static var home: URL { FileManager.default.homeDirectoryForCurrentUser }
-    /// Where Windows game apps made by Nokcandu 0.16 and earlier were kept (Windows games moved to Nokcanlaunch in
+    /// Where Windows game apps made by Nokcandu 0.16 and earlier were kept (Windows games moved to Nokcandu-Launcher in
     /// 0.17). Only read, to tell people with games where they went; Nokcandu never changes anything in it.
     public static var legacyGameAppsFolders: [URL] {
         [home.appendingPathComponent("Applications/Nokcandu Games", isDirectory: true),

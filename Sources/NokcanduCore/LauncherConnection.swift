@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import Foundation
 
-/// Nokcandu's connection to a game launcher that runs Windows games with Nokcandu's helper inside them: Nokcanlaunch,
+/// Nokcandu's connection to a game launcher that runs Windows games with Nokcandu's helper inside them: Nokcandu-Launcher,
 /// and the game apps Nokcandu 0.16 and earlier made. Nokcandu itself installs, launches and changes no games; it only
 /// recognises such a game when it comes to the front and talks to the helper the way the helper expects. Everything
 /// here is optional: with no launcher on the Mac, none of it runs. The protocol is in docs/launcher-connection.md.

@@ -21,7 +21,7 @@ struct SettingsView: View {
         .frame(width: 780, height: 640)
         .onAppear { normalizeTab() }
     }
-    /// Tabs of earlier versions (Storage, Accounts, Advanced) were for Windows games, which moved to Nokcanlaunch.
+    /// Tabs of earlier versions (Storage, Accounts, Advanced) were for Windows games, which moved to Nokcandu-Launcher.
     private func normalizeTab() {
         if !["general", "addons", "updates", "credits"].contains(tab) { tab = "general" }
     }

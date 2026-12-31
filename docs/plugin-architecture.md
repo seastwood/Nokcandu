@@ -18,7 +18,7 @@ headers on December 30, 2026. Claims marked **hypothesis** still need a test bui
 | --- | --- |
 | Should optional parts be supported at all? | Yes, in two narrow shapes (below). Not as a general plugin SDK that loads other people's code into Nokcandu. |
 | Streaming: addon or plugin? | **Addon**: first-party, built from this repository in the same release, signed with the same identity, installed and removed in Settings › Addons. |
-| The launcher? | A **companion app** (Nokcanlaunch, to be renamed Nokcandu-Launcher) listed and installable from the same Addons page, connected through the existing [launcher connection](launcher-connection.md). It stays a separate app, not code loaded into Nokcandu. |
+| The launcher? | A **companion app** (Nokcandu-Launcher, to be renamed Nokcandu-Launcher) listed and installable from the same Addons page, connected through the existing [launcher connection](launcher-connection.md). It stays a separate app, not code loaded into Nokcandu. |
 | Tsuki? | A **connector**: a small library Tsuki loads (it implements Tsuki's `controller-source/1` and `desktop-input/1`) that talks to the running Nokcandu over a local, versioned protocol. Nokcandu does the remapping; Tsuki gets finished controller states. |
 | Is Tsuki an output plugin? | Yes, from Nokcandu's side it is an **output**: remapped controllers go to it. It is also a **feedback source**: rumble and trigger effects from the game come back through it to the real controller. |
 | What would an input plugin be? | Anything that delivers controller state *into* Nokcandu's remapper that Nokcandu does not read itself: controllers of remote players arriving at a game host on this Mac (Sunshine), a phone used as a controller or motion source. |
@@ -34,7 +34,7 @@ These terms are used in code, settings and docs from now on.
 | --- | --- | --- |
 | **Remapper** (core) | What every installation has: controller drivers, profiles, the pad engine, keyboard/mouse output, the overlay and notes, routines | `NokcanduPadEngine`, `NokcanduCore` (minus Streams), the Controls tab |
 | **Addon** | Optional *first-party* code built from this repository, version-locked to the app, loaded into Nokcandu's process after the user installs it | Streams (Moonlight-based streaming and PlayStation Remote Play) |
-| **Companion app** | A separate first-party app that works with Nokcandu through a published protocol; installed and opened from the Addons page | Nokcanlaunch / Nokcandu-Launcher |
+| **Companion app** | A separate first-party app that works with Nokcandu through a published protocol; installed and opened from the Addons page | Nokcandu-Launcher / Nokcandu-Launcher |
 | **Connector** | An integration with *other* software through a published local protocol: the link protocol of section 5 for new ones. The other side is a separate process, or a library loaded by the other app, never by Nokcandu | Tsuki connector, a Sunshine input connector; the launcher connection is the existing, older example |
 | **Input** (source) | Something that delivers controller, motion or touch state to the remapper | Built-in HID drivers, GameController, the Steam direct reader, a connector's remote players |
 | **Output** (sink) | Something that receives the remapper's results | Keyboard/mouse events, a virtual controller, the launcher socket, Streams, the Tsuki connector, the DSU motion server |
@@ -115,7 +115,7 @@ code in Nokcandu.
 - **Code location.** The protocol header (`nokcandu_link.h`, plain C, no dependencies) and a small C client live in
   this repository and are licensed so that other projects can include them. Connectors copy a pinned version.
 
-The protocol also gives Nokcanlaunch a path forward: the launcher connection can move onto it in a later version
+The protocol also gives Nokcandu-Launcher a path forward: the launcher connection can move onto it in a later version
 while the current files and sockets stay for game apps made by Nokcandu 0.16 and earlier.
 
 ## 6. Addons (Streams)
@@ -283,13 +283,13 @@ Reported here because it constrains the shape, not decided.
 | Nokcandu | Remapper, Streams addon (separate product), link protocol header and client, Settings › Addons | Keep Streams here. It changes with the remapper (takeover, overlay, notes, triggers, seats), and the addon is version-locked to the app, so two repositories would need paired commits for most changes and could drift |
 | Nokcandu-Tsuki-Plugin | The Tsuki connector library and its binding JSON | Use it: separate build against Tsuki's SDK, installed into Tsuki, on Tsuki's ABI schedule |
 | Nokcandu-Stream | Nothing yet | **Not recommended** for now, for the reason in the first row. Reconsider only if Streams later becomes a separate app |
-| Nokcanlaunch (to become Nokcandu-Launcher) | The launcher companion app | Unchanged; the rename and its links are planned with the Streams work |
+| Nokcandu-Launcher (to become Nokcandu-Launcher) | The launcher companion app | Unchanged; the rename and its links are planned with the Streams work |
 
 ## 11. Phases
 
 | Phase | Content | Status |
 | --- | --- | --- |
-| 1a | Fresh installations start with the remapper only; Settings › Addons (Streams switch, Nokcanlaunch, Tsuki listed as in development); one-time notice for existing streamers; nothing removed automatically | Done in 0.17.3 |
+| 1a | Fresh installations start with the remapper only; Settings › Addons (Streams switch, Nokcandu-Launcher, Tsuki listed as in development); one-time notice for existing streamers; nothing removed automatically | Done in 0.17.3 |
 | 1b | Streams as a bundle in `Contents/PlugIns`, loaded only when turned on: `NokcanduCore`/`NokcanduPadEngine` as shared dynamic libraries, the `NokcanduAddon` protocol replacing the direct calls listed in section 6, the adaptive-trigger type staying in the core | Not started |
 | 1c | Streams downloaded on turning it on: release asset, signer pinning and SHA-256 check, matching version on app updates, migration that installs it for anyone with Streams on before the first launch | Not started; after 1b |
 | 2 | Link protocol (`nokcandu_link.h`), then the Tsuki connector in Nokcandu-Tsuki-Plugin; first verify that a macOS Tsuki build loads native plugins | Not started |

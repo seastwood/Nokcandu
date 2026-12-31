@@ -1561,7 +1561,7 @@ public enum PadProfiles {
         LibraryCache.shared.forget(file.path)
     }
     /// "Use a Profile Everywhere": the chosen profile's ID (written by the app), and that profile compiled. A game
-    /// launcher's helper inside its games (Nokcanlaunch, and games made with Nokcandu 0.16 and earlier) reads these and
+    /// launcher's helper inside its games (Nokcandu-Launcher, and games made with Nokcandu 0.16 and earlier) reads these and
     /// uses that profile instead of the game's own while the flag is there (docs/launcher-connection.md).
     public static var everywhereFile: URL { NokPaths.support.appendingPathComponent("controller-profiles-everywhere") }
     public static var everywhereMapFile: URL { NokPaths.support.appendingPathComponent("controller-profiles-everywhere.map") }

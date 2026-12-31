@@ -1,8 +1,8 @@
-# Windows games moved to Nokcanlaunch
+# Windows games moved to Nokcandu-Launcher
 
 Starting with version 0.17, Nokcandu is a controller remapper and streaming client. Installing, running, fixing,
 updating and moving Windows games (Wine engines, game stores, recipes, game fixes, storage and game settings) moved
-to [Nokcanlaunch](https://github.com/seastwood/Nokcanlaunch), a separate app that continues that part of Nokcandu.
+to [Nokcandu-Launcher](https://github.com/seastwood/Nokcandu-Launcher), a separate app that continues that part of Nokcandu.
 
 Keeping the two apart makes Nokcandu smaller, faster to build and easier to keep stable. Wine and game-store
 support changes often and needs a lot of upkeep that people who only remap controllers or stream don't need.
@@ -15,14 +15,14 @@ The update deletes, moves or rewrites nothing.
   its own Wine engine and helper, so it still opens from Finder, the Dock or Launchpad like any Mac app.
 - **Saves and game settings** stay inside each game app and its Windows environment, unchanged.
 - **Nokcandu's saved game data** (library records, recipes, downloaded runtimes in
-  `~/Library/Application Support/Nokcandu`) stays on disk. Nokcandu 0.17 doesn't read it. Nokcanlaunch or an older
+  `~/Library/Application Support/Nokcandu`) stays on disk. Nokcandu 0.17 doesn't read it. Nokcandu-Launcher or an older
   Nokcandu can.
 - **Controller profiles still work in these games.** Nokcandu recognises a game app's helper when the game is in
   front and applies your profiles as before. A game that runs a profile of its own keeps it (see
   [Launcher connection](launcher-connection.md)).
 
 The first time 0.17 opens on a Mac that had Windows games (game apps in the usual folders, game library records, or
-the Games feature turned on), it shows one notice explaining this, with links to Nokcanlaunch and this page. It
+the Games feature turned on), it shows one notice explaining this, with links to Nokcandu-Launcher and this page. It
 doesn't appear again.
 
 ## What Nokcandu no longer does
@@ -46,7 +46,7 @@ to apply everywhere, a per-app rule or a controller's own profile covers the sam
 
 ## Undo
 
-- To keep managing games in one app, install Nokcanlaunch. It reads the same game apps and saved data.
+- To keep managing games in one app, install Nokcandu-Launcher. It reads the same game apps and saved data.
 - To go back to the combined app, install Nokcandu 0.16.x from the
   [releases page](https://github.com/seastwood/Nokcandu/releases), or use Settings › Updates › Restore Previous
   Version if 0.16 was the version installed before. Nothing has to be restored by hand: 0.17 didn't change any

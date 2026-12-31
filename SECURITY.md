@@ -39,7 +39,7 @@ In scope:
 
 Out of scope:
 
-- Bugs in game launchers (including Nokcanlaunch), games, Steam or other third-party software (report those to their projects), unless
+- Bugs in game launchers (including Nokcandu-Launcher), games, Steam or other third-party software (report those to their projects), unless
   Nokcandu makes them exploitable
 - Problems that need an already compromised Mac or administrator access
 - Games' own anti-cheat or terms of service

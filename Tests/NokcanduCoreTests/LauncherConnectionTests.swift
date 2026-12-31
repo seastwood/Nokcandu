@@ -1,7 +1,7 @@
 import XCTest
 @testable import NokcanduCore
 
-/// Nokcandu recognises a game launcher's games (Nokcanlaunch, and game apps made by Nokcandu 0.16 and earlier) only by
+/// Nokcandu recognises a game launcher's games (Nokcandu-Launcher, and game apps made by Nokcandu 0.16 and earlier) only by
 /// the helper inside them, and never changes them.
 final class LauncherConnectionTests: XCTestCase {
     var root: URL!

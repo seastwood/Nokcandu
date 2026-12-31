@@ -59,7 +59,7 @@ struct FeatureChoices: View {
     }
 }
 
-/// Once, after updating from 0.16 or earlier with Windows games: they moved to Nokcanlaunch, and nothing of theirs
+/// Once, after updating from 0.16 or earlier with Windows games: they moved to Nokcandu-Launcher, and nothing of theirs
 /// was changed.
 struct GamesMovedView: View {
     @EnvironmentObject var model: AppModel
@@ -70,7 +70,7 @@ struct GamesMovedView: View {
             HStack(spacing: 14) {
                 Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 56, height: 56)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Windows games moved to Nokcanlaunch").font(.title2.bold())
+                    Text("Windows games moved to Nokcandu-Launcher").font(.title2.bold())
                     Text("Nokcandu is now a controller remapper and streaming client.")
                         .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
@@ -78,12 +78,12 @@ struct GamesMovedView: View {
             VStack(alignment: .leading, spacing: 8) {
                 point("checkmark.shield", "Nothing was removed or changed: your game apps, saves, Windows environments and engines are where they were.")
                 point("play.circle", "Your games still open from Finder, Launchpad or the Dock, as Mac apps.")
-                point("square.stack.3d.up", "Installing, updating, fixing and moving Windows games is now done in Nokcanlaunch, a separate app.")
-                point("gamecontroller", "Your controller profiles and streams are unchanged. Profiles still work in Nokcanlaunch games, either as each app's profile or used everywhere.")
+                point("square.stack.3d.up", "Installing, updating, fixing and moving Windows games is now done in Nokcandu-Launcher, a separate app.")
+                point("gamecontroller", "Your controller profiles and streams are unchanged. Profiles still work in Nokcandu-Launcher games, either as each app's profile or used everywhere.")
             }
             HStack {
                 Button("What Changed") { NSWorkspace.shared.open(GamesMovedNotice.guideURL) }
-                Button("Get Nokcanlaunch") { NSWorkspace.shared.open(GamesMovedNotice.nokcanlaunchURL) }
+                Button("Get Nokcandu-Launcher") { NSWorkspace.shared.open(GamesMovedNotice.launcherURL) }
                 Spacer()
                 Button("OK") { dismiss() }.keyboardShortcut(.defaultAction).buttonStyle(.borderedProminent)
             }

@@ -8,8 +8,8 @@ The [README](../README.md) introduces the app. This folder holds design notes, i
 | --- | --- |
 | [Development](DEVELOPMENT.md) | Building, testing and releasing; historical milestones |
 | [Engineering learnings](engineering-learnings.md) | Confirmed lessons, the scope of each fix, evidence and open issues. Read this before changing shared behaviour |
-| [Windows games moved to Nokcanlaunch](windows-games-moved.md) | Why the game launcher left Nokcandu in 0.17, what happens to existing games and settings, and how to undo it |
-| [Launcher connection](launcher-connection.md) | The files and sockets through which Nokcandu's profiles reach games run by a game launcher such as Nokcanlaunch |
+| [Windows games moved to Nokcandu-Launcher](windows-games-moved.md) | Why the game launcher left Nokcandu in 0.17, what happens to existing games and settings, and how to undo it |
+| [Launcher connection](launcher-connection.md) | The files and sockets through which Nokcandu's profiles reach games run by a game launcher such as Nokcandu-Launcher |
 
 ## Features and design
 
@@ -59,12 +59,12 @@ Dated investigations and handoff notes. Each is a point-in-time snapshot: where 
 
 ### Investigations
 
-Investigations into running Windows games (Wine, game stores, launchers, game fixes, storage, IPX networking and the game microphone) moved to the [Nokcanlaunch repository](https://github.com/seastwood/Nokcanlaunch/tree/main/docs/investigations) with the game launcher.
+Investigations into running Windows games (Wine, game stores, launchers, game fixes, storage, IPX networking and the game microphone) moved to the [Nokcandu-Launcher repository](https://github.com/seastwood/Nokcandu-Launcher/tree/main/docs/investigations) with the game launcher.
 
 | Date | Investigation | Summary |
 | --- | --- | --- |
 | 2026-12-23 | [Release run dropped before it started](investigations/release-runner-not-acquired-2026-12-23.md) | No free `xcode-27` runner within GitHub's wait; evidence, automatic re-run of such runs, alternatives ruled out |
-| 2026-12-23 | [Windows games split into Nokcanlaunch](investigations/windows-games-split-2026-12-23.md) | What was removed, what stays (the launcher connection), migration of settings and saved data, verification and open follow-ups |
+| 2026-12-23 | [Windows games split into Nokcandu-Launcher](investigations/windows-games-split-2026-12-23.md) | What was removed, what stays (the launcher connection), migration of settings and saved data, verification and open follow-ups |
 | 2026-12-18 | [One controller typing another's profile; Use on the Mac](investigations/controller-profile-crossover-2026-12-18.md) | GitHub issue 22: unknown and taken-copy controller input kept out of player 1's profile, kind/elimination matching, per-controller Use on the Mac |
 | 2026-11-19 | [Moonlight PC 6.2.0 review](investigations/moonlight-qt-6.2.0-review-2026-11-19.md) | Upstream core loss-recovery fixes, extended keys, HDR metadata, full-range default, DualSense adaptive triggers, client ID, ⌃⌥⇧K, what was left out and why |
 | 2026-11-19 | [Metal renderer and latency](investigations/metal-renderer-2026-11-19.md) | Why Metal, what was ported from Moonlight, V-sync off, newest-frame drawing, fallback, decode-to-screen measurement and how to compare renderers |

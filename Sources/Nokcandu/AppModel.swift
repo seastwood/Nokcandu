@@ -31,7 +31,7 @@ final class AppModel: ObservableObject {
     @Published var showReport = false
     /// The welcome opens once on a new installation, at the choice of Remapping or Streaming.
     @Published var showWelcome = !UserDefaults.standard.bool(forKey: "welcomeDone")
-    /// Once, for people who had Windows games in Nokcandu 0.16 or earlier: where they went (Nokcanlaunch).
+    /// Once, for people who had Windows games in Nokcandu 0.16 or earlier: where they went (Nokcandu-Launcher).
     @Published var showGamesMoved = false { didSet { if oldValue && !showGamesMoved { presentNextNoticeLater() } } }
     /// Once, for people who streamed before Streams became an optional addon: they may turn it off in Settings › Addons.
     @Published var showStreamsOptional = false
@@ -155,7 +155,7 @@ final class AppModel: ObservableObject {
     /// nokcandu:// links: a shared controller profile (Share → Copy Link).
     func openURL(_ url: URL) {
         if url.scheme == "nokcandu", url.host == PadProfileLink.host { ProfileActions.openLink(url, model: self); return }
-        if url.scheme == "nokcandu" { say("Windows games, game stores and game recipes moved to Nokcanlaunch.") }
+        if url.scheme == "nokcandu" { say("Windows games, game stores and game recipes moved to Nokcandu-Launcher.") }
     }
 
     // MARK: Layout checks

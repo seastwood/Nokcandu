@@ -28,4 +28,4 @@ Four vendor interfaces are receiver slots, not four connected controllers.
 
 The wireless receipt also checks two matching remote identity replies without printing the unit string. `--simulate-mode-loss` is a controlled fault test: it requires a matching identity recovery receipt and current captured settings, restores that measured baseline, then waits four seconds for the app to recapture. On failure it attempts to restore the pretrial captured state. `--restore-observed-original` is a narrowly guarded repair for this investigation's previously measured 3/0/1/0/2 baseline; it is not a general reset command and must not be used for an unknown controller. Do not run observation probes concurrently with final typing/haptic acceptance checks.
 
-Probes for Windows games under Wine (DirectInput/XInput enumeration, the Wine HID patches and the helper interposition test) moved to Nokcanlaunch with the game launcher.
+Probes for Windows games under Wine (DirectInput/XInput enumeration, the Wine HID patches and the helper interposition test) moved to Nokcandu-Launcher with the game launcher.

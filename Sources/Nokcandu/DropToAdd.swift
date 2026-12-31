@@ -14,7 +14,7 @@ enum DropToAdd {
         guard !urls.isEmpty else { return .unknown("Nothing to add.") }
         if urls.allSatisfy(RoutineFiles.isRoutineFile) { return .routines(urls) }
         if urls.allSatisfy(holdsControllerProfiles) { return .controllerProfiles(urls) }
-        return .unknown("Drop controller profiles (their files or a zip of them) or routine files. Windows games moved to Nokcanlaunch.")
+        return .unknown("Drop controller profiles (their files or a zip of them) or routine files. Windows games moved to Nokcandu-Launcher.")
     }
     /// A controller profile file, a zip with profile files in it, or a folder with them directly in it.
     static func holdsControllerProfiles(_ u: URL) -> Bool {

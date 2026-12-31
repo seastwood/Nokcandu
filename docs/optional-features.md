@@ -7,8 +7,8 @@ policies: Streams' code still ships inside the app. Making Streams a separately 
 of [Addons, connectors and plugins](plugin-architecture.md); the statement in earlier revisions that features are
 "not downloadable plugins" describes 0.17.0–0.17.2 and is superseded by that plan.
 
-Until 0.16 there was a third feature, Games (Windows games through Wine). It moved to Nokcanlaunch in 0.17; see
-[Windows games moved to Nokcanlaunch](windows-games-moved.md). The Games-related statements in earlier
+Until 0.16 there was a third feature, Games (Windows games through Wine). It moved to Nokcandu-Launcher in 0.17; see
+[Windows games moved to Nokcandu-Launcher](windows-games-moved.md). The Games-related statements in earlier
 revisions of this document are superseded.
 
 ## Behavior and preservation
@@ -38,7 +38,7 @@ shows every feature rather than an empty window. An explicitly empty list still 
 ## Streams became optional (0.17.3)
 
 - **Settings › Addons** lists Streams (an on/off switch with what turning it off does and keeps), the companion app
-  Nokcanlaunch (Open when installed, found by its bundle identifier; otherwise a link to its page) and the Tsuki
+  Nokcandu-Launcher (Open when installed, found by its bundle identifier; otherwise a link to its page) and the Tsuki
   connector (in development, no action yet). General › Features now shows only Remapping, with a button to Addons.
 - **Notice for existing users.** Once, an installation that completed the welcome and shows Streams sees "Streams is
   now optional": nothing changed for them, they may turn Streams off in Settings › Addons with their data kept, and

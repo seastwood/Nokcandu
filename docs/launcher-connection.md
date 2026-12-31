@@ -1,13 +1,13 @@
 # Launcher connection
 
 Nokcandu is a controller remapper and streaming client. It doesn't install, launch or change Windows games. Since
-0.17 that is done by [Nokcanlaunch](https://github.com/seastwood/Nokcanlaunch), a separate app (see
-[Windows games moved to Nokcanlaunch](windows-games-moved.md)). This document describes the small, optional
+0.17 that is done by [Nokcandu-Launcher](https://github.com/seastwood/Nokcandu-Launcher), a separate app (see
+[Windows games moved to Nokcandu-Launcher](windows-games-moved.md)). This document describes the small, optional
 protocol through which Nokcandu's controller profiles still reach games such a launcher runs, so that people who
 want both can use them together.
 
 The protocol is the one game apps made by Nokcandu 0.16 and earlier already speak, unchanged. Those game apps
-carry their own copy of the helper, so they keep working with Nokcandu 0.17 and need no update. Nokcanlaunch keeps
+carry their own copy of the helper, so they keep working with Nokcandu 0.17 and need no update. Nokcandu-Launcher keeps
 the helper side; Nokcandu keeps only the reading side, in `Sources/NokcanduCore/LauncherConnection.swift`, with
 tests in `Tests/NokcanduCoreTests/LauncherConnectionTests.swift`.
 
@@ -71,4 +71,4 @@ The two sides now ship separately, so a change must keep working with the other 
 - Add new files or message kinds rather than changing the meaning of existing ones, and ignore unknown ones.
 - Keep the file names and formats above stable. Game apps made by Nokcandu 0.16 and earlier will never be updated by
   Nokcandu.
-- Record any change here and in Nokcanlaunch's copy of this document in the same release.
+- Record any change here and in Nokcandu-Launcher's copy of this document in the same release.
