@@ -154,9 +154,12 @@ struct RemoveStreamsSheet: View {
             Text("Remove Streams?").font(.headline)
             Text("Streams' code is deleted from this Mac. You can install it again at any time in Settings › Addons.")
                 .fixedSize(horizontal: false, vertical: true)
-            Toggle("Also remove its data", isOn: $alsoData)
-            Text("Paired PCs, PlayStation consoles and their keys, and stream icons are moved to the Trash. Controller profiles, including those used in streams, are kept.")
-                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            VStack(alignment: .leading, spacing: 4) {
+                Toggle("Also remove its data", isOn: $alsoData)
+                Text("If ticked, paired PCs, PlayStation consoles and their keys, and stream icons are moved to the Trash. If not, they stay on this Mac. Controller profiles, including those used in streams, are always kept.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    .padding(.leading, 20)
+            }
             HStack {
                 Spacer()
                 Button("Cancel") { done(false) }.keyboardShortcut(.cancelAction)
