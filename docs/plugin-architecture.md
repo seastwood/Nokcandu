@@ -1,6 +1,9 @@
 # Addons, connectors and plugins
 
-Written December 30, 2026. Status: **design, accepted as the direction; nothing implemented yet.** This document
+Written December 30, 2026. Status: **design, accepted as the direction; first step implemented in 0.17.3** (Streams
+off on fresh installations, Settings › Addons, the notice for existing users; see
+[Optional features](optional-features.md#streams-became-optional-0173)). Streams' code still ships inside the app;
+the bundle split (section 6) and the connectors (section 7) are not implemented yet. This document
 settles the vocabulary, the boundaries and the repository layout for optional parts of Nokcandu. The work that
 makes Streams optional and builds the Tsuki connector follows it and should not re-decide these points. Where this
 document and [Optional features](optional-features.md) disagree ("not downloadable plugins"), this document
@@ -282,7 +285,16 @@ Reported here because it constrains the shape, not decided.
 | Nokcandu-Stream | Nothing yet | **Not recommended** for now, for the reason in the first row. Reconsider only if Streams later becomes a separate app |
 | Nokcanlaunch (to become Nokcandu-Launcher) | The launcher companion app | Unchanged; the rename and its links are planned with the Streams work |
 
-## 11. Is it worth doing?
+## 11. Phases
+
+| Phase | Content | Status |
+| --- | --- | --- |
+| 1a | Fresh installations start with the remapper only; Settings › Addons (Streams switch, Nokcanlaunch, Tsuki listed as in development); one-time notice for existing streamers; nothing removed automatically | Done in 0.17.3 |
+| 1b | Streams as a bundle in `Contents/PlugIns`, loaded only when turned on: `NokcanduCore`/`NokcanduPadEngine` as shared dynamic libraries, the `NokcanduAddon` protocol replacing the direct calls listed in section 6, the adaptive-trigger type staying in the core | Not started |
+| 1c | Streams downloaded on turning it on: release asset, signer pinning and SHA-256 check, matching version on app updates, migration that installs it for anyone with Streams on before the first launch | Not started; after 1b |
+| 2 | Link protocol (`nokcandu_link.h`), then the Tsuki connector in Nokcandu-Tsuki-Plugin; first verify that a macOS Tsuki build loads native plugins | Not started |
+
+## 12. Is it worth doing?
 
 Yes, in this order, because each step is useful on its own:
 

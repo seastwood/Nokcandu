@@ -28,7 +28,7 @@ The [README](../README.md) introduces the app. This folder holds design notes, i
 | [Steam Controller (2026)](steam-controller-2026.md) | Steam Controller (2026) support and mappings |
 | [Steam Controller over Bluetooth](steam-controller-bluetooth.md) | The original Steam Controller over Bluetooth |
 | [Nintendo Switch 2 controllers](switch-2-controllers.md) | Switch 2 Pro Controller and GameCube controller over USB |
-| [Optional features and update notifications](optional-features.md) | Welcome/General feature choices, preserved data and running sessions, feature-scoped services, version ignores, badge priority and Undo |
+| [Optional features and update notifications](optional-features.md) | Welcome/General feature choices, Settings › Addons and Streams off on fresh installations (0.17.3), preserved data and running sessions, feature-scoped services, version ignores, badge priority and Undo |
 
 ## Plans and proposals
 

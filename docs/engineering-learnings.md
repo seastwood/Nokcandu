@@ -1483,3 +1483,18 @@ Scope: Nokcandu and Nokcanlaunch, every user. Migration: none, as only the windo
 December 24, 2026 (GitHub issue 26). Notes appear in two ways: a borderless panel (AppKit coordinates, origin at the bottom left, placed in the screen's visible frame) and, over a full-screen stream, a picture drawn into the stream's frames (points from the top left of the whole screen). Each used to compute "centred, 90 points from the bottom" separately. The new note position is computed once in `PadNotePosition.frame` (NokcanduCore); the stream uses `streamFrame`, which calls it with the whole screen and flips the result, so the two cannot drift apart. The stream is placed within the stream window's frame, not the screen's: in macOS full screen on a notched Mac the window, and so the drawable, already starts below the notch, and measuring from the screen would count the notch twice (an earlier draft did; the old fixed bottom position was off by the notch height for the same reason). The top is clipped to `safeAreaInsets.top` only where the window reaches it (the covering window for notch-area resolutions). The layer colour shown on screen (overlay layer dot and layer note) now comes from `LayerLightColour.marker` instead of two copies in `ControllerOverlay`. The per-profile `showLayerNote` gates only layer notes, and extra Mac controller seats read their own profile, not the main one. Scope: every user's notes; the default position is unchanged. Migration: none. Undo: see [Controller overlay](controller-overlay.md#on-screen-notes-position-layer-colour-and-per-profile-layer-notes). Status: unit tests pass; not yet tried in the installed app over a game or stream.
 
 December 30, 2026 (GitHub issue 26). The gyro on/off note is now per profile like the layer note: `Profile.showGyroNote` (nil = shown, inherited through `PadProfiles.top`), read in `DesktopPad` only (seats show no gyro notes). The two note toggles moved from the Rumble section into an "On-Screen Notes" section so they are found where one looks for notes. Scope: all profiles; unset means shown, so nothing migrates. Undo: see [Controller overlay](controller-overlay.md#on-screen-notes-position-layer-colour-and-per-profile-layer-notes). Status: unit test passes; not tried in the installed app.
+
+### Streams optional: decide "fresh install" from the completed welcome, never from the absent preference alone
+
+December 30, 2026 (0.17.3). Fresh installations now start with the remapper only (`AppFeatures.freshInstall =
+[.profiles]`). The saved feature list (`enabledFeatures.v1`) is absent both on a fresh installation and on an older
+installation whose owner never changed features, so its absence alone can't choose the new default: that would have
+hidden Streams from existing streamers on update. `AppFeatures(defaults:)` reads `welcomeDone` instead: absent list +
+welcome completed keeps every feature, absent list + no welcome gives the remapper only. `welcomeDone` alone is not
+enough either: before 0.14.5 the welcome appeared only for an empty library, so saved streaming hosts
+(`streams.json`) also count as an existing installation. Reading never writes the
+list. The one-time "Streams is now optional" notice uses the same test and is chained after What's New and the Games
+notice (the Games notice itself now waits for What's New), since two SwiftUI sheets set at once on the same view
+show only one. The sheet's "shown" flag is not written under the inert layout-check model. Scope: every installation; existing
+choices unchanged; no data touched. Evidence and Undo: [Optional features](optional-features.md#streams-became-optional-0173).
+Status: unit tests and UI check pass; not tried in the installed app.

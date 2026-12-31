@@ -31,16 +31,24 @@ public struct AppFeatures: Equatable {
     public static let defaultsKey = "enabledFeatures.v1"
     public var enabled: Set<AppFeature>
     public init(enabled: Set<AppFeature> = Set(AppFeature.allCases)) { self.enabled = enabled }
-    public init(defaults: UserDefaults) {
+    /// Saved streaming hosts (streams.json, the same file as `StreamLibrary.file`). Versions before 0.14.5 showed the
+    /// welcome only to an empty library, so an installation that streams may never have completed it.
+    public static func hasStreamsData(support: URL = NokPaths.support) -> Bool {
+        FileManager.default.fileExists(atPath: support.appendingPathComponent("streams.json").path)
+    }
+    public init(defaults: UserDefaults) { self.init(defaults: defaults, hasStreamsData: { Self.hasStreamsData() }) }
+    public init(defaults: UserDefaults, hasStreamsData: () -> Bool) {
         // An absent preference means the remapper only on a fresh installation, and every feature on an existing one
-        // (welcome completed), so nobody who streams loses the Streams tab by updating. An empty array means all
+        // (welcome completed, or saved streaming hosts), so nobody who streams loses the Streams tab by updating. An empty array means all
         // hidden. Unknown values (such as "games", saved before Windows games moved to Nokcanlaunch) are skipped; a
         // list of nothing but unknown values (someone who showed only Windows games) shows every feature rather than
         // an empty window.
         if let values = defaults.stringArray(forKey: Self.defaultsKey) {
             let known = Set(values.compactMap(AppFeature.init(rawValue:)))
             enabled = known.isEmpty && !values.isEmpty ? Self.existingInstall : known
-        } else { enabled = defaults.bool(forKey: Self.welcomeDoneKey) ? Self.existingInstall : Self.freshInstall }
+        } else {
+            enabled = defaults.bool(forKey: Self.welcomeDoneKey) || hasStreamsData() ? Self.existingInstall : Self.freshInstall
+        }
     }
     public func contains(_ feature: AppFeature) -> Bool { enabled.contains(feature) }
     public var visible: [AppFeature] { AppFeature.allCases.filter(contains) }

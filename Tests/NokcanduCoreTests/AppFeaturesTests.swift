@@ -23,10 +23,25 @@ final class AppFeaturesTests: XCTestCase {
     /// Streams is an optional addon: a fresh installation (welcome not completed) starts with the remapper only.
     func testFreshInstallationStartsWithTheRemapperOnly() throws {
         try withDefaults { defaults in
-            XCTAssertEqual(AppFeatures(defaults: defaults).visible, [.profiles])
+            XCTAssertEqual(AppFeatures(defaults: defaults, hasStreamsData: { false }).visible, [.profiles])
             XCTAssertEqual(AppFeatures.freshInstall, [.profiles])
             XCTAssertEqual(AppFeature.allCases, [.profiles, .streams])
             XCTAssertNil(defaults.object(forKey: AppFeatures.defaultsKey), "reading never writes a choice")
+        }
+    }
+
+    /// Before 0.14.5 the welcome only appeared for an empty library: an installation with saved streaming hosts but
+    /// no completed welcome is an existing one and keeps Streams.
+    func testSavedStreamingHostsWithoutWelcomeKeepEveryFeature() throws {
+        try withDefaults { defaults in
+            XCTAssertEqual(AppFeatures(defaults: defaults, hasStreamsData: { true }).visible, AppFeature.allCases)
+            XCTAssertEqual(AppFeatures(defaults: defaults, hasStreamsData: { false }).visible, [.profiles])
+            let folder = FileManager.default.temporaryDirectory.appendingPathComponent("nokcandu-features-" + UUID().uuidString)
+            defer { try? FileManager.default.removeItem(at: folder) }
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            XCTAssertFalse(AppFeatures.hasStreamsData(support: folder))
+            try Data("{}".utf8).write(to: folder.appendingPathComponent("streams.json"))
+            XCTAssertTrue(AppFeatures.hasStreamsData(support: folder))
         }
     }
 

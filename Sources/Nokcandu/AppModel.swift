@@ -10,7 +10,7 @@ final class AppModel: ObservableObject {
     @Published var activity: [Activity] = []
     @Published var banner: Banner?
     @Published var unseenErrors = 0
-    @Published var showWhatsNew = false { didSet { if oldValue && !showWhatsNew { presentStreamsOptionalNoticeLater() } } }
+    @Published var showWhatsNew = false { didSet { if oldValue && !showWhatsNew { presentNextNoticeLater() } } }
     /// "profiles" is the Controls tab; its saved name predates the rename.
     typealias SidebarTab = AppFeature
     @Published private(set) var features = AppFeatures.current
@@ -32,7 +32,7 @@ final class AppModel: ObservableObject {
     /// The welcome opens once on a new installation, at the choice of Remapping or Streaming.
     @Published var showWelcome = !UserDefaults.standard.bool(forKey: "welcomeDone")
     /// Once, for people who had Windows games in Nokcandu 0.16 or earlier: where they went (Nokcanlaunch).
-    @Published var showGamesMoved = false { didSet { if oldValue && !showGamesMoved { presentStreamsOptionalNoticeLater() } } }
+    @Published var showGamesMoved = false { didSet { if oldValue && !showGamesMoved { presentNextNoticeLater() } } }
     /// Once, for people who streamed before Streams became an optional addon: they may turn it off in Settings › Addons.
     @Published var showStreamsOptional = false
     /// A newer Nokcandu on GitHub Releases, if any.
@@ -58,8 +58,9 @@ final class AppModel: ObservableObject {
         // A keyboard layout left on by an earlier Nokcandu that crashed during a stream: put the keyboard back.
         Task.detached(priority: .utility) { KeyRemap.recoverIfStale() }
         showWhatsNew = !showWelcome && WhatsNew.shouldShow()
-        showGamesMoved = !showWelcome && GamesMovedNotice.shouldShow(defaults: .standard)
-        presentStreamsOptionalNoticeIfDue()
+        // One sheet at a time (two set together on the same view show only one): What's New, then the Games notice,
+        // then the Streams notice, each after the previous one closes.
+        if !showWhatsNew { presentNextNoticeIfDue() }
         if let crash = NokcanduCrashReports.checkAtLaunch() {
             let when = crash.date.formatted(date: .abbreviated, time: .shortened)
             let more = crash.count > 1 ? " (\(crash.count) times since the last launch)" : ""
@@ -125,15 +126,16 @@ final class AppModel: ObservableObject {
         setFeatures(selection)
     }
 
-    /// One sheet at a time: the notice waits until the welcome, What's New and the Games notice are closed.
-    private func presentStreamsOptionalNoticeIfDue() {
-        guard !Self.inert, !showWelcome, !showWhatsNew, !showGamesMoved, !showStreamsOptional,
-              StreamsOptionalNotice.shouldShow(defaults: .standard) else { return }
-        showStreamsOptional = true
+    /// One sheet at a time: the Games notice waits for the welcome and What's New, the Streams notice for those and
+    /// the Games notice.
+    private func presentNextNoticeIfDue() {
+        guard !Self.inert, !showWelcome, !showWhatsNew, !showGamesMoved, !showStreamsOptional else { return }
+        if GamesMovedNotice.shouldShow(defaults: .standard) { showGamesMoved = true }
+        else if StreamsOptionalNotice.shouldShow(defaults: .standard) { showStreamsOptional = true }
     }
-    private func presentStreamsOptionalNoticeLater() {
+    private func presentNextNoticeLater() {
         // After the closing sheet's animation, so SwiftUI doesn't drop the next one.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in self?.presentStreamsOptionalNoticeIfDue() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in self?.presentNextNoticeIfDue() }
     }
 
     func setFeatures(_ next: AppFeatures) {

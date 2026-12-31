@@ -1,9 +1,11 @@
 # Optional features and update notifications
 
-November 18, 2026; updated December 23, 2026 for 0.17. Remapping and Streaming are built-in features selected
-on the welcome screen or in Settings → General → Features. These are visibility and service policies, not
-downloadable plugins. The app and shared input infrastructure still ship together. The planned change to installable addons is described in
-[Addons, connectors and plugins](plugin-architecture.md).
+November 18, 2026; updated December 23, 2026 for 0.17 and December 30, 2026 for 0.17.3. Remapping is the core of
+Nokcandu, turned on or off in Settings › General › Features. Streams is an optional addon, turned on or off in
+Settings › Addons (new in 0.17.3) or on the welcome screen. In 0.17.3 both are still visibility and service
+policies: Streams' code still ships inside the app. Making Streams a separately installed bundle is the next phase
+of [Addons, connectors and plugins](plugin-architecture.md); the statement in earlier revisions that features are
+"not downloadable plugins" describes 0.17.0–0.17.2 and is superseded by that plan.
 
 Until 0.16 there was a third feature, Games (Windows games through Wine). It moved to Nokcanlaunch in 0.17; see
 [Windows games moved to Nokcanlaunch](windows-games-moved.md). The Games-related statements in earlier
@@ -11,7 +13,11 @@ revisions of this document are superseded.
 
 ## Behavior and preservation
 
-- Fresh and existing installations default to all features visible. Saved tab selection is retained when
+- Since 0.17.3 a fresh installation (welcome not completed) starts with Remapping only; the welcome offers Streams
+  as optional. An existing installation keeps exactly what it showed: an explicitly saved choice is read as before,
+  and an installation that completed the welcome or has saved streaming hosts (`streams.json`; versions before
+  0.14.5 showed the welcome only to an empty library) but never saved a choice still shows every feature. Nothing is
+  written to the preference by reading it. Saved tab selection is retained when
   visible; hiding the selected tab moves to the first remaining feature. A single feature has no segmented tab
   picker. All hidden is supported, with a permanent route back to General settings.
 - Hiding Streaming removes its navigation and stops host watching/discovery. It neither unpairs hosts
@@ -28,6 +34,26 @@ Preferences use `enabledFeatures.v1` in app defaults. The legacy `sidebarTab` va
 (`profiles` still names Controls). Unknown feature IDs, including `games` saved by 0.16 and earlier, are skipped
 and don't produce invalid navigation. A saved list containing only unknown IDs (someone who showed only Games)
 shows every feature rather than an empty window. An explicitly empty list still means all hidden.
+
+## Streams became optional (0.17.3)
+
+- **Settings › Addons** lists Streams (an on/off switch with what turning it off does and keeps), the companion app
+  Nokcanlaunch (Open when installed, found by its bundle identifier; otherwise a link to its page) and the Tsuki
+  connector (in development, no action yet). General › Features now shows only Remapping, with a button to Addons.
+- **Notice for existing users.** Once, an installation that completed the welcome and shows Streams sees "Streams is
+  now optional": nothing changed for them, they may turn Streams off in Settings › Addons with their data kept, and
+  a coming version installs Streams separately (installing it for them if it's on). It offers Open Addons and Keep
+  Streams; neither changes the choice. The launch sheets are chained so only one shows at a time: What's New, then
+  the Games notice, then this one, each after the previous closes. Key: `streamsOptionalNoticeShown.v1`. Completing the welcome marks it shown,
+  since the welcome already presents Streams as optional.
+- **Never automatic.** Streams is not turned off or removed for anyone who had it. Paired PCs, PlayStation
+  registrations and stream profiles are never touched by the switch.
+- Evidence: `AppFeaturesTests` (fresh default, explicit choices in both directions, the notice's conditions, the
+  0.16 `games` value with and without a completed welcome, saved hosts without a welcome), the full suite (866
+  tests, 1 skipped) and the UI check
+  (Settings › Addons and the notice at 600 and 1100 points wide). Not yet tried in the installed app.
+- Undo: turn Streams on in Settings › Addons. Installing 0.17.2 again shows every feature for an installation that
+  never saved a choice, and reads an explicitly saved choice unchanged.
 
 ## Update notifications
 

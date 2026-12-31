@@ -111,7 +111,8 @@ struct StreamsOptionalView: View {
         }
         .padding(24)
         .frame(width: 560)
-        .onDisappear { StreamsOptionalNotice.markShown(defaults: .standard) }
+        // The layout check (inert model) lays this sheet out too; it must not save anything.
+        .onDisappear { if !AppModel.inert { StreamsOptionalNotice.markShown(defaults: .standard) } }
     }
 
     func point(_ symbol: String, _ text: String) -> some View {
