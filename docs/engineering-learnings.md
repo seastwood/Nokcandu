@@ -1540,3 +1540,28 @@ white-only stroke uses `separatorColor`. Scope: every installation; an unset key
 means System, so existing installs see no change. Verified: unit suite (869, 1 skipped, including
 `AppAppearanceTests`), UI check and mapping check pass; light pictures checked by eye. Not checked: the running
 app switched between choices by hand. Details and Undo: [Appearance](appearance.md).
+
+## Streams as an addon bundle: SwiftPM links same-package libraries statically (December 30, 2026)
+
+Streams is now built as `Contents/PlugIns/Streams.nokaddon` and loaded only when it's turned on (phase 1b of
+[Addons, connectors and plugins](plugin-architecture.md#6-addons-streams)). Two findings worth keeping:
+
+- **Shared code must be another package's dynamic product.** In SwiftPM (verified with Swift 6.4 on a test package),
+  a `.library(type: .dynamic)` product is still linked statically into other products of the same package, so the
+  app and the addon would each have carried a private `NokcanduCore` with its own singletons. The shared library
+  is therefore the dynamic product of the local package `Packages/NokcanduShared` (symbolic links to the existing
+  `Sources` folders); the test package showed one `ObjectIdentifier` for a singleton seen from the app and from a
+  loaded bundle only in that layout.
+- **`nokcandu-settings` must stay self-contained.** The updater copies it out of the app as `replace-helper`, and
+  recovery copies keep it as `restore-helper`; linked against `@rpath/libNokcanduCore.dylib` it wouldn't start there.
+  It links the static product `NokcanduCoreStatic`, and `build-app.sh` stops if it ever depends on the dynamic
+  library. Any other executable copied out of the bundle needs the same treatment.
+
+Also: `build-app.sh` removes SwiftPM's absolute build-folder search path from the binaries (it named the build
+machine's home folder). Scope: every installation of the next release; saved Streams data is read unchanged by the
+same code, now in the addon. Verified: unit suite (872, 1 skipped), UI check (it loads the addon and fails without
+it) and mapping check; on a copy of the built app, the addon loads from `Contents/PlugIns`, and is refused with a
+changed build number or an Info.plist altered after signing. Not yet verified: a stream started from the installed
+app built this way, and turning Streams on and off in the running app. Undo: install the previous release.
+
+December 30, 2026 (GitHub issue 26, follow-up). The per-profile note switches were not found: they sat in the Rumble inspector, reachable only through a small picture button. Added a global "Per-profile notification settings" switch (Controller Settings › Gyro and notes; key `padNotesPerProfile`); off, every profile follows the global note settings and the profile toggles show disabled with an explanation; on, they apply. The group is also shown in the Gyro inspector. Migration: unset counts as on only if a saved profile already has its own note switch. Known limits (unverified fixes): an open profile editor does not refresh until reopened after the switch changes; deleting the last override while the key is unset flips the default to off. Undo: turn the switch off. See [Controller overlay](controller-overlay.md).

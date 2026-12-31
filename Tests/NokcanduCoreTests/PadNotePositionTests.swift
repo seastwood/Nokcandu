@@ -106,4 +106,15 @@ final class PadNotePositionTests: XCTestCase {
         let back = try JSONDecoder().decode(PadProfiles.Profile.self, from: JSONEncoder().encode(under))
         XCTAssertEqual(back.showGyroNote, false)
     }
+
+    func testPerProfileNotesSwitch() {
+        let d = UserDefaults(suiteName: "perProfileNotes-\(UUID().uuidString)")!
+        XCTAssertFalse(PadNotificationPreferences.perProfile(profilesHaveOwn: false, d))
+        XCTAssertTrue(PadNotificationPreferences.perProfile(profilesHaveOwn: true, d), "an earlier per-profile choice keeps working")
+        PadNotificationPreferences.setPerProfile(false, defaults: d)
+        XCTAssertFalse(PadNotificationPreferences.perProfile(profilesHaveOwn: true, d), "an explicit choice wins")
+        XCTAssertTrue(PadNotificationPreferences.profileAllows(false, perProfile: false), "off: profiles follow the global settings")
+        XCTAssertFalse(PadNotificationPreferences.profileAllows(false, perProfile: true))
+        XCTAssertTrue(PadNotificationPreferences.profileAllows(nil, perProfile: true))
+    }
 }

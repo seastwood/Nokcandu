@@ -184,7 +184,8 @@ private final class Seat {
         layerNames = layers.map(\.name)
         let settings = PadProfiles.layerSettings(p, all: all)
         layerColors = layerNames.enumerated().map { i, n in settings[i == 0 ? "base" : n.lowercased()]?.color }
-        layerNote = PadProfiles.top(p, all: all, \.showLayerNote) ?? true
+        layerNote = PadNotificationPreferences.profileAllows(PadProfiles.top(p, all: all, \.showLayerNote),
+            perProfile: PadNotificationPreferences.perProfile(profilesHaveOwn: all.contains { $0.showLayerNote != nil || $0.showGyroNote != nil }))
         padSettings = layers.enumerated().map { i, l in PadProfiles.steamTrackpad(0, profile: p, all: all, layer: i == 0 ? nil : l.name) }
         if padSettings.isEmpty { padSettings = [PadSteamTrackpadSettings()] }
     }

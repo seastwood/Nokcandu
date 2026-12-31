@@ -8,6 +8,18 @@ public enum PadNotificationPreferences {
     public static func setGyroSwitches(_ enabled: Bool, defaults: UserDefaults = .standard) {
         defaults.set(enabled, forKey: gyroKey)
     }
+    /// "Per-profile notification settings": off, every profile follows the global note settings; on, a profile's own
+    /// layer and gyro note switches apply. Unset: on only when a profile already has its own switch (saved before this
+    /// setting existed), so nobody's earlier choice stops working.
+    public static let perProfileKey = "padNotesPerProfile"
+    public static func perProfile(profilesHaveOwn: Bool, _ defaults: UserDefaults = .standard) -> Bool {
+        defaults.object(forKey: perProfileKey) as? Bool ?? profilesHaveOwn
+    }
+    public static func setPerProfile(_ on: Bool, defaults: UserDefaults = .standard) {
+        defaults.set(on, forKey: perProfileKey)
+    }
+    /// Whether a note shows: a profile's own switch (nil = shown) counts only with per-profile settings on.
+    public static func profileAllows(_ own: Bool?, perProfile: Bool) -> Bool { perProfile ? (own ?? true) : true }
     public static func shouldShowGyro(_ defaults: UserDefaults = .standard) -> Bool {
         !defaults.bool(forKey: "padHUDOff") && gyroSwitches(defaults)
     }

@@ -1456,6 +1456,7 @@ struct ControllerProfileEditor: View {
                     .font(.caption).foregroundStyle(.secondary)
             }
         }
+        onScreenNotesSection
         if g.wrappedValue.output == .wheel {
             Section {
                 slider("Full lock at", Binding(get: { g.wrappedValue.wheelAngle ?? 45 }, set: { var v = g.wrappedValue; v.wheelAngle = $0.rounded(); g.wrappedValue = v }),

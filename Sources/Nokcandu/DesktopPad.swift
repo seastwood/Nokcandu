@@ -475,8 +475,9 @@ final class DesktopPad: ObservableObject {
         applyLayerTriggers(overlayLayer)
         layerColors = layerNames.enumerated().map { i, n in settings[i == 0 ? "base" : n.lowercased()]?.color }
         rumble = chosen.flatMap { PadProfiles.top($0, all: all, \.rumbleOnLayer) } ?? false
-        layerNote = chosen.flatMap { PadProfiles.top($0, all: all, \.showLayerNote) } ?? true
-        gyroNote = chosen.flatMap { PadProfiles.top($0, all: all, \.showGyroNote) } ?? true
+        let perProfileNotes = PadNotificationPreferences.perProfile(profilesHaveOwn: all.contains { $0.showLayerNote != nil || $0.showGyroNote != nil })
+        layerNote = PadNotificationPreferences.profileAllows(chosen.flatMap { PadProfiles.top($0, all: all, \.showLayerNote) }, perProfile: perProfileNotes)
+        gyroNote = PadNotificationPreferences.profileAllows(chosen.flatMap { PadProfiles.top($0, all: all, \.showGyroNote) }, perProfile: perProfileNotes)
         gyroRumble = chosen.flatMap { PadProfiles.top($0, all: all, \.rumbleOnGyro) } ?? false
         gameRumbleSetting = chosen.flatMap { PadProfiles.top($0, all: all, \.gameRumble) }
         layerRumble = (chosen.flatMap { PadProfiles.top($0, all: all, \.layerRumbleStrength) } ?? PadProfiles.Profile.defaultLayerRumble.strength,

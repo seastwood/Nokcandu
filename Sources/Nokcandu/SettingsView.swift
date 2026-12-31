@@ -174,6 +174,9 @@ struct PadGyroAndNotesSettings: View {
             Toggle("Show a note when a layer or the gyro switches", isOn: Binding(get: { PadHUD.enabled }, set: { PadHUD.enabled = $0; pad.objectWillChange.send() }))
             Toggle("Gyro on/off notifications", isOn: Binding(get: { PadHUD.gyroSwitches }, set: { PadHUD.gyroSwitches = $0; pad.objectWillChange.send() }))
                 .disabled(!PadHUD.enabled)
+            Toggle("Per-profile notification settings", isOn: Binding(get: { PadNotificationPreferences.perProfile(profilesHaveOwn: PadProfiles.profiles().contains { $0.showLayerNote != nil || $0.showGyroNote != nil }) },
+                                                                      set: { PadNotificationPreferences.setPerProfile($0); pad.objectWillChange.send(); NotificationCenter.default.post(name: .padProfilesChanged, object: nil) }))
+                .help("Off: the two note switches above apply to every profile. On: each profile can also hide its own layer notes and gyro on/off notes, in its Rumble settings (the Rumble button under the controller picture, or the Gyro settings). The switches above still turn a note off everywhere.")
             Picker("Note position", selection: Binding(get: { PadHUD.position }, set: { PadHUD.position = $0; pad.objectWillChange.send() })) {
                 ForEach(PadNotePosition.allCases, id: \.self) { Text($0.title).tag($0) }
             }
