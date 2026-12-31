@@ -1,7 +1,7 @@
 # Optional features and update notifications
 
 November 18, 2026; updated December 23, 2026 for 0.17 and December 30, 2026 for 0.17.3. Remapping is the core of
-Nokcandu, turned on or off in Settings › General › Features. Streams is an optional addon, turned on or off in
+Nokcandu and is always on: since 0.17.3 there is no switch to hide it. Streams is an optional addon, turned on or off in
 Settings › Addons (new in 0.17.3) or on the welcome screen. In 0.17.3 both are still visibility and service
 policies: Streams' code still ships inside the app. Making Streams a separately installed bundle is the next phase
 of [Addons, connectors and plugins](plugin-architecture.md); the statement in earlier revisions that features are
@@ -19,13 +19,15 @@ revisions of this document are superseded.
   0.14.5 showed the welcome only to an empty library) but never saved a choice still shows every feature. Nothing is
   written to the preference by reading it. Saved tab selection is retained when
   visible; hiding the selected tab moves to the first remaining feature. A single feature has no segmented tab
-  picker. All hidden is supported, with a permanent route back to General settings.
+  picker. With Streams hidden, Remapping remains.
 - Hiding Streaming removes its navigation and stops host watching/discovery. It neither unpairs hosts
   nor ends an ongoing stream. Active stream controls remain available until it ends.
-- Hiding Remapping hides the Controls workspace and menu entries and pauses desktop/app profiles. It
-  removes the Steam direct reader's background lifetime listener without changing the user's exclusive
-  access preference or resetting capture held by a stream reader. Profiles of ongoing streams continue
-  working. This is intentionally different from turning all profiles off.
+- Remapping can't be turned off (0.17.3). `AppFeatures` always includes it: a saved choice from an earlier version
+  that left it out (including an empty list) is read as Remapping plus whatever else was saved, and nothing is
+  rewritten by reading it. Settings › General › Features shows it as always on, and the welcome offers only Streams.
+  Profiles, the Controls tab, background controller ownership and the menu entries therefore never depend on a
+  switch. This supersedes the earlier "Hiding Remapping" behaviour. Undo: none needed; installing 0.17.2 again
+  restores the old switch, and data was never touched.
 - Paired PCs, stream profiles, controller profiles, keyboard layouts and routines are not removed or rewritten
   by a feature switch. Turning a feature on restores its saved content. Existing auxiliary windows aren't
   forcibly closed.
@@ -33,7 +35,7 @@ revisions of this document are superseded.
 Preferences use `enabledFeatures.v1` in app defaults. The legacy `sidebarTab` values are unchanged
 (`profiles` still names Controls). Unknown feature IDs, including `games` saved by 0.16 and earlier, are skipped
 and don't produce invalid navigation. A saved list containing only unknown IDs (someone who showed only Games)
-shows every feature rather than an empty window. An explicitly empty list still means all hidden.
+shows every feature rather than an empty window. An explicitly empty list means Streams hidden; Remapping always stays.
 
 ## Streams became optional (0.17.3)
 

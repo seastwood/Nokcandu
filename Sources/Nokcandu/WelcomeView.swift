@@ -17,8 +17,8 @@ struct WelcomeView: View {
                         .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
             }
-            FeatureChoices(selection: $selectedFeatures)
-            Text("Turning something off keeps its saved profiles, paired PCs and settings.")
+            FeatureChoices(selection: $selectedFeatures, features: [.streams])
+            Text("Turning Streams off keeps its saved profiles, paired PCs and settings.")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             HStack {
                 Spacer()

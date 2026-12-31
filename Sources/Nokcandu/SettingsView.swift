@@ -35,9 +35,13 @@ struct GeneralSettings: View {
     var body: some View {
         Form {
             Section("Features") {
-                FeatureChoices(selection: Binding(get: { model.features }, set: { model.setFeatures($0) }), features: [.profiles])
-                Text("Hiding Remapping pauses desktop profiles and releases its background controller ownership. Profiles stay on disk, and profiles assigned to streams still work.")
-                    .font(.caption).foregroundStyle(.secondary)
+                Label {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(AppFeature.profiles.title).font(.body.weight(.semibold))
+                        Text(AppFeature.profiles.detail).font(.caption).foregroundStyle(.secondary)
+                    }
+                } icon: { Image(systemName: AppFeature.profiles.symbol).foregroundStyle(.tint) }
+                Text("Remapping is what Nokcandu does, so it is always on.").font(.caption).foregroundStyle(.secondary)
                 HStack {
                     Text("Streams and companion apps are in Addons.").font(.caption).foregroundStyle(.secondary)
                     Button("Open Addons") { tab = "addons" }.controlSize(.small)

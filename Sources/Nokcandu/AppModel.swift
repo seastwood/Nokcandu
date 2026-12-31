@@ -139,17 +139,18 @@ final class AppModel: ObservableObject {
     }
 
     func setFeatures(_ next: AppFeatures) {
-        let previous = featureServicesReady ? features : AppFeatures(enabled: [])
-        guard next != previous || !featureServicesReady else { return }
+        let firstSetup = !featureServicesReady
+        let previous = features
+        guard next != previous || firstSetup else { return }
         featureServicesReady = true
         features = next; features.save(to: .standard)
         ControllerOwnershipCoordinator.shared.start()
         DesktopPad.shared.start()
         if let visible = features.selection(sidebarTab) { sidebarTab = visible }
         if !streamsEnabled { StreamsModel.shared.stopWatching() }
-        if previous.contains(.profiles) != next.contains(.profiles) { PadDSUBridge.shared.configure(); ControllerOverlay.shared.start() }
+        if firstSetup { PadDSUBridge.shared.configure(); ControllerOverlay.shared.start() }
         DesktopPad.shared.evaluate(force: true)
-        if previous.contains(.profiles) != next.contains(.profiles) { SteamControllerUSB.shared.updateFeatureVisibility() }
+        if firstSetup { SteamControllerUSB.shared.updateFeatureVisibility() }
     }
 
     /// nokcandu:// links: a shared controller profile (Share → Copy Link).

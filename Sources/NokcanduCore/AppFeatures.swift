@@ -29,8 +29,10 @@ public struct AppFeatures: Equatable {
     /// Set once the first-run welcome has been completed; its absence marks a fresh installation.
     public static let welcomeDoneKey = "welcomeDone"
     public static let defaultsKey = "enabledFeatures.v1"
-    public var enabled: Set<AppFeature>
-    public init(enabled: Set<AppFeature> = Set(AppFeature.allCases)) { self.enabled = enabled }
+    /// Remapping is Nokcandu's identity and can't be turned off: it is always part of the set, whatever is passed in or
+    /// was saved by an earlier version (which allowed hiding it).
+    public var enabled: Set<AppFeature> { didSet { enabled.insert(.profiles) } }
+    public init(enabled: Set<AppFeature> = Set(AppFeature.allCases)) { self.enabled = enabled.union([.profiles]) }
     /// Saved streaming hosts (streams.json, the same file as `StreamLibrary.file`). Versions before 0.14.5 showed the
     /// welcome only to an empty library, so an installation that streams may never have completed it.
     public static func hasStreamsData(support: URL = NokPaths.support) -> Bool {
@@ -40,12 +42,12 @@ public struct AppFeatures: Equatable {
     public init(defaults: UserDefaults, hasStreamsData: () -> Bool) {
         // An absent preference means the remapper only on a fresh installation, and every feature on an existing one
         // (welcome completed, or saved streaming hosts), so nobody who streams loses the Streams tab by updating. An empty array means all
-        // hidden. Unknown values (such as "games", saved before Windows games moved to Nokcandu-Launcher) are skipped; a
+        // hidden (Streams; Remapping always stays). Unknown values (such as "games", saved before Windows games moved to Nokcandu-Launcher) are skipped; a
         // list of nothing but unknown values (someone who showed only Windows games) shows every feature rather than
         // an empty window.
         if let values = defaults.stringArray(forKey: Self.defaultsKey) {
             let known = Set(values.compactMap(AppFeature.init(rawValue:)))
-            enabled = known.isEmpty && !values.isEmpty ? Self.existingInstall : known
+            enabled = (known.isEmpty && !values.isEmpty ? Self.existingInstall : known).union([.profiles])
         } else {
             enabled = defaults.bool(forKey: Self.welcomeDoneKey) || hasStreamsData() ? Self.existingInstall : Self.freshInstall
         }

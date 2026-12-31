@@ -1505,3 +1505,12 @@ Nokcanlaunch was renamed Nokcandu-Launcher (repository `seastwood/Nokcandu-Launc
 `io.github.seastwood.nokcanlaunch`, so `CompanionLauncher` and Settings › Addons find installed copies of either name, and the
 launcher connection is unchanged. Only names and links changed here. What was kept and why is recorded in the launcher's
 `docs/rename-to-nokcandu-launcher.md`.
+
+## Remapping can no longer be turned off (December 30, 2026)
+
+Remapping is Nokcandu's core, so the Settings › General switch is gone and the welcome offers only Streams. The rule
+lives in the shared model (`AppFeatures` always contains `.profiles`, also for choices saved by earlier versions, including an empty
+list), so no view or service can end up with Remapping hidden. Scope: every installation; saved profiles and
+choices are not rewritten. Verified: full unit suite (866, 1 skipped) including a test that a saved list without
+`profiles` still reads as Remapping on. Not yet tried in the installed app. Details and Undo:
+[Optional features](optional-features.md#behavior-and-preservation).

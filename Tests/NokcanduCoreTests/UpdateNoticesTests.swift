@@ -23,7 +23,7 @@ final class UpdateNoticesTests: XCTestCase {
         XCTAssertEqual(restored.ignored, [app])
         restored.reset(); restored.save(to: defaults)
         XCTAssertTrue(UpdateNoticePreferences(defaults: defaults).ignored.isEmpty)
-        XCTAssertEqual(AppFeatures(defaults: defaults).visible, [.streams])
+        XCTAssertEqual(AppFeatures(defaults: defaults).visible, [.profiles, .streams])
     }
     func testDuplicateNotificationsOnlyCountOnce() {
         XCTAssertEqual(summary([app, app]).count, 1)

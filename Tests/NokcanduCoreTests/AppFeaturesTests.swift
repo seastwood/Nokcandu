@@ -69,7 +69,7 @@ final class AppFeaturesTests: XCTestCase {
             XCTAssertTrue(StreamsOptionalNotice.shouldShow(defaults: defaults))
             StreamsOptionalNotice.markShown(defaults: defaults)
             XCTAssertFalse(StreamsOptionalNotice.shouldShow(defaults: defaults))
-            XCTAssertEqual(AppFeatures(defaults: defaults).visible, [.streams], "the notice never changes the choice")
+            XCTAssertEqual(AppFeatures(defaults: defaults).visible, [.profiles, .streams], "the notice never changes the choice")
         }
     }
 
@@ -82,9 +82,9 @@ final class AppFeaturesTests: XCTestCase {
                 let restored = AppFeatures(defaults: defaults)
                 XCTAssertEqual(restored, selection)
                 for feature in AppFeature.allCases {
-                    if let tab = restored.selection(feature) { XCTAssertTrue(enabled.contains(tab)) }
-                    else { XCTAssertTrue(enabled.isEmpty) }
-                    if enabled.contains(feature) { XCTAssertEqual(restored.selection(feature), feature) }
+                    if let tab = restored.selection(feature) { XCTAssertTrue(restored.contains(tab)) }
+                    else { XCTFail("Remapping is always visible") }
+                    if restored.contains(feature) { XCTAssertEqual(restored.selection(feature), feature) }
                 }
             }
         }
@@ -99,7 +99,7 @@ final class AppFeaturesTests: XCTestCase {
             defaults.set(false, forKey: "steamControllerExclusiveAccess")
             let before = defaults.dictionaryRepresentation()
             AppFeatures(enabled: []).save(to: defaults)
-            XCTAssertTrue(AppFeatures(defaults: defaults).enabled.isEmpty)
+            XCTAssertEqual(AppFeatures(defaults: defaults).enabled, [.profiles])
             AppFeatures().save(to: defaults)
             XCTAssertEqual(AppFeatures(defaults: defaults).visible, AppFeature.allCases)
             for key in ["existingProfiles", "existingHosts", "existingGames", "steamControllerExclusiveAccess"] {
@@ -111,9 +111,10 @@ final class AppFeaturesTests: XCTestCase {
     func testUnknownFeaturesDoNotCreateInvalidNavigation() throws {
         try withDefaults { defaults in
             defaults.set(["futurePlugin", "streams"], forKey: AppFeatures.defaultsKey)
-            XCTAssertEqual(AppFeatures(defaults: defaults).visible, [.streams])
+            XCTAssertEqual(AppFeatures(defaults: defaults).visible, [.profiles, .streams])
             defaults.set([String](), forKey: AppFeatures.defaultsKey)
-            XCTAssertNil(AppFeatures(defaults: defaults).selection(.streams), "an empty list still hides everything")
+            XCTAssertEqual(AppFeatures(defaults: defaults).visible, [.profiles], "an empty list (all hidden) still keeps Remapping")
+            XCTAssertEqual(AppFeatures(defaults: defaults).selection(.streams), .profiles)
         }
     }
 
@@ -122,7 +123,7 @@ final class AppFeaturesTests: XCTestCase {
     func testSavedGamesFeatureFromEarlierVersions() throws {
         try withDefaults { defaults in
             defaults.set(["games", "streams"], forKey: AppFeatures.defaultsKey)
-            XCTAssertEqual(AppFeatures(defaults: defaults).visible, [.streams])
+            XCTAssertEqual(AppFeatures(defaults: defaults).visible, [.profiles, .streams])
             defaults.set(["games"], forKey: AppFeatures.defaultsKey)
             XCTAssertEqual(AppFeatures(defaults: defaults).visible, AppFeature.allCases)
             defaults.set(true, forKey: AppFeatures.welcomeDoneKey)
@@ -130,20 +131,22 @@ final class AppFeaturesTests: XCTestCase {
         }
     }
 
-    func testHiddenEditorPausesDesktopProfilesButKeepsStreamProfiles() {
-        let hidden = AppFeatures(enabled: [.streams])
-        XCTAssertFalse(hidden.allowsProfile(inStream: false))
-        XCTAssertTrue(hidden.allowsProfile(inStream: true))
-        // Existing sessions retain their input even if their UI is hidden during play.
-        XCTAssertTrue(AppFeatures(enabled: []).allowsProfile(inStream: true))
-        XCTAssertTrue(AppFeatures().allowsProfile(inStream: false))
+    /// Remapping is Nokcandu's identity: it can't be left out, in code, in a saved choice or by editing the set.
+    func testRemappingIsAlwaysOn() throws {
+        XCTAssertTrue(AppFeatures(enabled: [.streams]).contains(.profiles))
+        XCTAssertTrue(AppFeatures(enabled: []).allowsProfile(inStream: false))
+        var features = AppFeatures(enabled: [.profiles, .streams])
+        features.enabled.remove(.profiles)
+        XCTAssertTrue(features.contains(.profiles))
+        try withDefaults { defaults in
+            defaults.set(["streams"], forKey: AppFeatures.defaultsKey)
+            XCTAssertTrue(AppFeatures(defaults: defaults).contains(.profiles), "saved by a version that could hide it")
+        }
     }
 
-    func testHiddenRemappingDoesNotTakeBackgroundOwnershipOrOverrideOptOut() {
-        let streaming = AppFeatures(enabled: [.streams])
-        XCTAssertFalse(streaming.ownsControllersInBackground(exclusivePreference: true))
+    func testBackgroundOwnershipFollowsOnlyTheExclusivePreference() {
+        XCTAssertTrue(AppFeatures(enabled: [.streams]).ownsControllersInBackground(exclusivePreference: true))
         XCTAssertFalse(AppFeatures().ownsControllersInBackground(exclusivePreference: false))
         XCTAssertTrue(AppFeatures().ownsControllersInBackground(exclusivePreference: true))
-        XCTAssertFalse(AppFeatures(enabled: []).ownsControllersInBackground(exclusivePreference: true))
     }
 }
