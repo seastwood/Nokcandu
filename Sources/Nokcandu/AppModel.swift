@@ -10,7 +10,7 @@ final class AppModel: ObservableObject {
     @Published var activity: [Activity] = []
     @Published var banner: Banner?
     @Published var unseenErrors = 0
-    @Published var showWhatsNew = false
+    @Published var showWhatsNew = false { didSet { if oldValue && !showWhatsNew { presentStreamsOptionalNoticeLater() } } }
     /// "profiles" is the Controls tab; its saved name predates the rename.
     typealias SidebarTab = AppFeature
     @Published private(set) var features = AppFeatures.current
@@ -32,7 +32,9 @@ final class AppModel: ObservableObject {
     /// The welcome opens once on a new installation, at the choice of Remapping or Streaming.
     @Published var showWelcome = !UserDefaults.standard.bool(forKey: "welcomeDone")
     /// Once, for people who had Windows games in Nokcandu 0.16 or earlier: where they went (Nokcanlaunch).
-    @Published var showGamesMoved = false
+    @Published var showGamesMoved = false { didSet { if oldValue && !showGamesMoved { presentStreamsOptionalNoticeLater() } } }
+    /// Once, for people who streamed before Streams became an optional addon: they may turn it off in Settings › Addons.
+    @Published var showStreamsOptional = false
     /// A newer Nokcandu on GitHub Releases, if any.
     @Published var appUpdate: AppUpdate.Release? = AppUpdateAvailability.load(defaults: .standard, currentVersion: AppUpdate.currentVersion) { didSet { recountUpdates() } }
 
@@ -57,6 +59,7 @@ final class AppModel: ObservableObject {
         Task.detached(priority: .utility) { KeyRemap.recoverIfStale() }
         showWhatsNew = !showWelcome && WhatsNew.shouldShow()
         showGamesMoved = !showWelcome && GamesMovedNotice.shouldShow(defaults: .standard)
+        presentStreamsOptionalNoticeIfDue()
         if let crash = NokcanduCrashReports.checkAtLaunch() {
             let when = crash.date.formatted(date: .abbreviated, time: .shortened)
             let more = crash.count > 1 ? " (\(crash.count) times since the last launch)" : ""
@@ -116,8 +119,21 @@ final class AppModel: ObservableObject {
     // MARK: Features
 
     func finishFeatureWelcome(_ selection: AppFeatures) {
-        UserDefaults.standard.set(true, forKey: "welcomeDone")
+        UserDefaults.standard.set(true, forKey: AppFeatures.welcomeDoneKey)
+        // The welcome already presents Streams as optional, so the notice for earlier installations isn't needed.
+        StreamsOptionalNotice.markShown(defaults: .standard)
         setFeatures(selection)
+    }
+
+    /// One sheet at a time: the notice waits until the welcome, What's New and the Games notice are closed.
+    private func presentStreamsOptionalNoticeIfDue() {
+        guard !Self.inert, !showWelcome, !showWhatsNew, !showGamesMoved, !showStreamsOptional,
+              StreamsOptionalNotice.shouldShow(defaults: .standard) else { return }
+        showStreamsOptional = true
+    }
+    private func presentStreamsOptionalNoticeLater() {
+        // After the closing sheet's animation, so SwiftUI doesn't drop the next one.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in self?.presentStreamsOptionalNoticeIfDue() }
     }
 
     func setFeatures(_ next: AppFeatures) {

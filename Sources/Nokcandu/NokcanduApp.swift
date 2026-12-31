@@ -132,7 +132,7 @@ struct LibraryView: View {
                     if model.features.enabled.isEmpty {
                         VStack(spacing: 12) {
                             Text("Your workspace").font(.headline)
-                            Text("Choose features in General settings.").font(.callout).foregroundStyle(.secondary)
+                            Text("Turn on Remapping in General settings or Streams in Addons.").font(.callout).foregroundStyle(.secondary)
                             Button("Choose Features…") { showSettings("general") }
                         }.padding()
                     } else {
@@ -166,7 +166,7 @@ struct LibraryView: View {
                 ContentUnavailableView {
                     Label("Make Nokcandu yours", systemImage: "slider.horizontal.3")
                 } description: {
-                    Text("Choose Remapping or Streaming in General settings. Your saved content is kept.")
+                    Text("Turn on Remapping in General settings or Streams in Addons. Your saved content is kept.")
                 } actions: {
                     Button("Choose Features…") { showSettings("general") }
                 }
@@ -335,6 +335,7 @@ struct LibrarySheets: ViewModifier {
             }
             .sheet(isPresented: $model.showWhatsNew) { WhatsNewView() }
             .sheet(isPresented: $model.showGamesMoved) { GamesMovedView().environmentObject(model) }
+            .sheet(isPresented: $model.showStreamsOptional) { StreamsOptionalView().environmentObject(model) }
             .onDrop(of: [.fileURL], isTargeted: nil) { providers in
                 let group = DispatchGroup(); var urls: [URL] = []; let lock = NSLock()
                 for p in providers {

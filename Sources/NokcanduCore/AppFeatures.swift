@@ -1,6 +1,7 @@
 import Foundation
 
-/// Built-in features share data and ship together. Visibility never owns or deletes their data.
+/// Built-in features share data and ship together. Visibility never owns or deletes their data. Remapping is the core
+/// of Nokcandu; Streams is an optional addon (Settings › Addons), off on a fresh installation since 0.17.3.
 public enum AppFeature: String, CaseIterable, Identifiable, Codable {
     /// In the order of the tabs: Nokcandu is a controller remapper first and a streaming client second. (Windows
     /// games moved to Nokcanlaunch in 0.17; an old "games" value in the saved preference is ignored.)
@@ -15,25 +16,31 @@ public enum AppFeature: String, CaseIterable, Identifiable, Codable {
     public var detail: String {
         switch self {
         case .profiles: return "Create controller and gyro profiles for apps, games and streams."
-        case .streams: return "Play remotely from a PC running Sunshine, Apollo or GameStream."
+        case .streams: return "Optional. Play remotely from a PC running Sunshine, Apollo or GameStream, or from a PlayStation on your home network."
         }
     }
 }
 
 public struct AppFeatures: Equatable {
-    /// A fresh installation starts with every feature.
-    public static let freshInstall: Set<AppFeature> = Set(AppFeature.allCases)
+    /// A fresh installation starts with the remapper only; Streams is turned on in the welcome or Settings › Addons.
+    public static let freshInstall: Set<AppFeature> = [.profiles]
+    /// What an installation made before 0.17.3 shows when it never saved a choice: every feature, as it always did.
+    public static let existingInstall: Set<AppFeature> = Set(AppFeature.allCases)
+    /// Set once the first-run welcome has been completed; its absence marks a fresh installation.
+    public static let welcomeDoneKey = "welcomeDone"
     public static let defaultsKey = "enabledFeatures.v1"
     public var enabled: Set<AppFeature>
     public init(enabled: Set<AppFeature> = Set(AppFeature.allCases)) { self.enabled = enabled }
     public init(defaults: UserDefaults) {
-        // An absent preference shows every feature. An empty array means all hidden. Unknown values (such as
-        // "games", saved before Windows games moved to Nokcanlaunch) are skipped; a list of nothing but unknown
-        // values (someone who showed only Windows games) shows every feature rather than an empty window.
+        // An absent preference means the remapper only on a fresh installation, and every feature on an existing one
+        // (welcome completed), so nobody who streams loses the Streams tab by updating. An empty array means all
+        // hidden. Unknown values (such as "games", saved before Windows games moved to Nokcanlaunch) are skipped; a
+        // list of nothing but unknown values (someone who showed only Windows games) shows every feature rather than
+        // an empty window.
         if let values = defaults.stringArray(forKey: Self.defaultsKey) {
             let known = Set(values.compactMap(AppFeature.init(rawValue:)))
-            enabled = known.isEmpty && !values.isEmpty ? Self.freshInstall : known
-        } else { enabled = Self.freshInstall }
+            enabled = known.isEmpty && !values.isEmpty ? Self.existingInstall : known
+        } else { enabled = defaults.bool(forKey: Self.welcomeDoneKey) ? Self.existingInstall : Self.freshInstall }
     }
     public func contains(_ feature: AppFeature) -> Bool { enabled.contains(feature) }
     public var visible: [AppFeature] { AppFeature.allCases.filter(contains) }

@@ -490,7 +490,7 @@ import NokcanduCore
     // MARK: Streaming
 
     func stream(_ p: StreamProfile) {
-        guard AppFeatures.current.contains(.streams) else { lastError = "Enable Streaming in Settings → General to start a stream."; return }
+        guard AppFeatures.current.contains(.streams) else { lastError = "Turn on Streams in Settings › Addons to start a stream."; return }
         guard running == nil, let h = host(p.hostID) else { return }
         guard h.isPaired else { lastError = "Pair with \(h.name) first."; return }
         var p = p

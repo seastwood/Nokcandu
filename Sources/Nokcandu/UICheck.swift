@@ -145,6 +145,8 @@ enum UICheck {
             ("controller profile editor", AnyView(ControllerProfileEditor(profile: pad, all: [pad], embedded: true) { _ in })),
             ("PlayStation risk notice", AnyView(PlayStationRiskNotice(onCancel: {}))),
             ("PlayStation risk notice, read again", AnyView(PlayStationRiskNotice(onDone: {}).frame(width: 440))),
+            ("Settings › Addons", AnyView(AddonsSettings().environmentObject(AppModel()))),
+            ("Streams is now optional notice", AnyView(StreamsOptionalView().environmentObject(AppModel()))),
         ]
     }
 

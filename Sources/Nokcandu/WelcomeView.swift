@@ -1,7 +1,7 @@
 import SwiftUI
 import NokcanduCore
 
-/// First run: a choice of what to start with, remapping or streams.
+/// First run: the remapper is on; Streams is an optional addon that can be turned on here or in Settings › Addons.
 struct WelcomeView: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.dismiss) var dismiss
@@ -13,12 +13,12 @@ struct WelcomeView: View {
                 Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 56, height: 56)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Welcome to Nokcandu").font(.title2.bold())
-                    Text("Choose what belongs in your workspace. You can change this anytime in Settings → General.")
+                    Text("Nokcandu is a controller remapper. Streams is an optional addon: turn it on here if you play from a gaming PC or a PlayStation, or anytime later in Settings › Addons.")
                         .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
             }
             FeatureChoices(selection: $selectedFeatures)
-            Text("Hidden features keep their saved content.")
+            Text("Turning something off keeps its saved profiles, paired PCs and settings.")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             HStack {
                 Spacer()
@@ -38,8 +38,9 @@ struct WelcomeView: View {
 /// The same choices on first run and in General settings.
 struct FeatureChoices: View {
     @Binding var selection: AppFeatures
+    var features: [AppFeature] = AppFeature.allCases
     var body: some View {
-        ForEach(AppFeature.allCases) { feature in
+        ForEach(features) { feature in
             Toggle(isOn: Binding(get: { selection.contains(feature) }, set: { on in
                 var next = selection
                 if on { next.enabled.insert(feature) } else { next.enabled.remove(feature) }

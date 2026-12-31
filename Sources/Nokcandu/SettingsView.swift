@@ -12,6 +12,7 @@ struct SettingsView: View {
     var body: some View {
         TabView(selection: $tab) {
             GeneralSettings().tabItem { Label("General", systemImage: "gearshape") }.tag("general")
+            AddonsSettings().tabItem { Label("Addons", systemImage: "puzzlepiece.extension") }.tag("addons")
             UpdatesView(embedded: true)
                 .tabItem { Label(model.updateCount > 0 ? "Updates (\(model.updateCount))" : "Updates", systemImage: "arrow.down.circle") }
                 .tag("updates")
@@ -22,22 +23,25 @@ struct SettingsView: View {
     }
     /// Tabs of earlier versions (Storage, Accounts, Advanced) were for Windows games, which moved to Nokcanlaunch.
     private func normalizeTab() {
-        if !["general", "updates", "credits"].contains(tab) { tab = "general" }
+        if !["general", "addons", "updates", "credits"].contains(tab) { tab = "general" }
     }
 }
 
 struct GeneralSettings: View {
     @EnvironmentObject var model: AppModel
+    @AppStorage("settingsTab") private var tab = "general"
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         Form {
             Section("Features") {
-                FeatureChoices(selection: Binding(get: { model.features }, set: { model.setFeatures($0) }))
-                Text("Hide what you don't use. Profiles, paired PCs and settings stay on disk and return when you show the feature again. Running streams keep running.")
+                FeatureChoices(selection: Binding(get: { model.features }, set: { model.setFeatures($0) }), features: [.profiles])
+                Text("Hiding Remapping pauses desktop profiles and releases its background controller ownership. Profiles stay on disk, and profiles assigned to streams still work.")
                     .font(.caption).foregroundStyle(.secondary)
-                Text("Hiding Remapping pauses desktop profiles and releases its background controller ownership. Profiles assigned to streams still work.")
-                    .font(.caption).foregroundStyle(.secondary)
+                HStack {
+                    Text("Streams and companion apps are in Addons.").font(.caption).foregroundStyle(.secondary)
+                    Button("Open Addons") { tab = "addons" }.controlSize(.small)
+                }
             }
             Section("Startup") {
                 Toggle("Open Nokcandu at login, in the menu bar", isOn: Binding(get: { SMAppService.mainApp.status == .enabled }, set: { on in

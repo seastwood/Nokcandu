@@ -20,10 +20,41 @@ final class AppFeaturesTests: XCTestCase {
         }
     }
 
-    func testFreshInstallationStartsWithEveryFeatureInTabOrder() throws {
+    /// Streams is an optional addon: a fresh installation (welcome not completed) starts with the remapper only.
+    func testFreshInstallationStartsWithTheRemapperOnly() throws {
         try withDefaults { defaults in
-            XCTAssertEqual(AppFeatures(defaults: defaults).visible, [.profiles, .streams])
+            XCTAssertEqual(AppFeatures(defaults: defaults).visible, [.profiles])
+            XCTAssertEqual(AppFeatures.freshInstall, [.profiles])
             XCTAssertEqual(AppFeature.allCases, [.profiles, .streams])
+            XCTAssertNil(defaults.object(forKey: AppFeatures.defaultsKey), "reading never writes a choice")
+        }
+    }
+
+    /// An existing installation's explicit choice always wins over the new default, in both directions.
+    func testExplicitChoicesSurviveTheNewDefault() throws {
+        try withDefaults { defaults in
+            AppFeatures(enabled: [.profiles, .streams]).save(to: defaults)
+            XCTAssertEqual(AppFeatures(defaults: defaults).visible, [.profiles, .streams])
+            AppFeatures(enabled: [.profiles]).save(to: defaults)
+            defaults.set(true, forKey: AppFeatures.welcomeDoneKey)
+            XCTAssertEqual(AppFeatures(defaults: defaults).visible, [.profiles])
+        }
+    }
+
+    /// Existing users who streamed see the notice once; fresh installations, people with Streams off and anyone who
+    /// has seen it don't.
+    func testStreamsOptionalNoticeOnlyForExistingStreamers() throws {
+        try withDefaults { defaults in
+            XCTAssertFalse(StreamsOptionalNotice.shouldShow(defaults: defaults), "fresh installation")
+            defaults.set(true, forKey: AppFeatures.welcomeDoneKey)
+            XCTAssertTrue(StreamsOptionalNotice.shouldShow(defaults: defaults), "existing, never chose: every feature")
+            AppFeatures(enabled: [.profiles]).save(to: defaults)
+            XCTAssertFalse(StreamsOptionalNotice.shouldShow(defaults: defaults), "Streams already off")
+            AppFeatures(enabled: [.streams]).save(to: defaults)
+            XCTAssertTrue(StreamsOptionalNotice.shouldShow(defaults: defaults))
+            StreamsOptionalNotice.markShown(defaults: defaults)
+            XCTAssertFalse(StreamsOptionalNotice.shouldShow(defaults: defaults))
+            XCTAssertEqual(AppFeatures(defaults: defaults).visible, [.streams], "the notice never changes the choice")
         }
     }
 
@@ -78,6 +109,8 @@ final class AppFeaturesTests: XCTestCase {
             defaults.set(["games", "streams"], forKey: AppFeatures.defaultsKey)
             XCTAssertEqual(AppFeatures(defaults: defaults).visible, [.streams])
             defaults.set(["games"], forKey: AppFeatures.defaultsKey)
+            XCTAssertEqual(AppFeatures(defaults: defaults).visible, AppFeature.allCases)
+            defaults.set(true, forKey: AppFeatures.welcomeDoneKey)
             XCTAssertEqual(AppFeatures(defaults: defaults).visible, AppFeature.allCases)
         }
     }
