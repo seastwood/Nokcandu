@@ -1,10 +1,11 @@
 # Addons, connectors and plugins
 
-Written December 30, 2026. Status: **design, accepted as the direction; phases 1a and 1b implemented** (1a in
-0.17.3: Streams off on fresh installations, Settings › Addons, the notice for existing users; see
-[Optional features](optional-features.md#streams-became-optional-0173). 1b, after 0.17.2's code: Streams built as
-`Contents/PlugIns/Streams.nokaddon` and loaded only when turned on; see section 6). The download of the addon
-(phase 1c) and the connectors (section 7) are not implemented yet. This document
+Written December 30, 2026; updated December 31, 2026. Status: **design, accepted as the direction; phases 1a, 1b
+and 1c implemented** (1a in 0.17.3: Streams off on fresh installations, Settings › Addons, the notice for existing
+users; see [Optional features](optional-features.md#streams-became-optional-0173). 1b: Streams built as the bundle
+`Streams.nokaddon` and loaded only when turned on. 1c: the bundle is no longer inside the app but downloaded from the
+release when Streams is installed; see section 6, "Phase 1c, as built"). The connectors (section 7) are not
+implemented yet. This document
 settles the vocabulary, the boundaries and the repository layout for optional parts of Nokcandu. The work that
 makes Streams optional and builds the Tsuki connector follows it and should not re-decide these points. Where this
 document and [Optional features](optional-features.md) disagree ("not downloadable plugins"), this document
@@ -187,7 +188,63 @@ Implemented in phase 1b (verified in the build and the checks listed under "Phas
 - **Fresh install and migration.** Nothing to migrate: the update replaces the whole app, and the Streams switch
   (`AppFeatures`) keeps its meaning. Undo: install the previous release, which contains Streams in its single
   executable and reads the same files.
-- **Not done here (phase 1c).** Downloading the bundle into Application Support, the release asset and its SHA-256.
+- **Superseded by phase 1c.** The bundle no longer ships in `Contents/PlugIns`; see below. The loader still accepts
+  one there for a build without a download pin (none is produced any more).
+
+### Phase 1c, as built
+
+December 31, 2026. Verified items are marked; the rest is stated as designed.
+
+- **Release asset.** `build-app.sh` stages the signed bundle in `build/addon-stage`, zips it with
+  `ditto -c -k --keepParent` as `build/Nokcandu-Streams-<version>.zip` (+ `.sha256`), and writes the zip's SHA-256
+  and byte size into the app's Info.plist (`NokcanduStreamsSHA256`, `NokcanduStreamsSize`) before signing the app.
+  The app therefore pins the exact file built with it. `release.yml` publishes the zip next to the DMG in the same
+  `gh release create`; `make-dmg.sh` submits it to notarization when Apple credentials exist (a zip can't be
+  stapled, and the checksum doesn't change). Verified: a local build makes a 2.4 MB zip (the bundle unpacked is
+  7.6 MB) and the app no longer has `Contents/PlugIns`.
+- **Download and checks** (`AddonStore`, in `NokcanduCore` so the updater can use it). The URL is
+  `https://github.com/seastwood/Nokcandu/releases/download/v<version>/Nokcandu-Streams-<version>.zip`, with no API
+  call. The download must match the pinned SHA-256, then is unpacked with `ditto -x -k` into a hidden work folder,
+  and the bundle must carry the manifest of this version and build (`AddonManifest`) and pass
+  `AppSigner.checkAddon` before it's moved into place. Because the checksum is pinned in the signed app, where the
+  zip came from doesn't matter; GitHub's own asset digest isn't needed. The loader repeats the manifest and signer
+  checks before every load, and an installed copy that fails them is downloaded again once.
+- **Where.** `~/Library/Application Support/Nokcandu/Addons/Streams/<version>-<build>/Streams.nokaddon`. After a
+  successful load the current version and the newest other one (the one to go back to) are kept; older versions
+  and interrupted downloads are removed.
+- **Turning it on.** `AddonLoader.setStreams(on:)` installs the addon first when it isn't there for this version
+  and build, showing the progress in Settings › Addons and on the Streams page, then loads and starts it if Streams
+  is still on. A failure shows its reason with Try Again.
+- **App updates.** `AppUpdate.install`, after the new app's signer check and before anything is replaced, installs
+  the new version's addon (verified against the new app's pin, signed like the new app) when Streams is on or any
+  version of it is installed. If that fails the update stops and nothing changes. Installing a version without a
+  pin (0.17.2 and earlier) skips this: those carry Streams inside.
+- **Before the first launch, and the migration.** An update performed by 0.17.2 or earlier, a DMG drag-and-drop and
+  a Homebrew upgrade can't run the new code before the new app opens. So the first launch with Streams on and no
+  matching addon installs it automatically (the Streams tab shows the download). Nothing is written to the
+  preference; `enabledFeatures.v1` keeps its meaning ("Streams wanted"). Offline at that first launch, Streams is
+  unavailable until the download succeeds (Try Again, or the next launch). From 1c onwards updates bring the addon
+  before restarting.
+- **Settings › Addons.** Install (shows the download size) or Remove… (shows the size installed) replaces the
+  switch. Remove asks first; **Also remove its data** is off by default and moves `streams.json`, `Streams/`
+  (pairing identity, PlayStation registrations and keys) and `Stream Icons/` to the Trash and forgets the
+  PlayStation account ID. Controller profiles, including stream profiles' controller profiles, stay. Remove is
+  disabled while a stream runs. The removed code stays mapped until the app quits.
+- **Development builds** have no release. `build-app.sh --install` and `Tools/dev/install-when-quit.sh` set the
+  app's `NokcanduAddonSource` default to the build folder, and `AddonStore` copies the zip from there; the pinned
+  checksum and the signer check still apply. A later build overwrites the zip, so an installed development build
+  older than the build folder's zip can't install Streams again (checksum mismatch) until the new build is
+  installed. `swift run` and the UI and mapping checks still load `libNokcanduStreams.dylib` from the build folder.
+- **Verified** (December 31, 2026): unit suite 881 (1 skipped), including `AddonStoreTests`: the pin, the release
+  URL, install from a folder, refusal of a wrong checksum and of an addon for another build, replacement of a
+  damaged install, pruning, and data removal that keeps controller profiles. UI and mapping checks pass. The built
+  app, run from its bundle, loads the release-built addon from Application Support, and without it reports "Streams
+  isn't installed".
+- **Not verified yet:** a download from a real GitHub release (none exists for 1c yet), an update from 1c to a later
+  version through the updater, a Developer ID build (hardened runtime: library validation should accept the
+  same-team addon), and the first-launch migration on a Mac other than the development Mac.
+- **Undo:** Settings › Addons › Remove (data kept unless chosen), or install 0.17.2, which carries Streams in its
+  executable and reads the same files.
 
 ### Loading, version and trust
 
@@ -344,7 +401,7 @@ Reported here because it constrains the shape, not decided.
 | --- | --- | --- |
 | 1a | Fresh installations start with the remapper only; Settings › Addons (Streams switch, Nokcandu-Launcher, Tsuki listed as in development); one-time notice for existing streamers; nothing removed automatically | Done in 0.17.3 |
 | 1b | Streams as a bundle in `Contents/PlugIns`, loaded only when turned on: `NokcanduCore`/`NokcanduPadEngine` as shared dynamic libraries, the `NokcanduAddon` protocol replacing the direct calls listed in section 6, the adaptive-trigger type staying in the core | Done (after 0.17.2; section 6, "Phase 1b, as built") |
-| 1c | Streams downloaded on turning it on: release asset, signer pinning and SHA-256 check, matching version on app updates, migration that installs it for anyone with Streams on before the first launch | Not started; after 1b |
+| 1c | Streams downloaded on turning it on: release asset, signer pinning and SHA-256 check, matching version on app updates, migration that installs it for anyone with Streams on before the first launch | Done (section 6, "Phase 1c, as built"; the migration runs at the first launch when the previous version's updater couldn't) |
 | 2 | Link protocol (`nokcandu_link.h`), then the Tsuki connector in Nokcandu-Tsuki-Plugin; first verify that a macOS Tsuki build loads native plugins | Not started |
 
 ## 12. Is it worth doing?

@@ -2,11 +2,12 @@
 import PackageDescription
 
 let shared: Target.Dependency = .product(name: "NokcanduCore", package: "NokcanduShared")
-// Where the shared library is found in the app: Contents/Frameworks, from Contents/MacOS (the app) and from
-// Contents/PlugIns/Streams.nokaddon/Contents/MacOS (the addon). During development
-// everything sits in one build folder, which the default @loader_path covers.
+// Where the shared library is found: the app's Contents/Frameworks, for the app and for the addon. The addon is
+// installed in Application Support (docs/plugin-architecture.md, phase 1c), so it finds the library through the app
+// that loads it (@executable_path is the app's executable in a loaded bundle), not relative to itself. During
+// development everything sits in one build folder, which the default @loader_path covers.
 let appRPath: LinkerSetting = .unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks"])
-let addonRPath: LinkerSetting = .unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", "@loader_path/../../../../Frameworks"])
+let addonRPath: LinkerSetting = appRPath
 
 let package = Package(
     name: "Nokcandu",
@@ -14,8 +15,8 @@ let package = Package(
     products: [
         .executable(name: "Nokcandu", targets: ["Nokcandu"]),
         .executable(name: "nokcandu-settings", targets: ["NokcanduSettings"]),
-        // Streams, loaded only when it's turned on: build-app.sh wraps this library as
-        // Contents/PlugIns/Streams.nokaddon. See docs/plugin-architecture.md.
+        // Streams, loaded only when it's installed and on: build-app.sh wraps this library as Streams.nokaddon in
+        // the separate download Nokcandu-Streams-<version>.zip. See docs/plugin-architecture.md.
         .library(name: "NokcanduStreams", type: .dynamic, targets: ["NokcanduStreams"]),
     ],
     // NokcanduPadEngine, NokcanduCore and NokcanduAddonKit: one shared dynamic library (see its Package.swift).

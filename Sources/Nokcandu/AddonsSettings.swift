@@ -3,41 +3,76 @@ import AppKit
 import NokcanduCore
 import NokcanduAddonKit
 
-/// Settings › Addons: the optional parts around the remapper (docs/plugin-architecture.md). Streams comes with the app
-/// as a bundle loaded only while it's on (`AddonLoader`) and is turned on or off here; the Windows games launcher is a separate companion app.
+/// Settings › Addons: the optional parts around the remapper (docs/plugin-architecture.md). Streams is downloaded when
+/// it's installed here and loaded only while it's installed (`AddonLoader`); the Windows games launcher is a separate
+/// companion app.
 struct AddonsSettings: View {
     @EnvironmentObject var model: AppModel
     @ObservedObject private var addons = Addons.shared
     @ObservedObject private var loader = AddonLoader.shared
     /// Looked up when the page opens and after Open/Get, so a launcher installed meanwhile shows up.
     @State private var launcherURL = AddonsSettings.findLauncher()
+    @State private var confirmRemove = false
+    @State private var removeData = false
+
+    private var streamsOn: Bool { model.features.contains(.streams) }
+    /// Installed: its size on disk. Not installed: the download's size.
+    private var streamsState: String? {
+        let size = { (n: Int64) in ByteCountFormatter.string(fromByteCount: n, countStyle: .file) }
+        if streamsOn, loader.streamsInstalled {
+            return loader.streamsInstalledSize > 0 ? "Installed · \(size(loader.streamsInstalledSize))" : "Installed"
+        }
+        if !streamsOn, let pin = AddonLoader.streamsPin, pin.size > 0 { return "Download: \(size(pin.size))" }
+        return nil
+    }
+
+    private func setStreams(_ on: Bool) {
+        var next = model.features
+        if on { next.enabled.insert(.streams) } else { next.enabled.remove(.streams) }
+        model.setFeatures(next)
+    }
 
     var body: some View {
         Form {
             Section {
-                Text("Nokcandu is a controller remapper first. Everything here is optional and can be turned on or off at any time; turning something off keeps its saved data.")
+                Text("Nokcandu is a controller remapper first. Everything here is optional and can be installed or removed at any time; removing something keeps its saved data unless you choose otherwise.")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             Section("Streams") {
-                Toggle(isOn: Binding(get: { model.features.contains(.streams) }, set: { on in
-                    var next = model.features
-                    if on { next.enabled.insert(.streams) } else { next.enabled.remove(.streams) }
-                    model.setFeatures(next)
-                })) {
+                LabeledContent {
+                    if loader.streamsInstalling {
+                        ProgressView().controlSize(.small)
+                    } else if streamsOn {
+                        Button("Remove…") { removeData = false; confirmRemove = true }
+                            .disabled(addons.runningStream != nil)
+                            .help(addons.runningStream != nil ? "End the stream first." : "Remove Streams from this Mac.")
+                    } else {
+                        Button("Install") { setStreams(true) }
+                    }
+                } label: {
                     row(symbol: AppFeature.streams.symbol, title: "Streams",
                         detail: "Nokcandu's built-in streaming client: play from a PC running Sunshine, Apollo or GameStream, or from a PlayStation on your home network, with your controller profiles.")
-                }.toggleStyle(.switch)
-                Text("Turning Streams off removes its tab and menu and stops looking for PCs and consoles on the network. Paired PCs, PlayStation consoles and stream profiles are kept and come back when you turn it on again.")
-                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                if addons.runningStream != nil, !model.features.contains(.streams) {
+                }
+                if let status = loader.streamsInstallStatus {
+                    Text(status).font(.caption).foregroundStyle(.secondary)
+                } else if let state = streamsState {
+                    Text(state).font(.caption).foregroundStyle(.secondary)
+                }
+                if addons.runningStream != nil, !streamsOn {
                     Label("The current stream keeps running until you end it.", systemImage: "info.circle")
                         .font(.caption).foregroundStyle(.secondary)
                 }
-                if model.features.contains(.streams), let problem = loader.streamsProblem {
-                    Label(problem, systemImage: "exclamationmark.triangle.fill")
-                        .font(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+                if streamsOn, !loader.streamsInstalling, let problem = loader.streamsProblem {
+                    HStack(alignment: .firstTextBaseline) {
+                        Label(problem, systemImage: "exclamationmark.triangle.fill")
+                            .font(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+                        Spacer()
+                        if AddonLoader.streamsPin != nil, !loader.streamsInstalled {
+                            Button("Try Again") { loader.installStreams() }.controlSize(.small)
+                        }
+                    }
                 }
-                Text("Streams comes with the app but is only loaded while it's turned on. A coming version downloads it only when it's turned on, so Nokcandu stays smaller for people who only remap.")
+                Text("Streams is downloaded only when you install it, so Nokcandu stays small for people who only remap. Removing it deletes its code; paired PCs, PlayStation consoles and stream settings are kept unless you choose to remove them too.")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             Section("Companion apps") {
@@ -63,6 +98,14 @@ struct AddonsSettings: View {
             }
         }
         .formStyle(.grouped)
+        .sheet(isPresented: $confirmRemove) {
+            RemoveStreamsSheet(alsoData: $removeData) { confirmed in
+                confirmRemove = false
+                guard confirmed, !AppModel.inert else { return }
+                setStreams(false)
+                AddonLoader.shared.removeStreams(alsoData: removeData)
+            }
+        }
         .onAppear { launcherURL = Self.findLauncher() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             launcherURL = Self.findLauncher()
@@ -84,6 +127,30 @@ struct AddonsSettings: View {
     }
 }
 
+/// Confirms Settings › Addons › Remove for Streams; its saved data stays unless "Also remove its data" is chosen.
+struct RemoveStreamsSheet: View {
+    @Binding var alsoData: Bool
+    let done: (Bool) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Remove Streams?").font(.headline)
+            Text("Streams' code is deleted from this Mac. You can install it again at any time in Settings › Addons.")
+                .fixedSize(horizontal: false, vertical: true)
+            Toggle("Also remove its data", isOn: $alsoData)
+            Text("Paired PCs, PlayStation consoles and their keys, and stream icons are moved to the Trash. Controller profiles, including those used in streams, are kept.")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            HStack {
+                Spacer()
+                Button("Cancel") { done(false) }.keyboardShortcut(.cancelAction)
+                Button("Remove") { done(true) }.keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(20)
+        .frame(width: 420)
+    }
+}
+
 /// Once, for people who used Streams before it became optional: nothing changed for them, and they may turn it off.
 struct StreamsOptionalView: View {
     @EnvironmentObject var model: AppModel
@@ -96,14 +163,14 @@ struct StreamsOptionalView: View {
                 Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 56, height: 56)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Streams is now optional").font(.title2.bold())
-                    Text("Nokcandu is a controller remapper first; streaming is an addon you can keep or turn off.")
+                    Text("Nokcandu is a controller remapper first; streaming is an addon you can keep or remove.")
                         .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
             }
             VStack(alignment: .leading, spacing: 8) {
                 point("checkmark.shield", "Nothing changed for you: Streams stays on, with your paired PCs, PlayStation consoles and stream profiles.")
-                point("puzzlepiece.extension", "If you don't stream, you can turn Streams off in Settings › Addons. Your streaming data is kept, and you can turn it back on at any time.")
-                point("arrow.down.circle", "A coming version installs Streams as a separate download, so Nokcandu stays smaller for people who only remap. If Streams is on, it is installed for you then.")
+                point("puzzlepiece.extension", "If you don't stream, you can remove Streams in Settings › Addons. Your streaming data is kept unless you choose otherwise, and you can install it again at any time.")
+                point("arrow.down.circle", "Streams is now a separate download, so Nokcandu stays smaller for people who only remap. Because you use it, Nokcandu installs it for you, as it does after each update.")
             }
             HStack {
                 Button("Open Addons") {

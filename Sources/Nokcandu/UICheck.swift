@@ -41,7 +41,8 @@ enum UICheck {
         app.setActivationPolicy(.prohibited)
         var lines: [String] = []
         var failures = 0
-        // Streams is an addon: the check loads it (from the build folder or the app's PlugIns) and fails without it.
+        // Streams is an addon: the check loads it (from the build folder, or when run from an app bundle the
+        // installed download) and fails without it.
         if AddonLoader.streamsForCheck() == nil {
             lines.append("FAIL  Streams addon: " + (AddonLoader.shared.streamsProblem ?? "not loaded"))
             failures += 1

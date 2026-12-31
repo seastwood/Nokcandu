@@ -610,7 +610,8 @@ struct MenuBarIcon: View {
     }
 }
 
-/// A page the Streams addon provides, once it's loaded; a note if it couldn't be (Settings › Addons says why).
+/// A page the Streams addon provides, once it's loaded; its download while it's being installed; a note if it
+/// couldn't be installed or loaded.
 struct StreamsAddonView: View {
     @ObservedObject private var addons = Addons.shared
     @ObservedObject private var loader = AddonLoader.shared
@@ -618,9 +619,23 @@ struct StreamsAddonView: View {
 
     var body: some View {
         if let streams = addons.streams { page(streams) }
-        else {
-            ContentUnavailableView("Streams isn't available", systemImage: "exclamationmark.triangle",
-                                   description: Text(loader.streamsProblem ?? "Streams is loading."))
+        else if loader.streamsInstalling {
+            // The first launch after an update that didn't bring Streams along, or just after Install.
+            VStack(spacing: 12) {
+                ProgressView()
+                Text("Installing Streams").font(.title3.weight(.semibold))
+                Text(loader.streamsInstallStatus ?? "").font(.callout).foregroundStyle(.secondary)
+            }.frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            ContentUnavailableView {
+                Label("Streams isn't available", systemImage: "exclamationmark.triangle")
+            } description: {
+                Text(loader.streamsProblem ?? "Streams is loading.")
+            } actions: {
+                if AddonLoader.streamsPin != nil, !loader.streamsInstalled {
+                    Button("Try Again") { loader.installStreams() }
+                }
+            }
         }
     }
 }

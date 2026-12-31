@@ -1582,3 +1582,27 @@ its trust check needs a fallback for connector hosts outside `/Applications`. No
 held keys and relative mouse movement under the post-event permission, real controller input, app groups. Scope:
 design only; no shipped behaviour changed, nothing to migrate. Details:
 [investigation](investigations/app-store-sandbox-probe-2026-12-30.md). Undo: not applicable.
+
+## Streams downloaded on install: pin the addon's checksum in the app (December 31, 2026)
+
+Phase 1c of [Addons, connectors and plugins](plugin-architecture.md#phase-1c-as-built): Streams is no longer inside
+the app but downloaded from the release (`Nokcandu-Streams-<version>.zip`) into
+`~/Library/Application Support/Nokcandu/Addons/Streams/<version>-<build>/`. Findings worth keeping:
+
+- **Pin the download in the app, not in the release.** `build-app.sh` writes the zip's SHA-256 into the app's
+  Info.plist before signing the app, so the signed app names the one file it accepts. The download source then
+  needs no trust (no GitHub API call, no digest lookup), and a development folder can stand in for the release
+  (`NokcanduAddonSource`). The manifest and signer checks still run before every load.
+- **The previous version's updater can't install the next version's addon.** The replacement helper is the running
+  (old) app's `nokcandu-settings`, so "install before the first launch" only holds for updates made by 1c or later.
+  For the move to 1c, DMG installs and Homebrew, the first launch with Streams on installs the addon itself.
+- **One folder per version and build.** The updater installs the next addon while the current one is loaded, and
+  going back one version finds its addon still there; everything older is pruned after a successful load.
+- **Deleting a loaded bundle is safe; unloading Swift code isn't.** Remove deletes the files and the mapped code
+  stays usable until the app quits.
+
+Scope: every installation of 0.17.3 and later. Migration: with Streams on, the first launch downloads it; nothing is
+removed or rewritten. Verified: unit suite (881, 1 skipped) with `AddonStoreTests`, UI and mapping checks, and the
+bundled app loading the release-built addon from Application Support. Not yet verified: a real GitHub release
+download, an update from 1c through the updater, Developer ID (hardened runtime). Undo: Settings › Addons › Remove,
+or install 0.17.2.

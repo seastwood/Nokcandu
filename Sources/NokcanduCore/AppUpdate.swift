@@ -118,6 +118,14 @@ public enum AppUpdate {
         guard info?["CFBundleShortVersionString"] as? String == r.version else { throw NokError("The app's version doesn't match its release.") }
         // The same signer as the app that is running: the checksum only says the download is what was uploaded.
         try AppSigner.check(update: source, current: current)
+        // The addons in use, for the version being installed, before anything changes: an update never leaves Streams
+        // unusable. A version without a pin (before phase 1c) carries Streams inside and needs no download.
+        if AppFeatures.current.contains(.streams) || AddonStore.hasInstalledStreams(),
+           let pin = AddonStore.Pin(info: info as? [String: Any] ?? [:]) {
+            do { try await AddonStore.installStreams(pin, app: source, log: log) } catch {
+                throw NokError("Streams for Nokcandu \(r.version) couldn't be installed, so Nokcandu wasn't changed: \(error.localizedDescription)")
+            }
+        }
         log("Saving the current app and preparing Nokcandu \(r.version)…")
         let plan = try await Task.detached { try AppRollback.prepare(source: source, current: current) }.value
         try AppRollback.launch(plan, quit: quit)

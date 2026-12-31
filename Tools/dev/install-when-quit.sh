@@ -3,6 +3,8 @@
 # If Nokcandu is opened again before the install could start (it refuses while Nokcandu runs), it waits for the
 # next quit instead of giving up: a missed install once left an older build running unnoticed.
 cd "$(dirname "$0")/../.."
+# A development build's Streams download comes from the build folder (it has no GitHub release); see build-app.sh.
+defaults write io.github.seastwood.nokcandu NokcanduAddonSource "$(pwd)/build"
 for attempt in 1 2 3 4 5 6 7 8 9 10; do
   while pgrep -qx Nokcandu; do sleep 3; done
   sleep 1

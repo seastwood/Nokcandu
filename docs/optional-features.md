@@ -2,11 +2,12 @@
 
 November 18, 2026; updated December 23, 2026 for 0.17 and December 30, 2026 for 0.17.3. Remapping is the core of
 Nokcandu and is always on: since 0.17.3 there is no switch to hide it. Streams is an optional addon, turned on or off in
-Settings › Addons (new in 0.17.3) or on the welcome screen. Streams' code ships inside the app as the bundle
-`Contents/PlugIns/Streams.nokaddon`, loaded only while Streams is on (phase 1b of
-[Addons, connectors and plugins](plugin-architecture.md#phase-1b-as-built); turning it off stops it, and its code
-stays loaded until the app quits). Downloading it separately is the next phase; the statement in earlier revisions that features are
-"not downloadable plugins" describes 0.17.0–0.17.2 and is superseded by that plan.
+Settings › Addons (new in 0.17.3) or on the welcome screen. Streams' code is a separate download since 0.17.3: the
+release's `Nokcandu-Streams-<version>.zip`, installed into Application Support when Streams is installed and
+loaded only while it's on (phases 1b and 1c of
+[Addons, connectors and plugins](plugin-architecture.md#phase-1c-as-built); removing it deletes its code, which
+stays loaded until the app quits). The statement in earlier revisions that features are "not downloadable plugins"
+describes 0.17.0–0.17.2 and is superseded.
 
 Until 0.16 there was a third feature, Games (Windows games through Wine). It moved to Nokcandu-Launcher in 0.17; see
 [Windows games moved to Nokcandu-Launcher](windows-games-moved.md). The Games-related statements in earlier
@@ -40,22 +41,23 @@ shows every feature rather than an empty window. An explicitly empty list means 
 
 ## Streams became optional (0.17.3)
 
-- **Settings › Addons** lists Streams (an on/off switch with what turning it off does and keeps), the companion app
+- **Settings › Addons** lists Streams (Install or Remove… with its size since phase 1c; earlier an on/off switch), the companion app
   Nokcandu-Launcher (Open when installed, found by its bundle identifier; otherwise a link to its page) and the Tsuki
   connector (in development, no action yet). General › Features now shows only Remapping, with a button to Addons.
 - **Notice for existing users.** Once, an installation that completed the welcome and shows Streams sees "Streams is
-  now optional": nothing changed for them, they may turn Streams off in Settings › Addons with their data kept, and
-  a coming version installs Streams separately (installing it for them if it's on). It offers Open Addons and Keep
+  now optional": nothing changed for them, they may remove Streams in Settings › Addons with their data kept, and
+  Streams, now a separate download, is installed for them automatically. It offers Open Addons and Keep
   Streams; neither changes the choice. The launch sheets are chained so only one shows at a time: What's New, then
   the Games notice, then this one, each after the previous closes. Key: `streamsOptionalNoticeShown.v1`. Completing the welcome marks it shown,
   since the welcome already presents Streams as optional.
-- **Never automatic.** Streams is not turned off or removed for anyone who had it. Paired PCs, PlayStation
-  registrations and stream profiles are never touched by the switch.
+- **Never automatic.** Streams is not turned off or removed for anyone who had it; with Streams on, the first launch
+  of 0.17.3 downloads it (phase 1c). Paired PCs, PlayStation registrations and stream profiles are only removed
+  when someone chooses Remove… with "Also remove its data" (off by default; the files go to the Trash).
 - Evidence: `AppFeaturesTests` (fresh default, explicit choices in both directions, the notice's conditions, the
   0.16 `games` value with and without a completed welcome, saved hosts without a welcome), the full suite (866
   tests, 1 skipped) and the UI check
   (Settings › Addons and the notice at 600 and 1100 points wide). Not yet tried in the installed app.
-- Undo: turn Streams on in Settings › Addons. Installing 0.17.2 again shows every feature for an installation that
+- Undo: Install Streams in Settings › Addons. Installing 0.17.2 again shows every feature for an installation that
   never saved a choice, and reads an explicitly saved choice unchanged.
 
 ## Update notifications

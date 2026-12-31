@@ -47,7 +47,7 @@ nokcandu_select_signing_identity
 
 swift build ${SWIFT_OPTIONS[@]+"${SWIFT_OPTIONS[@]}"} -c release --product Nokcandu
 swift build ${SWIFT_OPTIONS[@]+"${SWIFT_OPTIONS[@]}"} -c release --product nokcandu-settings
-# Streams: a library loaded only when it's turned on, packaged below as Contents/PlugIns/Streams.nokaddon.
+# Streams: a library loaded only when it's installed, packaged below as Streams.nokaddon in a separate download.
 swift build ${SWIFT_OPTIONS[@]+"${SWIFT_OPTIONS[@]}"} -c release --product NokcanduStreams
 BIN="$(swift build ${SWIFT_OPTIONS[@]+"${SWIFT_OPTIONS[@]}"} -c release --show-bin-path)"
 # The updater and the recovery copies run nokcandu-settings from outside the app, away from Contents/Frameworks.
@@ -82,9 +82,13 @@ cp "$BIN/Nokcandu" "$APP/Contents/MacOS/Nokcandu"
 # The code the app, nokcandu-settings and the Streams addon share: one dynamic library, so each singleton exists once.
 mkdir -p "$APP/Contents/Frameworks"
 cp "$BIN/libNokcanduCore.dylib" "$APP/Contents/Frameworks/libNokcanduCore.dylib"
-# The Streams addon (docs/plugin-architecture.md): loaded only when Streams is turned on, and only if it was built
-# with this app (NokcanduAppVersion and NokcanduAppBuild below) and signed by the same signer.
-ADDON="$APP/Contents/PlugIns/Streams.nokaddon"
+# The Streams addon (docs/plugin-architecture.md, section 6): not part of the app. It's zipped as
+# build/Nokcandu-Streams-<version>.zip, published next to the DMG, and the app records the zip's SHA-256 and size
+# (NokcanduStreamsSHA256, NokcanduStreamsSize) so it installs only that file. It's loaded only if it was built with
+# this app (NokcanduAppVersion and NokcanduAppBuild below) and signed by the same signer.
+ADDON_STAGE="build/addon-stage"
+rm -rf "$ADDON_STAGE" build/Nokcandu-Streams-*.zip
+ADDON="$ADDON_STAGE/Streams.nokaddon"
 mkdir -p "$ADDON/Contents/MacOS"
 cp "$BIN/libNokcanduStreams.dylib" "$ADDON/Contents/MacOS/Streams"
 cp "$BIN/nokcandu-settings" "$APP/Contents/Resources/nokcandu-settings"
@@ -117,6 +121,29 @@ VERSION="$(tr -d '[:space:]' < VERSION)"
 mkdir -p "$APP/Contents/Resources/ReleaseNotes"
 cp release-notes/v*.md "$APP/Contents/Resources/ReleaseNotes/"
 BUILD_NUMBER="${BUILD_NUMBER:-$(git rev-list --count HEAD 2>/dev/null || echo 1)}"
+cat > "$ADDON/Contents/Info.plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleExecutable</key><string>Streams</string>
+  <key>CFBundleIdentifier</key><string>io.github.seastwood.nokcandu.streams</string>
+  <key>CFBundleName</key><string>Streams</string>
+  <key>CFBundlePackageType</key><string>BNDL</string>
+  <key>CFBundleShortVersionString</key><string>${VERSION}</string>
+  <key>CFBundleVersion</key><string>${BUILD_NUMBER}</string>
+  <key>NSPrincipalClass</key><string>NokcanduStreamsAddon</string>
+  <key>NokcanduAppVersion</key><string>${VERSION}</string>
+  <key>NokcanduAppBuild</key><string>${BUILD_NUMBER}</string>
+</dict>
+</plist>
+PLIST
+codesign --force ${HARDEN[@]+"${HARDEN[@]}"} ${SIGN_KC[@]+"${SIGN_KC[@]}"} --sign "$SIGN_ID" "$ADDON"
+STREAMS_ZIP="build/Nokcandu-Streams-$VERSION.zip"
+ditto -c -k --sequesterRsrc --keepParent "$ADDON" "$STREAMS_ZIP"
+STREAMS_SHA="$(shasum -a 256 "$STREAMS_ZIP" | awk '{ print $1 }')"
+STREAMS_SIZE="$(stat -f %z "$STREAMS_ZIP")"
+(cd build && shasum -a 256 "$(basename "$STREAMS_ZIP")") > "$STREAMS_ZIP.sha256"
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -143,31 +170,15 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>NSMicrophoneUsageDescription</key><string>Streams you choose to send it to can use your microphone for voice chat.</string>
   <key>NSLocalNetworkUsageDescription</key><string>Streams finds and connects to computers and consoles on your network that stream games to this Mac, and head motion can come from a head-tracking app on a phone on your network.</string>
   <key>NSBonjourServices</key><array><string>_nvstream._tcp</string></array>
+  <key>NokcanduStreamsSHA256</key><string>${STREAMS_SHA}</string>
+  <key>NokcanduStreamsSize</key><integer>${STREAMS_SIZE}</integer>
 ${NOKCANDU_TEAM_ID:+  <key>NokcanduTrustedTeamID</key><string>${NOKCANDU_TEAM_ID}</string>}
-</dict>
-</plist>
-PLIST
-cat > "$ADDON/Contents/Info.plist" <<PLIST
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-  <key>CFBundleExecutable</key><string>Streams</string>
-  <key>CFBundleIdentifier</key><string>io.github.seastwood.nokcandu.streams</string>
-  <key>CFBundleName</key><string>Streams</string>
-  <key>CFBundlePackageType</key><string>BNDL</string>
-  <key>CFBundleShortVersionString</key><string>${VERSION}</string>
-  <key>CFBundleVersion</key><string>${BUILD_NUMBER}</string>
-  <key>NSPrincipalClass</key><string>NokcanduStreamsAddon</string>
-  <key>NokcanduAppVersion</key><string>${VERSION}</string>
-  <key>NokcanduAppBuild</key><string>${BUILD_NUMBER}</string>
 </dict>
 </plist>
 PLIST
 
 # Signed with the identity chosen above (not notarized), innermost code first.
 codesign --force ${HARDEN[@]+"${HARDEN[@]}"} ${SIGN_KC[@]+"${SIGN_KC[@]}"} --sign "$SIGN_ID" "$APP/Contents/Frameworks/libNokcanduCore.dylib"
-codesign --force ${HARDEN[@]+"${HARDEN[@]}"} ${SIGN_KC[@]+"${SIGN_KC[@]}"} --sign "$SIGN_ID" "$ADDON"
 codesign --force ${HARDEN[@]+"${HARDEN[@]}"} ${SIGN_KC[@]+"${SIGN_KC[@]}"} --sign "$SIGN_ID" "$APP/Contents/Resources/nokcandu-settings"
 # The app's entitlements. With the hardened runtime (Developer ID, needed for notarization), macOS denies the
 # microphone unless the app declares it: streams use it for voice chat.
@@ -191,7 +202,7 @@ if [ "${NOKCANDU_HARDENED:-0}" = 1 ] || [ -n "${NOKCANDU_PROVISIONING_PROFILE:-}
   APP_ENTITLEMENTS=(--entitlements "$ENT")
 fi
 codesign --force ${HARDEN[@]+"${HARDEN[@]}"} ${SIGN_KC[@]+"${SIGN_KC[@]}"} ${APP_ENTITLEMENTS[@]+"${APP_ENTITLEMENTS[@]}"} --sign "$SIGN_ID" "$APP"
-echo "Built $(pwd)/$APP"
+echo "Built $(pwd)/$APP and $(pwd)/$STREAMS_ZIP"
 
 if [ "${1:-}" = --install ]; then
   bash scripts/check-signing-continuity.sh "$HOME/Applications/Nokcandu.app" "$APP"
@@ -208,6 +219,9 @@ if [ "${1:-}" = --install ]; then
     REOPEN=1
   fi
   "$APP/Contents/Resources/nokcandu-settings" --install-app "$(pwd)/$APP" "$HOME/Applications/Nokcandu.app"
+  # A development build has no GitHub release: its Streams download comes from this build folder (AddonStore's
+  # source override; the pinned checksum and signer check still apply).
+  defaults write io.github.seastwood.nokcandu NokcanduAddonSource "$(pwd)/build"
   echo "Installed ~/Applications/Nokcandu.app"
   if [ "$REOPEN" = 1 ]; then /usr/bin/open "$HOME/Applications/Nokcandu.app"; echo "Reopened Nokcandu"; fi
 fi

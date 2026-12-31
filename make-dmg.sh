@@ -1,5 +1,6 @@
 #!/bin/bash
-# Builds Nokcandu.app (release) and packages it as build/Nokcandu-<version>.dmg (+ .sha256).
+# Builds Nokcandu.app (release) and packages it as build/Nokcandu-<version>.dmg (+ .sha256). build-app.sh also
+# makes build/Nokcandu-Streams-<version>.zip (+ .sha256), the Streams addon download published with it.
 #   ./make-dmg.sh            build, test and package
 #   SKIP_TESTS=1 ./make-dmg.sh
 set -euo pipefail
@@ -23,8 +24,8 @@ Nokcandu isn't signed with a paid Apple Developer certificate yet, so the first 
 You only need to do this once. Nokcandu updates itself after that.
 
 Requirements: a Mac with Apple silicon (M1 or later), macOS 14 or newer.
-Choose Remapping and/or Streaming on the welcome screen. Change your choices later in
-Settings → General → Features. Hiding a feature keeps its profiles and paired PCs saved.
+Nokcandu is a controller remapper. Streams, its streaming client, is an optional addon: install it on the
+welcome screen or later in Settings → Addons (it's downloaded then). Removing it keeps paired PCs saved.
 Windows games are run by Nokcandu-Launcher, a separate app: https://github.com/seastwood/Nokcandu-Launcher
 
 Source code, help and updates: https://github.com/seastwood/Nokcandu
@@ -38,6 +39,8 @@ if [ -n "${NOTARY_APPLE_ID:-}" ] && [ -n "${NOTARY_TEAM_ID:-}" ] && [ -n "${NOTA
   codesign --force --timestamp --sign "$NOKCANDU_SIGN_IDENTITY" "$DMG"
   xcrun notarytool submit "$DMG" --apple-id "$NOTARY_APPLE_ID" --team-id "$NOTARY_TEAM_ID" --password "$NOTARY_PASSWORD" --wait
   xcrun stapler staple "$DMG"
+  # The addon download too, so its ticket is on record (a zip can't be stapled; its checksum doesn't change).
+  xcrun notarytool submit "build/Nokcandu-Streams-$VERSION.zip" --apple-id "$NOTARY_APPLE_ID" --team-id "$NOTARY_TEAM_ID" --password "$NOTARY_PASSWORD" --wait
 fi
 # File name only, so `shasum -c` works beside the download.
 (cd "$(dirname "$DMG")" && shasum -a 256 "$(basename "$DMG")") | tee "$DMG.sha256"

@@ -1,6 +1,7 @@
 name: Release
 # Push a tag like v0.9.0 (matching the VERSION file) to build the DMG and publish a GitHub Release.
-# Nokcandu's built-in updater picks up the newest non-draft release and its .dmg asset.
+# Nokcandu's built-in updater picks up the newest non-draft release and its .dmg asset, and the Streams addon
+# (Nokcandu-Streams-<version>.zip) from the same release.
 on:
   workflow_dispatch:
   push:
@@ -94,6 +95,8 @@ jobs:
           path: |
             build/*.dmg
             build/*.dmg.sha256
+            build/Nokcandu-Streams-*.zip
+            build/Nokcandu-Streams-*.zip.sha256
           if-no-files-found: error
       - name: Publish release
         if: github.event_name == 'push'
@@ -107,5 +110,7 @@ jobs:
           # by the app's updater (it asks for the latest release, which excludes pre-releases).
           PRE=""
           case "$V" in *-*) PRE="--prerelease";; esac
+          # The Streams addon is published with the app that pins its checksum; the app downloads it from here.
           gh release create "${GITHUB_REF_NAME}" "build/Nokcandu-$V.dmg" "build/Nokcandu-$V.dmg.sha256" \
+            "build/Nokcandu-Streams-$V.zip" "build/Nokcandu-Streams-$V.zip.sha256" \
             --title "Nokcandu $V" --notes-file "$NOTES" --verify-tag $PRE
