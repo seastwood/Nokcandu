@@ -1526,3 +1526,17 @@ drawing (an editor narrower than about 600 pt) the compact picture is shown with
 mapping check covers 564 and 682 pt. A routing change for 540 pt was not attempted: it would not be reached. Scope:
 every installation; nothing saved is rewritten. Verified: unit suite (866, 1 skipped), UI check and mapping check
 pass. Details and Undo: [Controller mapping views](controller-mapping-views.md).
+
+## Appearance: System, Light or Dark in Settings (December 30, 2026)
+
+Nokcandu already followed the Mac's Light or Dark appearance: only the stream stats forced a scheme, and app
+surfaces use semantic colours. Settings › General › Appearance now offers System (default), Light and Dark, applied once
+through `NSApp.appearance` so every window follows it without a restart. Surfaces over games and streams (stream
+status, controller overlay, on-screen notes, menus and keyboard) keep explicit dark colours in every choice; the stream window's
+`appearance` is now `.darkAqua`. Fixed for Light: unlit stick and touchpad labels on the controller pictures had
+dark text on translucent black (mid grey in Light, about 1.5:1) and now use a chip that is white in Light; the
+Controller Input Test area re-resolves its layer colours on an appearance change; the Routines capsule's
+white-only stroke uses `separatorColor`. Scope: every installation; an unset key
+means System, so existing installs see no change. Verified: unit suite (869, 1 skipped, including
+`AppAppearanceTests`), UI check and mapping check pass; light pictures checked by eye. Not checked: the running
+app switched between choices by hand. Details and Undo: [Appearance](appearance.md).

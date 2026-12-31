@@ -73,7 +73,7 @@ struct TouchpadFace: View {
         Text(hint: text, size: fontSize).font(font).lineLimit(1).fixedSize()
             .foregroundStyle(lit ? color.inkOnFill : color.layerText)
             .padding(.horizontal, 2)
-            .background(Capsule().fill(lit ? color : Color.black.opacity(0.4)))
+            .background(Capsule().fill(lit ? color : Color.unlitLabelChip))
     }
 
     @ViewBuilder private func zoneLines(_ layout: PadSteamZoneLayout) -> some View {

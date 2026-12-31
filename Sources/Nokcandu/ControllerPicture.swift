@@ -345,7 +345,7 @@ struct SteamPadFace: View {
                             Text(hint: text, size: max(6, diameter * 0.1)).font(.system(size: max(6, diameter * 0.1), weight: .semibold)).lineLimit(1).fixedSize()
                                 .foregroundStyle(held.contains(input) ? color(input).inkOnFill : color(input).layerText)
                                 .padding(.horizontal, 2)
-                                .background(Capsule().fill(held.contains(input) ? color(input) : Color.black.opacity(0.35)))
+                                .background(Capsule().fill(held.contains(input) ? color(input) : Color.unlitLabelChip))
                                 .rotationEffect(.degrees(-angle - presentationRotation))
                                 .offset(x: n == 2 ? -reach : n == 3 ? reach : 0, y: n == 0 ? -reach : n == 1 ? reach : 0)
                         }
@@ -438,7 +438,7 @@ struct SteamPadZoneLines: View {
                         Text(hint: named, size: max(6, diameter * 0.1)).font(.system(size: max(6, diameter * 0.1), weight: .bold)).lineLimit(1).fixedSize()
                             .foregroundStyle(lit ? tint.inkOnFill : tint.layerText)
                             .padding(.horizontal, 2)
-                            .background(Capsule().fill(lit ? tint : Color.black.opacity(0.4)))
+                            .background(Capsule().fill(lit ? tint : Color.unlitLabelChip))
                             .rotationEffect(.degrees(-upright))
                     } else {
                         Circle().fill(lit ? tint : tint.opacity(0.35)).frame(width: lit ? 9 : 4, height: lit ? 9 : 4)

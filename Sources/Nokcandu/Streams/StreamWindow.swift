@@ -150,6 +150,7 @@ import Metal
         w.title = "\(profile.name) — \(host.name)"
         w.collectionBehavior = [.fullScreenPrimary, .managed]
         w.backgroundColor = .black
+        w.appearance = NSAppearance(named: .darkAqua)   // over video: dark in every Settings › Appearance choice
         w.isReleasedWhenClosed = false
         w.tabbingMode = .disallowed
         w.acceptsMouseMovedEvents = true

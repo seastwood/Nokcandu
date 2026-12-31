@@ -384,6 +384,13 @@ struct AssignBar: View {
 }
 
 extension Color {
+    /// The backing of a small unlit label on the controller pictures (sticks, touchpad regions): translucent black
+    /// in Dark Mode, translucent white in Light Mode, so `layerText` (made readable for the window background) stays
+    /// readable on it. A plain translucent black turned mid grey in Light Mode, under dark text.
+    static let unlitLabelChip = Color(nsColor: NSColor(name: nil) { appearance in
+        appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? NSColor(white: 0, alpha: 0.4) : NSColor(white: 1, alpha: 0.75)
+    })
+
     /// This (layer) colour for text: lightened or darkened only as far as needed to read on the current appearance's
     /// background (`LayerInk.readable`), e.g. a black layer's mapping text is grey in Dark Mode.
     var layerText: Color { layerResolved { LayerInk.readable($0, dark: $1) } }

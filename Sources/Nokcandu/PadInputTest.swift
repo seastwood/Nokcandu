@@ -103,6 +103,18 @@ private struct PadReceiptArea: NSViewRepresentable {
         var monitor: Any?
         var focusObserver: NSObjectProtocol?
         var receipt: PadInputReceipt?
+        /// Layer colours are fixed CGColors: resolve them again when the appearance changes (Settings › Appearance
+        /// or the Mac's own switch).
+        func applyColors() {
+            effectiveAppearance.performAsCurrentDrawingAppearance {
+                layer?.backgroundColor = NSColor.controlBackgroundColor.cgColor
+                layer?.borderColor = NSColor.separatorColor.cgColor
+            }
+        }
+        override func viewDidChangeEffectiveAppearance() {
+            super.viewDidChangeEffectiveAppearance()
+            applyColors()
+        }
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
             if let focusObserver { NotificationCenter.default.removeObserver(focusObserver) }
@@ -128,9 +140,8 @@ private struct PadReceiptArea: NSViewRepresentable {
         let view = Area()
         view.receipt = receipt
         view.wantsLayer = true
-        view.layer?.backgroundColor = NSColor.controlBackgroundColor.cgColor
         view.layer?.borderWidth = 1
-        view.layer?.borderColor = NSColor.separatorColor.cgColor
+        view.applyColors()
         view.monitor = NSEvent.addLocalMonitorForEvents(matching: [.mouseMoved, .leftMouseDragged, .rightMouseDragged, .otherMouseDragged, .leftMouseDown, .rightMouseDown, .otherMouseDown, .leftMouseUp, .rightMouseUp, .otherMouseUp, .keyDown, .keyUp, .flagsChanged, .scrollWheel]) { [weak view] event in
             guard let window = view?.window, event.window === window else { return event }
             receipt.receive(event)
