@@ -114,10 +114,10 @@ both. Differences from a Streams window:
 
 | Limit | Why | What would lift it |
 | --- | --- | --- |
-| Feedback, motion and touch reach Tsuki for player one only on Tsuki's side | `StreamingPadSourceV2.feedback`, `details` and `surface` address the primary controller only | An indexed feedback and details callback in Tsuki's SDK (issue draft in the investigation) |
-| The controller overlay stays in Nokcandu's window above Tsuki | Tsuki's `video-draw/1` has no Metal backend on macOS | A Metal draw hook in Tsuki |
+| Feedback, motion and touch reach Tsuki for player one only on Tsuki's side | `StreamingPadSourceV2.feedback`, `details` and `surface` address the primary controller only | An indexed feedback and details callback in Tsuki's SDK ([Nonary/Tsuki#2](https://github.com/Nonary/Tsuki/issues/2)) |
+| The controller overlay stays in Nokcandu's window above Tsuki | Tsuki's `video-draw/1` has no Metal backend on macOS | A Metal draw hook in Tsuki ([Nonary/Tsuki#2](https://github.com/Nonary/Tsuki/issues/2)) |
 | DualSense haptics (waveforms), lights and adaptive triggers from a Tsuki stream | Not carried in version 1 | Map Tsuki's waveform payload and device reports to `NKL_FEEDBACK_*` and apply them |
-| A notarized Tsuki for macOS would refuse the connector | Hardened runtime library validation (verified, see the investigation) | `com.apple.security.cs.disable-library-validation` in Tsuki's macOS build |
+| A notarized Tsuki for macOS would refuse the connector | Hardened runtime library validation (verified, see the investigation) | `com.apple.security.cs.disable-library-validation` in Tsuki's macOS build ([Nonary/Tsuki#2](https://github.com/Nonary/Tsuki/issues/2)) |
 | A sandboxed (App Store) Nokcandu can't serve `/tmp` | Sandbox (verified in the sandbox probe) | Serve from the app's container; not built |
 
 ## Fresh install, migration and Undo

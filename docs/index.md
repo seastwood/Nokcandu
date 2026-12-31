@@ -65,7 +65,7 @@ Investigations into running Windows games (Wine, game stores, launchers, game fi
 
 | Date | Investigation | Summary |
 | --- | --- | --- |
-| 2026-12-31 | [Tsuki connector on macOS (phase 2)](investigations/tsuki-connector-2026-12-31.md) | A macOS Tsuki build loads the connector; hardened-runtime library validation refuses other teams' libraries; protocol and connector tests; drafted Tsuki issue |
+| 2026-12-31 | [Tsuki connector on macOS (phase 2)](investigations/tsuki-connector-2026-12-31.md) | A macOS Tsuki build loads the connector; hardened-runtime library validation refuses other teams' libraries; protocol and connector tests; Tsuki issue filed as Nonary/Tsuki#2 |
 | 2026-12-31 | [Streams as a download (phase 1c)](investigations/streams-addon-download-2026-12-31.md) | The addon zip pinned by SHA-256 in the app, the versioned install folder, first-launch install for streamers, updates bringing the matching addon, what is still unverified |
 | 2026-12-30 | [App Store feasibility: sandbox probe](investigations/app-store-sandbox-probe-2026-12-30.md) | Sandboxed test app: HID needs the USB/Bluetooth entitlements and then opens, `/tmp` sockets and Mach lookups are refused, a socket in the app's own container works for unsandboxed connectors; posting events still needs a person to allow it |
 | 2026-12-30 | [Streams as an addon bundle](investigations/streams-addon-bundle-2026-12-30.md) | Phase 1b: why the shared library is another package's dynamic product, the update helper kept self-contained, what moved across the boundary, sizes and what is still unverified |

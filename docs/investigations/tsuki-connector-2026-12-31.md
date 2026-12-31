@@ -80,7 +80,10 @@ call, so a keys-only session doesn't stall when another plugin is the controller
 touch stay with the profile by design (the profile may map them), so Tsuki gets none for player one while a
 profile applies.
 
-## Tsuki issue (draft, not filed)
+## Tsuki issue
+
+Filed as [Nonary/Tsuki#2](https://github.com/Nonary/Tsuki/issues/2) on December 31, 2026, with the
+library-validation matrix above as evidence. Open; no response yet. The filed text adds the tested build and the matrix; the original draft follows.
 
 Title: *macOS: third-party native core plugins (library validation, per-controller feedback, Metal draw hook)*
 

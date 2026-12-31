@@ -362,13 +362,13 @@ yet. (The launcher's `pad-feed` is an output: Nokcandu sends a profile's control
 
 | Wanted | Status | What would unblock it |
 | --- | --- | --- |
-| Draw the 3D overlay into Tsuki's frames (no extra compositing) | Not possible today: `video-draw/1` requires DXGI, SDL OpenGL or Vulkan; the SDK lists SDL and OpenGL drawing for macOS; Metal isn't mentioned (verified in the docs) | A macOS draw hook in Tsuki, requested through an issue on its repository. Until then, Nokcandu's overlay window above Tsuki's window |
+| Draw the 3D overlay into Tsuki's frames (no extra compositing) | Not possible today: `video-draw/1` requires DXGI, SDL OpenGL or Vulkan; the SDK lists SDL and OpenGL drawing for macOS; Metal isn't mentioned (verified in the docs) | A macOS draw hook in Tsuki, requested in [Nonary/Tsuki#2](https://github.com/Nonary/Tsuki/issues/2). Until then, Nokcandu's overlay window above Tsuki's window |
 | Warn when the overlay is on and Metal is off | Not meaningful yet: Tsuki on macOS has no Metal renderer to detect, so the warning would always show | The same draw hook; the warning is defined once Tsuki's macOS renderers are known |
 | Virtual controllers in release builds | Code exists; macOS allows it only for apps Apple grants `com.apple.developer.hid.virtual.device` (verified in `MacVirtualController.swift` and `build-app.sh`) | Apple's approval of the entitlement request |
 | More virtual controller types (DualSense, Switch 2 and others) | Report formats exist for Xbox, DualShock 4 and Switch Pro (`virtualpad.c`) | Work in `virtualpad.c`; no dependency |
 | Lightbar and adaptive-trigger effects from a Tsuki stream | Not named in Tsuki's feedback kinds; may arrive as device reports (**hypothesis**). The connector forwards device reports; Nokcandu doesn't apply them yet | Check against a real stream, then request it from Tsuki's developer |
-| Rumble, motion and touch for Tsuki players two and up | `StreamingPadSourceV2` addresses feedback and details to the primary controller only (verified in the header and loader) | Indexed callbacks in Tsuki's SDK (issue drafted, not filed) |
-| A notarized macOS Tsuki loading the connector | Hardened runtime library validation refuses other teams' libraries (verified) | `disable-library-validation` in Tsuki's macOS entitlements (issue drafted, not filed) |
+| Rumble, motion and touch for Tsuki players two and up | `StreamingPadSourceV2` addresses feedback and details to the primary controller only (verified in the header and loader) | Indexed callbacks in Tsuki's SDK ([Nonary/Tsuki#2](https://github.com/Nonary/Tsuki/issues/2)) |
+| A notarized macOS Tsuki loading the connector | Hardened runtime library validation refuses other teams' libraries (verified) | `disable-library-validation` in Tsuki's macOS entitlements ([Nonary/Tsuki#2](https://github.com/Nonary/Tsuki/issues/2)) |
 
 ## 9. App Store
 
