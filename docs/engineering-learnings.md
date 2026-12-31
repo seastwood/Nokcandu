@@ -1567,3 +1567,18 @@ app built this way, and turning Streams on and off in the running app. Undo: ins
 December 30, 2026 (GitHub issue 26, follow-up). The per-profile note switches were not found: they sat in the Rumble inspector, reachable only through a small picture button. Added a global "Per-profile notification settings" switch (Controller Settings › Gyro and notes; key `padNotesPerProfile`); off, every profile follows the global note settings and the profile toggles show disabled with an explanation; on, they apply. The group was also shown in the Gyro inspector (superseded: it is now the bell-button Notifications panel). Migration: unset counts as on only if a saved profile already has its own note switch. Known limits (unverified fixes): an open profile editor does not refresh until reopened after the switch changes; deleting the last override while the key is unset flips the default to off. Undo: turn the switch off. See [Controller overlay](controller-overlay.md).
 
 December 30, 2026 (follow-up to issue 26): the per-profile note toggles moved again, from the Gyro and Rumble panels to their own **Notifications** panel behind a bell button in the layer tool strip (`Part.notifications`). Lesson: a setting that applies to several features belongs in its own place, not inside one of them. Scope: all profiles; no data change. Undo: none needed (the saved keys are unchanged). Status: builds; not tried with a controller.
+
+## App Store sandbox: what a sandboxed remapper can reach (December 30, 2026)
+
+A sandboxed test app (`Tools/sandbox-probe`, never part of Nokcandu) measured what an App Store edition could do on
+macOS 27.3. Verified: `IOHIDDeviceOpen` needs `com.apple.security.device.usb`/`.bluetooth` (without them the sandbox
+denies `IOHIDLibUserClient` for every device) and then succeeds for non-keyboard devices. Connecting to a unix socket
+in `/tmp/nokcandu-<uid>/` is denied (`network-outbound`) even with a read-write absolute-path exception and
+`network.client`. A Mach-service XPC lookup needs a temporary exception. A unix socket served from the app's own
+container accepts unsandboxed peers without a prompt, and `getpeereid`/`LOCAL_PEERPID` work. Reading the peer's code
+signature works only when its bundle is readable to the sandbox (`/Applications` yes, `/tmp` build folders no; the
+error is `100001`, i.e. `EPERM`). Lesson: a sandboxed Nokcandu's link protocol has to serve from its container, and
+its trust check needs a fallback for connector hosts outside `/Applications`. Not verified yet: `CGEventPost` keys,
+held keys and relative mouse movement under the post-event permission, real controller input, app groups. Scope:
+design only; no shipped behaviour changed, nothing to migrate. Details:
+[investigation](investigations/app-store-sandbox-probe-2026-12-30.md). Undo: not applicable.

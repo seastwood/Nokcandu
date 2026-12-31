@@ -308,22 +308,26 @@ Reported here because it constrains the shape, not decided.
   marked LGPL-2.1-or-later because it is also built into the Wine controller driver; whether any of it came from
   Wine decides whether it can be relicensed or must stay out of an App Store build. Have this checked once by a
   lawyer before relying on it.
-- **Sandbox (hypotheses to test).** App Store apps must be sandboxed. Reading controllers needs the USB and Bluetooth
-  device entitlements and Input Monitoring, which sandboxed apps can request. Posting keyboard and mouse events uses
-  `CGEventPost`, which since macOS 10.15 is governed by its own permission (`CGPreflightPostEventAccess` /
-  `CGRequestPostEventAccess`) that sandboxed apps can ask for; whether every event Nokcandu posts (relative mouse
-  movement, held keys, text) works that way, and whether App Review accepts it, is the open question. The rest of
-  the remapper's integrations would be lost in a sandbox: the `/tmp/nokcandu-<uid>/` sockets (link protocol and
-  launcher connection), installing a connector into another app's folder, and the virtual controller unless Apple
-  grants that entitlement to the App Store build.
+- **Sandbox (partly tested, [sandbox probe](investigations/app-store-sandbox-probe-2026-12-30.md)).** App Store
+  apps must be sandboxed. Verified: with the USB and Bluetooth device entitlements a sandboxed app opens HID devices
+  (without them every open is refused); the `/tmp/nokcandu-<uid>/` sockets can't be reached, not even with a file
+  exception; XPC to a connector's Mach service needs a temporary exception. What does work: the sandboxed app
+  listens on a unix socket inside its own container and unsandboxed connectors connect to it, with no prompt and
+  with the uid and pid checks; the peer's code signature can be read only when its app is somewhere the sandbox can
+  read, such as `/Applications`. A sandboxed Nokcandu's link protocol would therefore serve from its container
+  rather than `/tmp`. Still open: posting keyboard and mouse events through `CGEventPost` under the post-event
+  permission (`CGRequestPostEventAccess`; needs a person to allow it), input from a real controller, app-group
+  containers (needs a team-signed build) and whether App Review accepts it. The launcher connection, installing a
+  connector into another app's folder, and the virtual controller (unless Apple grants that entitlement) would be
+  lost in a sandbox.
 - **Addons.** App Review does not allow downloading code that adds features. An App Store edition could only offer
   what's in its bundle, so it would be remapper-only; Streams and the launcher stay on the direct download.
-- **Recommendation.** Before any App Store work, build a sandboxed test app that reads a controller with IOHIDManager
-  and posts keys, held keys and relative mouse movement to another app through the post-event permission (one day).
-  If that works, an App Store remapper (controllers to keys, mouse and the overlay; no Streams, launcher or
-  connectors) is worth considering; if not, it isn't. The architecture above doesn't stand in the way: after the
-  split the core links no GPL code from other projects, and the downloadable addons are simply absent from such an
-  edition.
+- **Recommendation.** The sandboxed test app exists (`Tools/sandbox-probe`). Opening HID devices and the connector
+  transport passed; input from a real controller and posting keys, held keys and relative mouse movement are the
+  remaining checks. If it works, an App
+  Store remapper (controllers to keys, mouse and the overlay; no Streams, launcher or connectors from `/tmp`) is
+  worth considering; if not, it isn't. The architecture above doesn't stand in the way: after the split the core
+  links no GPL code from other projects, and the downloadable addons are simply absent from such an edition.
 
 ## 10. Repository layout
 

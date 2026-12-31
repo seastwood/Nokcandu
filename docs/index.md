@@ -64,6 +64,7 @@ Investigations into running Windows games (Wine, game stores, launchers, game fi
 
 | Date | Investigation | Summary |
 | --- | --- | --- |
+| 2026-12-30 | [App Store feasibility: sandbox probe](investigations/app-store-sandbox-probe-2026-12-30.md) | Sandboxed test app: HID needs the USB/Bluetooth entitlements and then opens, `/tmp` sockets and Mach lookups are refused, a socket in the app's own container works for unsandboxed connectors; posting events still needs a person to allow it |
 | 2026-12-30 | [Streams as an addon bundle](investigations/streams-addon-bundle-2026-12-30.md) | Phase 1b: why the shared library is another package's dynamic product, the update helper kept self-contained, what moved across the boundary, sizes and what is still unverified |
 | 2026-12-23 | [Release run dropped before it started](investigations/release-runner-not-acquired-2026-12-23.md) | No free `xcode-27` runner within GitHub's wait; evidence, automatic re-run of such runs, alternatives ruled out |
 | 2026-12-23 | [Windows games split into Nokcandu-Launcher](investigations/windows-games-split-2026-12-23.md) | What was removed, what stays (the launcher connection), migration of settings and saved data, verification and open follow-ups |
