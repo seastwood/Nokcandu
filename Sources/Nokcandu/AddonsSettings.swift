@@ -10,6 +10,7 @@ struct AddonsSettings: View {
     @EnvironmentObject var model: AppModel
     @ObservedObject private var addons = Addons.shared
     @ObservedObject private var loader = AddonLoader.shared
+    @ObservedObject private var links = LinkConnectors.shared
     /// Looked up when the page opens and after Open/Get, so a launcher installed meanwhile shows up.
     @State private var launcherURL = AddonsSettings.findLauncher()
     @State private var confirmRemove = false
@@ -92,9 +93,23 @@ struct AddonsSettings: View {
                 }
             }
             Section("Connectors") {
-                row(symbol: "powerplug", title: "Tsuki connector",
-                    detail: "In development. It will let Tsuki, a separate streaming app, use Nokcandu's controller profiles, so you can choose between Nokcandu's built-in Streams and Tsuki.")
-                    .foregroundStyle(.secondary)
+                LabeledContent {
+                    Button("Get the Connector…") { NSWorkspace.shared.open(Self.tsukiConnectorPage) }
+                } label: {
+                    row(symbol: "powerplug", title: "Tsuki connector",
+                        detail: "Preview. Lets Tsuki, a separate streaming app, use your controller profiles: while Tsuki is in front it gets player one through the profile for Tsuki (its app rule, Everywhere or the Mac's), the other controllers as players two and up, and the profile's keys and mouse. Rumble comes back to your controllers. Install it into Tsuki's core-plugins folder.")
+                }
+                if links.connections.isEmpty {
+                    Text("No connector is connected. One connects while Tsuki streams with it installed.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                ForEach(links.connections) { c in
+                    LabeledContent("\(c.name) \(c.version)") {
+                        Text(links.active === c ? "Getting your controllers" : "Connected · used while \(c.host.isEmpty ? "its app" : c.host) is in front")
+                            .foregroundStyle(.secondary)
+                    }
+                    .help("Process \(c.pid), signed by \(c.signer)")
+                }
             }
         }
         .formStyle(.grouped)
@@ -111,6 +126,8 @@ struct AddonsSettings: View {
             launcherURL = Self.findLauncher()
         }
     }
+
+    static let tsukiConnectorPage = URL(string: "https://github.com/seastwood/Nokcandu-Tsuki-Plugin")!
 
     static func findLauncher() -> URL? {
         NSWorkspace.shared.urlForApplication(withBundleIdentifier: CompanionLauncher.bundleIdentifier)

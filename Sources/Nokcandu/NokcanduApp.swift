@@ -74,6 +74,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.activate(ignoringOtherApps: true)
         MainWindow.startDockTracking()
         OwnPadKeys.install()      // a live profile's keys don't drive Nokcandu's own lists and buttons
+        LinkConnectors.shared.start()   // connectors such as the Tsuki connector (docs/link-protocol.md)
         // `kill` (and tools that end apps with it) quits Nokcandu like the Quit command does, so a running
         // stream is ended properly instead of vanishing from the host. A forced kill can't be caught.
         for number in [SIGTERM, SIGINT] {
@@ -99,7 +100,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return .terminateLater
         }
     }
-    func applicationWillTerminate(_ notification: Notification) { MainActor.assumeIsolated { Addons.shared.streams?.appWillTerminate(); PadDSUBridge.shared.stop(); PadProfileEdits.shared.flushAll(); ControllerOverlay.shared.flushSave(); Routines.shared.stop(); Routines.shared.stopRecording(keep: false); Routines.shared.flushSave(); DesktopPad.shared.stop() } }
+    func applicationWillTerminate(_ notification: Notification) { MainActor.assumeIsolated { Addons.shared.streams?.appWillTerminate(); LinkConnectors.shared.stop(); PadDSUBridge.shared.stop(); PadProfileEdits.shared.flushAll(); ControllerOverlay.shared.flushSave(); Routines.shared.stop(); Routines.shared.stopRecording(keep: false); Routines.shared.flushSave(); DesktopPad.shared.stop() } }
     /// Closing the window doesn't quit: controller profiles, routines and streams keep running, and the Dock icon
     /// (or the menu bar menu, when it's on) brings the window back.
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }

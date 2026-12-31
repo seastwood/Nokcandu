@@ -15,8 +15,8 @@ import NokcanduAddonKit
     var profileSettingsWillChange: AnyPublisher<Void, Never> { DesktopPad.shared.objectWillChange.eraseToAnyPublisher() }
     func editedProfiles(_ saved: [PadProfiles.Profile]) -> [PadProfiles.Profile] { PadProfileEdits.shared.profiles(saved) }
     var streamRoute: StreamPadRoute? {
-        get { DesktopPad.shared.stream }
-        set { DesktopPad.shared.stream = newValue }
+        get { DesktopPad.shared.streamWindow }
+        set { DesktopPad.shared.streamWindow = newValue }
     }
     func reevaluateProfiles() { DesktopPad.shared.evaluate(force: true) }
     func releaseStreamProfileOutputs() { DesktopPad.shared.releaseStreamProfileOutputs() }

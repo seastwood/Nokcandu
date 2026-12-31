@@ -1606,3 +1606,32 @@ removed or rewritten. Verified: unit suite (881, 1 skipped) with `AddonStoreTest
 bundled app loading the release-built addon from Application Support. Not yet verified: a real GitHub release
 download, an update from 1c through the updater, Developer ID (hardened runtime). Undo: Settings › Addons › Remove,
 or install 0.17.2.
+
+## Tsuki connector: a macOS Tsuki loads it, a notarized one wouldn't (December 31, 2026)
+
+- **Scope:** the link protocol (`nokcandu_link.h`, `LinkServer`, `LinkConnectors`) and the Tsuki connector in its
+  own repository. Shared: any future connector uses the same server, route and C client.
+- **Verified:** Tsuki built from source on macOS loads the connector from `core-plugins/` (`tsuki plugins
+  check-media` accepts both tables). A host with the hardened runtime refuses a library signed by another team, and
+  also one signed by the same team-less identity; `com.apple.security.cs.disable-library-validation` lifts it. So a
+  notarized macOS Tsuki needs that entitlement for any third-party native plugin. Use `tests/load_host.c` in the
+  connector repository to repeat the check without Tsuki's Homebrew dependencies.
+- **Routing:** `DesktopPad` keeps `streamWindow` and `link` apart and resolves `stream` to the one in front, so the
+  existing stream paths serve both. Keep `AppRemapperServices.streamRoute` pointing at `streamWindow`: Streams
+  compares it with itself to clear its route. A route that can't take keys (`sendsKeysAndMouse == false`) leaves
+  them to ordinary Mac posting.
+- **Keys must not be lossy:** they travel on the stream socket with a bounded backlog (a stalled connector is
+  dropped at 256 KB); only continuous state uses datagrams. A desktop-input mapper that claims nothing still gets
+  focused polls whose reports Tsuki forwards, so the user's own keyboard stays with Tsuki.
+- **Focus changes:** the link route counts as in front only once `DesktopPad.evaluate` has seen its app's
+  process (`runtimePID`), so releases for the previous app still go to the Mac whichever activation observer runs
+  first. Leaving the app sends release-all and neutral pads but keeps the roster: an empty roster would unplug every
+  controller in the game on each switch.
+- **Socket details:** a stream-socket reader must carry a partial message over to the next read (server control
+  reader), and a descriptor passed with `SCM_RIGHTS` arrives with the first bytes of its message, so the client
+  keeps it until that message is complete. Read a peer's signer through `LOCAL_PEERTOKEN`, not its process ID.
+  The signer is displayed, not enforced, in version 1.
+- **Unverified:** a real stream through Tsuki, the app routing with Tsuki in front, motion axes and rumble feel.
+- **Fresh install and migration:** nothing to migrate; the server only listens. A second Nokcandu doesn't take a
+  socket another copy serves. **Undo:** remove the connector from Tsuki (`scripts/install.sh --remove`).
+  Details: [Link protocol](link-protocol.md), [investigation](investigations/tsuki-connector-2026-12-31.md).

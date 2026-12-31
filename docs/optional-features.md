@@ -43,7 +43,8 @@ shows every feature rather than an empty window. An explicitly empty list means 
 
 - **Settings › Addons** lists Streams (Install or Remove… with its size since phase 1c; earlier an on/off switch), the companion app
   Nokcandu-Launcher (Open when installed, found by its bundle identifier; otherwise a link to its page) and the Tsuki
-  connector (in development, no action yet). General › Features now shows only Remapping, with a button to Addons.
+  connector (in development, no action yet; since phase 2 a preview with a link to the connector and the connectors
+  currently connected, see [Link protocol](link-protocol.md)). General › Features now shows only Remapping, with a button to Addons.
 - **Notice for existing users.** Once, an installation that completed the welcome and shows Streams sees "Streams is
   now optional": nothing changed for them, they may remove Streams in Settings › Addons with their data kept, and
   Streams, now a separate download, is installed for them automatically. It offers Open Addons and Keep

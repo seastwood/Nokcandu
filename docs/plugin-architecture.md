@@ -4,8 +4,9 @@ Written December 30, 2026; updated December 31, 2026. Status: **design, accepted
 and 1c implemented** (1a in 0.17.3: Streams off on fresh installations, Settings › Addons, the notice for existing
 users; see [Optional features](optional-features.md#streams-became-optional-0173). 1b: Streams built as the bundle
 `Streams.nokaddon` and loaded only when turned on. 1c: the bundle is no longer inside the app but downloaded from the
-release when Streams is installed; see section 6, "Phase 1c, as built"). The connectors (section 7) are not
-implemented yet. This document
+release when Streams is installed; see section 6, "Phase 1c, as built"). Phase 2 (the link protocol and the Tsuki
+connector, sections 5 and 7) is implemented as a preview; see [Link protocol](link-protocol.md) and the
+[Tsuki connector investigation](investigations/tsuki-connector-2026-12-31.md). This document
 settles the vocabulary, the boundaries and the repository layout for optional parts of Nokcandu. The work that
 makes Streams optional and builds the Tsuki connector follows it and should not re-decide these points. Where this
 document and [Optional features](optional-features.md) disagree ("not downloadable plugins"), this document
@@ -116,6 +117,10 @@ code in Nokcandu.
   without a prompt but listed; they only receive what the user's profiles produce.
 - **Code location.** The protocol header (`nokcandu_link.h`, plain C, no dependencies) and a small C client live in
   this repository and are licensed so that other projects can include them. Connectors copy a pinned version.
+
+**As built (version 1, December 31, 2026):** as described above, with one change: keys and mouse travel on the
+stream socket, not the datagram socket, so a dropped key-up can't leave a key held. Input connectors are refused
+until the Allow prompt exists. Details: [Link protocol](link-protocol.md).
 
 The protocol also gives Nokcandu-Launcher a path forward: the launcher connection can move onto it in a later version
 while the current files and sockets stay for game apps made by Nokcandu 0.16 and earlier.
@@ -326,10 +331,19 @@ Design:
   folder and follows Tsuki's ABI revisions. It copies a pinned `nokcandu_link.h`. Settings › Addons offers to install
   it into a Tsuki installation it finds.
 
-Open (**hypotheses** to check first, in this order): that a macOS build of Tsuki loads native plugins from
-`core-plugins/` at all (the README documents Windows and Linux builds only); how a macOS Tsuki build's library
-validation treats a library signed by another team; and the parts of `desktop_provider.h`, `provider_settings.h`
-and the controller-assist permission notes not yet read.
+The first checks, done December 31, 2026 ([investigation](investigations/tsuki-connector-2026-12-31.md)):
+
+- **Verified:** a macOS build of Tsuki (built from source; Tsuki publishes Windows builds only) loads the connector
+  from `core-plugins/`: `tsuki plugins check-media` loads the library and accepts both tables.
+- **Verified:** with the hardened runtime, macOS refuses a library signed by another team ("different Team IDs"),
+  even when both are signed by the same identity without a team. A notarized macOS Tsuki would need
+  `com.apple.security.cs.disable-library-validation`. Today's locally built Tsuki has no hardened runtime and loads
+  it whatever signs it.
+- `desktop_provider.h` read: a mapper that claims nothing still gets focused polls and Tsuki forwards their
+  reports, so the connector injects Nokcandu's keys without taking the user's own keyboard.
+- Built: the connector serves both contracts from one library; players two and up are routed with `attached`;
+  feedback reaches Nokcandu for player one (Tsuki addresses feedback, motion and touch details to the primary
+  controller only).
 
 ### Game hosts such as Sunshine (input)
 
@@ -352,7 +366,9 @@ yet. (The launcher's `pad-feed` is an output: Nokcandu sends a profile's control
 | Warn when the overlay is on and Metal is off | Not meaningful yet: Tsuki on macOS has no Metal renderer to detect, so the warning would always show | The same draw hook; the warning is defined once Tsuki's macOS renderers are known |
 | Virtual controllers in release builds | Code exists; macOS allows it only for apps Apple grants `com.apple.developer.hid.virtual.device` (verified in `MacVirtualController.swift` and `build-app.sh`) | Apple's approval of the entitlement request |
 | More virtual controller types (DualSense, Switch 2 and others) | Report formats exist for Xbox, DualShock 4 and Switch Pro (`virtualpad.c`) | Work in `virtualpad.c`; no dependency |
-| Lightbar and adaptive-trigger effects from a Tsuki stream | Not named in Tsuki's feedback kinds; may arrive as device reports (**hypothesis**) | Check against the headers, then request it from Tsuki's developer |
+| Lightbar and adaptive-trigger effects from a Tsuki stream | Not named in Tsuki's feedback kinds; may arrive as device reports (**hypothesis**). The connector forwards device reports; Nokcandu doesn't apply them yet | Check against a real stream, then request it from Tsuki's developer |
+| Rumble, motion and touch for Tsuki players two and up | `StreamingPadSourceV2` addresses feedback and details to the primary controller only (verified in the header and loader) | Indexed callbacks in Tsuki's SDK (issue drafted, not filed) |
+| A notarized macOS Tsuki loading the connector | Hardened runtime library validation refuses other teams' libraries (verified) | `disable-library-validation` in Tsuki's macOS entitlements (issue drafted, not filed) |
 
 ## 9. App Store
 
@@ -402,7 +418,7 @@ Reported here because it constrains the shape, not decided.
 | 1a | Fresh installations start with the remapper only; Settings › Addons (Streams switch, Nokcandu-Launcher, Tsuki listed as in development); one-time notice for existing streamers; nothing removed automatically | Done in 0.17.3 |
 | 1b | Streams as a bundle in `Contents/PlugIns`, loaded only when turned on: `NokcanduCore`/`NokcanduPadEngine` as shared dynamic libraries, the `NokcanduAddon` protocol replacing the direct calls listed in section 6, the adaptive-trigger type staying in the core | Done (after 0.17.2; section 6, "Phase 1b, as built") |
 | 1c | Streams downloaded on turning it on: release asset, signer pinning and SHA-256 check, matching version on app updates, migration that installs it for anyone with Streams on before the first launch | Done (section 6, "Phase 1c, as built"; the migration runs at the first launch when the previous version's updater couldn't) |
-| 2 | Link protocol (`nokcandu_link.h`), then the Tsuki connector in Nokcandu-Tsuki-Plugin; first verify that a macOS Tsuki build loads native plugins | Not started |
+| 2 | Link protocol (`nokcandu_link.h`), then the Tsuki connector in Nokcandu-Tsuki-Plugin; first verify that a macOS Tsuki build loads native plugins | Preview built December 31, 2026: loading verified on a macOS Tsuki build, protocol and connector tested; a real stream is untested ([Link protocol](link-protocol.md)) |
 
 ## 12. Is it worth doing?
 

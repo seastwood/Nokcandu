@@ -16,8 +16,28 @@ final class DesktopPad: ObservableObject {
 
     /// A stream window in front: the profile its stream chose maps the controller, and everything the profile
     /// outputs (controller, keys, mouse, scrolling, typed text) goes to the host instead of this Mac.
-    weak var stream: StreamPadRoute? { didSet { evaluate(force: true) } }
+    weak var streamWindow: StreamPadRoute? { didSet { evaluate(force: true) } }
+    /// A link connector (the Tsuki connector) whose app is in front plays the same part (LinkConnectors). Its
+    /// profile comes from the app's own rule, Everywhere or the Mac's default, not from a stream profile.
+    weak var link: LinkRoute? { didSet { evaluate(force: true) } }
+    /// The route in front: the stream window, else the link connector's app; else the stream window (not in front).
+    var stream: StreamPadRoute? {
+        get {
+            if let w = streamWindow, w.isFront { return w }
+            // Only once evaluate has seen its app come to the front: until then, releases for the app that was in
+            // front (focusChanged) still go to the Mac, whichever activation observer ran first.
+            if let l = link, l.isFront, runtimePID == l.connection.pid { return l }
+            return streamWindow
+        }
+        set { streamWindow = newValue }
+    }
     private var streaming: Bool { stream?.isFront == true }
+    /// The link connector is the route in front.
+    private var linkInFront: Bool { streaming && stream === link }
+    /// Keys, mouse, scrolling and text go to the route in front (else they're posted on the Mac).
+    private var routesKeys: Bool { streaming && stream?.sendsKeysAndMouse != false }
+    /// The controllers macOS lists that feed the profile (for LinkConnectors).
+    var mainControllers: [GCController] { feed.mainControllers() }
     /// A launcher's game or a stream is in front.
     var playing: Bool { streaming || gameInFront }
     private var gameInFront = false
@@ -281,7 +301,8 @@ final class DesktopPad: ObservableObject {
         }
     }
     private func absoluteMouse(x:Double,y:Double,region:PadMouseRegion) {
-        if streaming {
+        // A link connector takes no absolute positions: the pointer moves on the Mac, over its app's window.
+        if routesKeys && !linkInFront {
             if let point = region.point(x:x,y:y) { stream?.absoluteMouse(point) }
             return
         }
@@ -371,9 +392,9 @@ final class DesktopPad: ObservableObject {
         FocusWhilePlaying.shared.playing(playing)
         gamePID = g != nil ? nextPID : 0
         let features = AppFeatures.current
-        if !features.allowsProfile(inStream: streaming) {
+        if !features.allowsProfile(inStream: streaming && !linkInFront) {
             status = "Remapping hidden"
-        } else if let s = stream, s.isFront {
+        } else if let s = stream, s.isFront, !linkInFront {
             chosen = s.profileID.flatMap { pid in all.first { $0.id == pid } }
             if let r = Addons.shared.runningStream { kind = .stream(hostID: r.hostID, profileID: r.profileID) }
             status = chosen.map { "Stream: \($0.name)" } ?? "Stream: controller as it is"
@@ -403,7 +424,7 @@ final class DesktopPad: ObservableObject {
         if streaming { lastWasStream = true }
         if !enabled && !streaming { next = nil }
         else if streaming || !nokcanduInFront {
-            next = chosen.map { (id: $0.id, name: $0.name, where: streaming ? "Stream" : wherePlaying, icon: ControllerIcon.chosen($0), kind: kind) }
+            next = chosen.map { (id: $0.id, name: $0.name, where: streaming ? (linkInFront ? (link?.displayName ?? "Stream") : "Stream") : wherePlaying, icon: ControllerIcon.chosen($0), kind: kind) }
         } else if lastWasStream && stream != nil {
             next = played  // Back from the stream's window while it runs: the stream's profile stays.
         } else {
@@ -726,7 +747,7 @@ final class DesktopPad: ObservableObject {
     }
 
     func typeText(_ s: String) {
-        if streaming { stream?.text(s); return }
+        if routesKeys && !linkInFront { stream?.text(s); return }   // a link connector takes no text: typed on the Mac, into its app
         for ch in s {
             let u = Array(String(ch).utf16)
             for down in [true, false] {
@@ -1310,7 +1331,7 @@ final class DesktopPad: ObservableObject {
 
     private func key(_ k: Int, _ down: Bool) {
         if Routines.capturingOutputs { Routines.shared.recordOutput(.key(k, down)) }
-        if streaming { stream?.key(k, down); return }
+        if routesKeys { stream?.key(k, down); return }
         guard let ev = CGEvent(keyboardEventSource: PadEventSource.source(), virtualKey: CGKeyCode(k), keyDown: down) else { return }
         diagnostic(down ? "key down" : "key up")
         flags = keyboardState.update(k, down: down)
@@ -1357,7 +1378,7 @@ final class DesktopPad: ObservableObject {
     private var cursor: CGPoint { CGEvent(source: nil)?.location ?? .zero }
     private func mouse(_ b: Int, _ down: Bool) {
         if Routines.capturingOutputs { Routines.shared.recordOutput(.mouse(b, down)) }
-        if streaming { stream?.mouseButton(b, down); return }
+        if routesKeys { stream?.mouseButton(b, down); return }
         let target = absolutePointer == nil ? (PadCapture.shared.targetPID ?? 0) : 0
         let helperTarget = target == 0 || target == gamePID ? gamePID : 0
         let available = absolutePointer == nil && helperTarget > 0 && PadSocketFolder.candidates("nokcandu-pad-\(getuid())-\(helperTarget).sock.buttons")
@@ -1425,7 +1446,7 @@ final class DesktopPad: ObservableObject {
         if Routines.capturingOutputs, dx != 0 || dy != 0 { Routines.shared.recordOutput(.move(dx, dy)) }
         if fx != 0 || fy != 0 { absolutePointer = nil }
         let whole = dx != 0 || dy != 0
-        if streaming { PadTrace.shared.add("move stream \(dx),\(dy)"); if whole { stream?.mouseMove(dx, dy) }; return }
+        if routesKeys { PadTrace.shared.add("move stream \(dx),\(dy)"); if whole { stream?.mouseMove(dx, dy) }; return }
         if let pid = PadCapture.shared.targetPID {
             // The launcher's helper can deliver explicit relative motion directly.
             // Posting a CGEvent instead can be swallowed by its raw-mouse hook.
@@ -1565,7 +1586,7 @@ final class DesktopPad: ObservableObject {
     /// only relative movement applies.
     func routineMoveTo(_ p: CGPoint) {
         if Routines.capturingOutputs { Routines.shared.recordOutput(.moveTo(p.x, p.y)) }
-        if streaming { alignStreamPointer(p); return }
+        if streaming && !linkInFront { alignStreamPointer(p); return }
         guard PadCapture.shared.targetPID == nil else { return }
         absolutePointer = nil
         let now = Self.now()
@@ -1579,12 +1600,12 @@ final class DesktopPad: ObservableObject {
 
     private func wheel(_ n: Int) {
         if Routines.capturingOutputs { Routines.shared.recordOutput(.scroll(n)) }
-        if streaming { stream?.wheel(n); return }
+        if routesKeys { stream?.wheel(n); return }
         CGEvent(scrollWheelEvent2Source: PadEventSource.source(), units: .line, wheelCount: 1, wheel1: Int32(n), wheel2: 0, wheel3: 0)?.post(tap: .cghidEventTap)
     }
     /// Sideways: + right, − left (macOS's second wheel is + left).
     private func hwheel(_ n: Int) {
-        if streaming { stream?.hwheel(n); return }
+        if routesKeys { stream?.hwheel(n); return }
         CGEvent(scrollWheelEvent2Source: PadEventSource.source(), units: .line, wheelCount: 2, wheel1: 0, wheel2: Int32(-n), wheel3: 0)?.post(tap: .cghidEventTap)
     }
 }

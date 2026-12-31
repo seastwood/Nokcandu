@@ -111,6 +111,13 @@ public struct RunningStream: Equatable, Sendable {
     /// The stream's window and its frames, while it's shown and drawn with Metal; nil otherwise. The controller
     /// overlay and on-screen notes draw into these frames instead of a window above a full-screen stream.
     var frames: (overlays: StreamFrameOverlays, window: NSWindow)? { get }
+    /// Whether the profile's keys, mouse, scrolling and text go to this route. When false they're posted on the
+    /// Mac as usual (to the app in front). A link connector without Tsuki's desktop-input half says false.
+    var sendsKeysAndMouse: Bool { get }
+}
+
+public extension StreamPadRoute {
+    var sendsKeysAndMouse: Bool { true }
 }
 
 /// Something drawn over each of a stream's frames (the controller overlay, notes), in the frame's own render pass.

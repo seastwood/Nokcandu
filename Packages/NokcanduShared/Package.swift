@@ -10,14 +10,16 @@ let package = Package(
     name: "NokcanduShared",
     platforms: [.macOS(.v14)],
     products: [
-        .library(name: "NokcanduCore", type: .dynamic, targets: ["NokcanduPadEngine", "NokcanduCore", "NokcanduAddonKit"]),
+        .library(name: "NokcanduCore", type: .dynamic, targets: ["NokcanduPadEngine", "NokcanduLink", "NokcanduCore", "NokcanduAddonKit"]),
         // For nokcandu-settings only: the updater and the recovery copies run it from outside the app (copied as
         // replace-helper and restore-helper), where Contents/Frameworks isn't next to it, so it links its own copy.
-        .library(name: "NokcanduCoreStatic", type: .static, targets: ["NokcanduPadEngine", "NokcanduCore"]),
+        .library(name: "NokcanduCoreStatic", type: .static, targets: ["NokcanduPadEngine", "NokcanduLink", "NokcanduCore"]),
     ],
     targets: [
         .target(name: "NokcanduPadEngine", path: "Sources/NokcanduPadEngine"),
-        .target(name: "NokcanduCore", dependencies: ["NokcanduPadEngine"], path: "Sources/NokcanduCore"),
+        // The link protocol for connectors (nokcandu_link.h) and its small C client; see docs/link-protocol.md.
+        .target(name: "NokcanduLink", path: "Sources/NokcanduLink"),
+        .target(name: "NokcanduCore", dependencies: ["NokcanduPadEngine", "NokcanduLink"], path: "Sources/NokcanduCore"),
         .target(name: "NokcanduAddonKit", dependencies: ["NokcanduCore"], path: "Sources/NokcanduAddonKit"),
     ]
 )
