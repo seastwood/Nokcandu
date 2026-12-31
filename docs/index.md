@@ -35,6 +35,7 @@ The [README](../README.md) introduces the app. This folder holds design notes, i
 | Document | Status |
 | --- | --- |
 | [Xbox Cloud Gaming](xbox-cloud-gaming.md) | Scrapped; dropped completely December 18, 2026. Specification and terms-of-service review, kept for reference |
+| [Addons, connectors and plugins](plugin-architecture.md) | Design (December 30, 2026): Streams as a first-party addon, the launcher as a companion app, a local link protocol for connectors such as Tsuki (output) and game hosts (input), limits that depend on others, App Store constraints, repository layout |
 | [Overlay cosmetic packs](cosmetic-asset-packs.md) | Proposal: paid overlay looks as separately licensed data packs, manifest format, GPL boundary, sourcing rules and stages |
 
 ## Testing and release

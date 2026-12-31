@@ -2,7 +2,8 @@
 
 November 18, 2026; updated December 23, 2026 for 0.17. Remapping and Streaming are built-in features selected
 on the welcome screen or in Settings → General → Features. These are visibility and service policies, not
-downloadable plugins. The app and shared input infrastructure still ship together.
+downloadable plugins. The app and shared input infrastructure still ship together. The planned change to installable addons is described in
+[Addons, connectors and plugins](plugin-architecture.md).
 
 Until 0.16 there was a third feature, Games (Windows games through Wine). It moved to Nokcanlaunch in 0.17; see
 [Windows games moved to Nokcanlaunch](windows-games-moved.md). The Games-related statements in earlier
