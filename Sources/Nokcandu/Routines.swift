@@ -453,7 +453,7 @@ private struct RoutineIndicatorView: View {
         }
         .padding(.horizontal, 14).frame(width: 420, height: 44)
         .background(.regularMaterial, in: Capsule())
-        .overlay(Capsule().stroke(.white.opacity(0.12)))
+        .overlay(Capsule().stroke(Color(nsColor: .separatorColor)))
     }
     var status: String {
         if let id = routines.recording {

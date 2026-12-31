@@ -30,6 +30,7 @@ struct SettingsView: View {
 struct GeneralSettings: View {
     @EnvironmentObject var model: AppModel
     @AppStorage("settingsTab") private var tab = "general"
+    @AppStorage(AppAppearanceChoice.key) private var appearance = AppAppearanceChoice.system.rawValue
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
@@ -46,6 +47,14 @@ struct GeneralSettings: View {
                     Text("Streams and companion apps are in Addons.").font(.caption).foregroundStyle(.secondary)
                     Button("Open Addons") { tab = "addons" }.controlSize(.small)
                 }
+            }
+            Section("Appearance") {
+                Picker("Appearance", selection: Binding(get: { AppAppearanceChoice(rawValue: appearance) ?? .system }, set: { appearance = $0.rawValue; AppAppearance.set($0) })) {
+                    ForEach(AppAppearanceChoice.allCases) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                Text("System follows the Mac's Light or Dark appearance. The stream window, the controller overlay and on-screen notes stay dark so they don't glare over a game.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             Section("Startup") {
                 Toggle("Open Nokcandu at login, in the menu bar", isOn: Binding(get: { SMAppService.mainApp.status == .enabled }, set: { on in

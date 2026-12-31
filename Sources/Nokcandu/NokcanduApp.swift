@@ -69,6 +69,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Built as a plain SwiftPM executable: make sure it behaves like a normal foreground app.
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
+        AppAppearance.apply()     // Settings › General › Appearance (System unless the user picked Light or Dark)
         MainWindow.startDockTracking()
         OwnPadKeys.install()      // a live profile's keys don't drive Nokcandu's own lists and buttons
         // `kill` (and tools that end apps with it) quits Nokcandu like the Quit command does, so a running
