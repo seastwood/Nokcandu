@@ -140,7 +140,7 @@ extension ControllerProfileEditor {
         ColorPicker("Layer colour", selection: Binding(get: { layerColor(layerIndex) }, set: { profile.layers[layerIndex].color = Self.hex($0) }),
                     supportsOpacity: false)
             .labelsHidden()
-            .help("This layer's colour here, and the controller's light while it's on (DualSense, DualShock 4).")
+            .help("Layer Colour\nThis layer's colour here, and the controller's light while it's on (DualSense, DualShock 4).")
     }
 
     // MARK: Assign by pressing (what an answer changes)

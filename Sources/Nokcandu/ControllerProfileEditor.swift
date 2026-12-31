@@ -979,13 +979,13 @@ struct ControllerProfileEditor: View {
             Toggle(isOn: $showLayerMap) { Label("Layer Map", systemImage: "point.3.connected.trianglepath.dotted") }
                 .toggleStyle(.button).labelStyle(.iconOnly)
                 .disabled(profile.layers.count < 2)
-                .help("Layer map: draw how the layers connect above the tabs, an arc for every way between two layers, with arrowheads showing one way or both. The tabs work as before.")
+                .help("Layer Map\nDraw how the layers connect above the tabs, an arc for every way between two layers, with arrowheads showing one way or both. The tabs work as before.")
             Toggle(isOn: Binding(get: { selection == .notifications }, set: { if $0 { if selection != .notifications { beforeNotifications = selection }; revealingSelection.wrappedValue = .notifications } else if selection == .notifications { selection = beforeNotifications } })) { Label("Notifications", systemImage: "bell") }
                 .toggleStyle(.button).labelStyle(.iconOnly)
-                .help("Notifications: choose which on-screen notes this profile shows, for layer changes and the gyro turning on or off.")
+                .help("Notifications\nChoose which on-screen notes this profile shows, for layer changes and the gyro turning on or off.")
                 .accessibilityLabel("Notification settings")
             Button { newLayerName = ""; addingLayer = true } label: { Image(systemName: "plus") }
-                .help("Add a layer").disabled(profile.layers.count >= 8)
+                .help("Add Layer").disabled(profile.layers.count >= 8)
             Menu {
                 Button("Duplicate \(layerIndex == 0 ? "Base" : layerName) as a New Layer") { duplicateLayer() }.disabled(profile.layers.count >= 8)
                 if layerIndex > 0 {
@@ -1010,7 +1010,7 @@ struct ControllerProfileEditor: View {
                 .disabled(profile.layers.count >= 8 || all.allSatisfy { $0.id == profile.id })
             } label: { Image(systemName: "ellipsis.circle") }
             .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-            .help("Layer: duplicate, rename or remove it, or import a layer from another profile (its settings and its macros and radial menus; inherited base settings stay with their original profile).")
+            .help("Layer Options\nDuplicate, rename or remove this layer, or import a layer from another profile (its settings and its macros and radial menus; inherited base settings stay with their original profile).")
             layerRoutingMenu
             Menu {
                 Button(swapped(.a, .b) ? "Unswap A and B" : "Swap A and B") { swap(.a, .b) }
@@ -1028,7 +1028,7 @@ struct ControllerProfileEditor: View {
                 Button("Clear \(layerIndex == 0 ? "the Base Layer" : layerName)") { profile.layers[layerIndex].bindings = [:] }
             } label: { Image(systemName: "wand.and.stars") }
             .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-            .help("Quick Setup: swap buttons (they reach games as each other, Nintendo-style A and B for example), accessibility layouts, or clear the layer.")
+            .help("Quick Setup\nSwap buttons (they reach games as each other, Nintendo-style A and B for example), accessibility layouts, or clear the layer.")
             DeviceStrip(mainTitle: "", devices: devicesBinding, hasHead: headSourceBinding, shown: $shownDevice, selection: $selection, part: .addMenu)
         }
         .fixedSize()
@@ -1058,8 +1058,8 @@ struct ControllerProfileEditor: View {
         }
         .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
         .help(layerIndex == 0
-              ? "Routing: what the game receives (now \(effectiveRouting.title)). The same setting as in Input & Routing. Another layer can route differently: select it, then choose here."
-              : "\(layerName) routing: what the game receives while this layer is on (now \(own?.title ?? "as the profile, " + effectiveRouting.title)). For example the base layer on “Only what this profile maps” and a layer on “The controller itself”, switched with a button set to hold or toggle that layer. Buttons that change layers keep doing that in every layer, so there's always a way back.")
+              ? "Routing\nWhat the game receives (now \(effectiveRouting.title)). The same setting as in Input & Routing. Another layer can route differently: select it, then choose here."
+              : "\(layerName) Routing\nWhat the game receives while this layer is on (now \(own?.title ?? "as the profile, " + effectiveRouting.title)). For example the base layer on “Only what this profile maps” and a layer on “The controller itself”, switched with a button set to hold or toggle that layer. Buttons that change layers keep doing that in every layer, so there's always a way back.")
         .accessibilityLabel("\(layerName) routing")
     }
 
@@ -2206,7 +2206,7 @@ struct DeviceStrip: View {
                 }
             } label: { Label("Add Device", systemImage: "cable.connector.horizontal") }
             .menuStyle(.borderlessButton).menuIndicator(.hidden).labelStyle(.iconOnly).fixedSize()
-            .help("Add Device: combine a joystick, throttle, pedals, a wheel, a button box or another controller with this profile")
+            .help("Add Device\nCombine a joystick, throttle, pedals, a wheel, a button box or another controller with this profile")
         }
     }
 }
